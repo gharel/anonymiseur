@@ -81,7 +81,7 @@
     <figure class="shot">
       <picture>
         <source srcset="captures/dossier_1_verifier_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
-        <img src="captures/dossier_1_verifier_1280x800.png" width="1280" height="800" alt="Étape Vérifier : le texte d'un contrat fictif, chaque valeur surlignée en gris (masquée) ou en jaune (à décider), avec à droite la file « À décider » et ses boutons Masquer et Garder.">
+        <img src="captures/dossier_1_verifier_1280x800.png" width="1280" height="800" alt="Étape Vérifier : le texte d'un contrat fictif, chaque valeur surlignée en gris (masquée) ou en jaune (à décider), avec à droite la file « À décider » et ses boutons Masquer et Laisser visible.">
       </picture>
       <figcaption>Vous vérifiez dans le document lui-même, valeur par valeur.</figcaption>
     </figure>
@@ -91,23 +91,23 @@
 <section id="principe" aria-labelledby="t-principe">
   <div class="wrap">
     <h2 id="t-principe">Le principe en quatre étapes</h2>
-    <p class="intro">Anonymiseur s'adresse aux apprenants et aux formateurs qui veulent se faire aider par une IA sur des documents contenant des données personnelles. Vous choisissez d'abord un objectif : <strong>masquer pour l'IA</strong> (vous récupérez la réponse avec les vraies valeurs) ou <strong>anonymiser définitivement</strong> (aucun retour possible).</p>
+    <p class="intro">Anonymiseur s'adresse aux apprenants et aux formateurs qui veulent se faire aider par une IA sur des documents contenant des données personnelles. En trois gestes : déposez ou collez votre document, copiez la version masquée dans votre IA, collez sa réponse dans l'application et les vrais noms reviennent. Vous choisissez un objectif : <strong>masquer pour l'IA</strong>, proposé par défaut (vous récupérez la réponse avec les vraies valeurs), ou <strong>anonymiser définitivement</strong>, pour publier ou partager un document (les vrais noms ne reviennent pas).</p>
     <div class="grid c2">
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">1</span>Vérifier</h3>
-        <p>Déposez vos fichiers ou collez un texte. Le document s'affiche avec chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. Les cas douteux viennent un par un ; une touche les masque ou les garde.</p>
+        <p>Déposez vos fichiers ou collez un texte. Le document s'affiche avec chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. Les cas douteux viennent un par un : « Masquer » ou « Laisser visible ». La case « Ce que l'IA verra » montre le texte exactement tel qu'il partira, balises comprises.</p>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">2</span>Bilan</h3>
-        <p>Pour le destinataire choisi, l'outil applique les trois critères des lignes directrices européennes : peut-on isoler une personne, la relier à d'autres données, deviner une information sur elle ? Chaque échec vient avec sa correction, et « Tout corriger » les applique.</p>
+        <p>Pour le destinataire choisi, l'outil fait trois vérifications, celles des lignes directrices européennes : peut-on repérer quelqu'un, le relier à d'autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction, et « Tout corriger » les applique d'un coup.</p>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">3</span>Envoyer</h3>
-        <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. Copiez le texte avec la consigne pour l'IA. La clé de restauration est chiffrée et rangée à part, avec une phrase de passe proposée.</p>
+        <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l'IA » ajoute une phrase qui lui demande de recopier les balises telles quelles. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">4</span>Réponse</h3>
-        <p>Collez la réponse de l'IA : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise inconnue est signalée et laissée intacte.</p>
+        <p>Collez la réponse de l'IA (Ctrl+V) : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise inconnue est signalée et laissée intacte.</p>
       </div>
     </div>
 
@@ -149,6 +149,7 @@
       <div class="card">
         <h3>Indices et bilan</h3>
         <p>Une date, un âge, une fonction, une petite commune : pris ensemble, ces indices peuvent suffire à reconnaître quelqu'un. L'outil les repère et estime, d'après les chiffres de population de l'Insee et de l'ISEE (France et Nouvelle-Calédonie), combien de personnes les partagent.</p>
+        <p style="margin-top:12px">Avec « Masquer pour l'IA », un poste (gérant, comptable) reste visible par défaut : seul, il identifie rarement quelqu'un, et le masquer priverait l'IA d'un contexte utile. Le bilan signale les combinaisons qui désignent une seule personne, comme un poste et sa société, ou « maire de Païta ».</p>
         <p style="margin-top:12px">Si ce groupe est trop petit, le bilan propose de rendre un indice moins précis : une commune devient un département, un âge une tranche de dix ans.</p>
       </div>
       <div class="card">
@@ -200,9 +201,9 @@
     <figure class="shot" style="margin-top:32px">
       <picture>
         <source srcset="captures/dossier_2_bilan_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
-        <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois critères isolement, recoupement et déduction, puis chaque point à corriger avec sa correction et le bouton Appliquer.">
+        <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois vérifications (repérer quelqu'un, relier à d'autres fichiers, deviner une information), puis les points à corriger et le bouton Tout corriger.">
       </picture>
-      <figcaption>Bilan avant envoi : les trois critères, et ce qu'il reste à corriger.</figcaption>
+      <figcaption>Bilan avant envoi : les trois vérifications, et ce qu'il reste à corriger.</figcaption>
     </figure>
   </div>
 </section>

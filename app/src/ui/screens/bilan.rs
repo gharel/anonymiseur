@@ -43,6 +43,7 @@ pub fn show(
         busy_card(ui, Busy::Fixing.label(), &[], progress, fx);
         return;
     }
+    super::unverified_banner(ui, st, fx);
     let current = st.assessment(settings).is_some();
     let Some(assessed) = st.bilan.latest.clone() else {
         Card::new().show(ui, |ui| {
@@ -60,7 +61,8 @@ pub fn show(
         Verdict::Inconclusive => BannerKind::Info,
     };
     let line = bilan::verdict_line(a);
-    let note = bilan::verdict_note(workspace.goal, a, bilan::fixes_left(a));
+    let generalized = st.generalized_count() > 0;
+    let note = bilan::verdict_note_for(workspace.goal, a, bilan::fixes_left(a), generalized);
     Banner::new(kind, &note).title(&line).show(ui);
     if !current {
         caption(
@@ -71,7 +73,17 @@ pub fn show(
     criteria_card(ui, &assessed);
     let subjects = bilan::subjects(st, &assessed);
     if !subjects.is_empty() {
-        fixes_card(ui, &subjects, current, fx);
+        // Sous une correction qui rend moins précis : un exemple, et ce qui ne
+        // reviendra pas dans la réponse.
+        let notes: Vec<Option<String>> = subjects
+            .iter()
+            .map(|s| {
+                s.fixes
+                    .first()
+                    .and_then(|(fix, _)| bilan::fix_note(st, fix, workspace.goal))
+            })
+            .collect();
+        fixes_card(ui, &subjects, &notes, current, fx);
     }
     guesses_card(ui, st, &assessed);
     context_card(ui, st);
@@ -142,7 +154,13 @@ fn criteria_card(ui: &mut Ui, assessed: &Assessed) {
 }
 
 /// Un sujet par échec, sa correction conseillée, puis « Tout corriger ».
-fn fixes_card(ui: &mut Ui, subjects: &[SubjectView], current: bool, fx: &mut Vec<Effect>) {
+fn fixes_card(
+    ui: &mut Ui,
+    subjects: &[SubjectView],
+    notes: &[Option<String>],
+    current: bool,
+    fx: &mut Vec<Effect>,
+) {
     let p = palette();
     let stale = (!current).then_some("Patientez : l'évaluation est en cours de mise à jour.");
     Card::new().show(ui, |ui| {
@@ -152,7 +170,8 @@ fn fixes_card(ui: &mut Ui, subjects: &[SubjectView], current: bool, fx: &mut Vec
             if i > 0 {
                 ui.separator();
             }
-            subject(ui, i, s, stale, fx);
+            let note = notes.get(i).and_then(Option::as_deref);
+            subject(ui, i, s, note, stale, fx);
         }
         ui.separator();
         // « Tout corriger » est l'action principale de la barre du bas.
@@ -167,8 +186,16 @@ chaque point. {} les annule toutes.",
     });
 }
 
-/// Un sujet : nom, critères en échec, raisons, indices, corrections.
-fn subject(ui: &mut Ui, index: usize, s: &SubjectView, stale: Option<&str>, fx: &mut Vec<Effect>) {
+/// Un sujet : nom, critères en échec, raisons, indices, corrections ; sous la
+/// correction conseillée, `note` (exemple d'une valeur rendue moins précise).
+fn subject(
+    ui: &mut Ui,
+    index: usize,
+    s: &SubjectView,
+    note: Option<&str>,
+    stale: Option<&str>,
+    fx: &mut Vec<Effect>,
+) {
     let p = palette();
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = p.space(1);
@@ -239,6 +266,9 @@ fn subject(ui: &mut Ui, index: usize, s: &SubjectView, stale: Option<&str>, fx: 
                 }
             });
         });
+        if let Some(note) = note {
+            muted(ui, note);
+        }
     });
 }
 

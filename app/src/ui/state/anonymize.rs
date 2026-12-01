@@ -1721,13 +1721,16 @@ impl AnonymizeState {
         self.report = Some(report);
     }
 
-    /// Recommence (les documents sont oubliés). La liste « toujours masquer »
-    /// de la session et le dossier des clés sont gardés.
+    /// Recommence (les documents sont oubliés). Les listes « toujours masquer »
+    /// et « ne jamais masquer » durent jusqu'à la fermeture de l'application ;
+    /// le dossier des clés est gardé.
     pub fn reset(&mut self) {
         let always = std::mem::take(&mut self.always);
+        let never = std::mem::take(&mut self.never);
         let key_dir = self.key_dir.take();
         *self = Self::default();
         self.always = always;
+        self.never = never;
         self.key_dir = key_dir;
     }
 
@@ -2172,9 +2175,13 @@ pub(super) mod tests {
             s.analyze_options().always,
             vec![("Nautilus".to_owned(), EntityKind::Societe)]
         );
-        // Gardée par « Fermer le dossier ».
+        // Gardée par « Fermer le dossier », comme la liste « ne jamais masquer » :
+        // jusqu'à la fermeture de l'application.
+        s.never.push("Corail".into());
         s.reset();
         assert_eq!(s.always.len(), 1);
+        assert_eq!(s.never, vec!["Corail".to_owned()]);
+        assert_eq!(s.analyze_options().never, vec!["Corail".to_owned()]);
     }
 
     #[test]

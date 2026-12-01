@@ -167,7 +167,10 @@ fn unlock_card(
 fn key_bar(ui: &mut Ui, st: &mut DeanonymizeState, ctx: &ResponseContext, fx: &mut Vec<Effect>) {
     let p = palette();
     let expired = st.expired_since(&ctx.today).map(french_date);
-    if let Some(until) = &expired {
+    // Un seul bandeau : la confirmation de la destruction prend la place du
+    // rappel de la durée dépassée, qu'elle reprend.
+    let confirming = st.destroy_confirm && st.can_destroy();
+    if let (Some(until), false) = (&expired, confirming) {
         Banner::warning(
             "Une clé conservée plus longtemps que prévu prolonge le traitement des données. \
 Détruisez-la si vous n'en avez plus besoin.",
@@ -213,26 +216,42 @@ Détruisez-la si vous n'en avez plus besoin.",
             }
         });
     });
-    if st.destroy_confirm && st.can_destroy() {
-        destroy_confirmation(ui, st, fx);
+    if confirming {
+        destroy_confirmation(ui, st, expired.as_deref(), fx);
+    } else {
+        crate::ui::app::forget_focus_once(ui.ctx(), crate::ui::app::DESTROY_FOCUS);
     }
 }
 
-/// Confirmation de la destruction de la clé.
-fn destroy_confirmation(ui: &mut Ui, st: &mut DeanonymizeState, fx: &mut Vec<Effect>) {
+/// Texte de la confirmation de la destruction de la clé.
+pub const DESTROY_TEXT: &str = "Le fichier de la clé est supprimé et son mot de passe oublié \
+par cet ordinateur : aucune réponse ne pourra plus être restaurée. Vos documents d'origine \
+restent des données personnelles.";
+
+/// Confirmation de la destruction de la clé ; `expired` : date de fin de
+/// conservation dépassée, rappelée en tête (un seul bandeau). « Détruire » est
+/// en rouge ; « Conserver la clé » a le focus : Entrée ne détruit rien.
+fn destroy_confirmation(
+    ui: &mut Ui,
+    st: &mut DeanonymizeState,
+    expired: Option<&str>,
+    fx: &mut Vec<Effect>,
+) {
     let p = palette();
-    Banner::error(
-        "Le fichier de la clé est supprimé et son mot de passe oublié par cet ordinateur : \
-aucune réponse ne pourra plus être restaurée. Vos documents d'origine restent des données \
-personnelles.",
-    )
-    .title("Détruire définitivement la clé ?")
-    .show(ui);
+    let text = match expired {
+        Some(until) => {
+            format!("Sa durée de conservation est dépassée depuis le {until}. {DESTROY_TEXT}")
+        }
+        None => DESTROY_TEXT.to_owned(),
+    };
+    Banner::error(&text)
+        .title("Détruire définitivement la clé ?")
+        .show(ui);
     control_row(ui, CONTROL_SM, |ui| {
         ui.spacing_mut().item_spacing.x = p.space(3);
         if ui
             .add(
-                PillButton::primary("Détruire")
+                PillButton::danger("Détruire")
                     .icon(Icon::Trash)
                     .small()
                     .accessible_label("Confirmer la destruction de la clé"),
@@ -241,10 +260,9 @@ personnelles.",
         {
             fx.push(Effect::DestroyKey);
         }
-        if ui
-            .add(PillButton::ghost("Conserver la clé").small())
-            .clicked()
-        {
+        let keep = ui.add(PillButton::secondary("Conserver la clé").small());
+        crate::ui::app::focus_once(ui, &keep, crate::ui::app::DESTROY_FOCUS);
+        if keep.clicked() {
             st.destroy_confirm = false;
         }
     });

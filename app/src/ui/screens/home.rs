@@ -38,7 +38,10 @@ const TWO_COLUMNS: f32 = 640.0;
 pub const LOOP: [(&str, &str); 3] = [
     ("1.", "Déposez ou collez votre document."),
     ("2.", "Copiez la version masquée dans votre IA."),
-    ("3.", "Collez sa réponse ici : les vrais noms reviennent."),
+    (
+        "3.",
+        "Revenez avec la réponse de l'IA : ouvrez votre clé, collez la réponse, les vrais noms reviennent.",
+    ),
 ];
 
 /// Ce que l'accueil affiche du dossier en cours.
@@ -111,64 +114,152 @@ pub fn show(
     });
 }
 
+/// Texte d'une étape de la boucle : numéro en vert gras, phrase, centrés et
+/// coupés à `width`.
+fn step_job((n, text): (&str, &str), width: f32) -> egui::text::LayoutJob {
+    let p = palette();
+    let mut job = egui::text::LayoutJob {
+        halign: egui::Align::Center,
+        ..Default::default()
+    };
+    job.wrap.max_width = width;
+    job.append(
+        n,
+        0.0,
+        egui::text::TextFormat {
+            font_id: font(Weight::Bold, p.text_sm),
+            color: p.accent,
+            ..Default::default()
+        },
+    );
+    job.append(
+        &format!(" {text}"),
+        0.0,
+        egui::text::TextFormat {
+            font_id: font(Weight::Regular, p.text_sm),
+            color: p.text_secondary,
+            ..Default::default()
+        },
+    );
+    job
+}
+
+/// Largeur de chaque colonne de la boucle : une étape courte garde sa largeur
+/// sur une ligne, la place restante va aux plus longues (la troisième), qui
+/// passent à la ligne. Le surplus éventuel est partagé également.
+fn column_widths(natural: &[f32], room: f32) -> Vec<f32> {
+    let count = natural.len().max(1) as f32;
+    let total: f32 = natural.iter().sum();
+    if total <= room {
+        let extra = (room - total) / count;
+        return natural.iter().map(|w| w + extra).collect();
+    }
+    let mut widths = vec![0.0; natural.len()];
+    let mut open: Vec<usize> = (0..natural.len()).collect();
+    let mut left = room;
+    // Partage par paliers : une étape plus courte que la part égale la garde.
+    loop {
+        let share = left / open.len().max(1) as f32;
+        let fits: Vec<usize> = open
+            .iter()
+            .copied()
+            .filter(|i| natural.get(*i).is_some_and(|w| *w <= share))
+            .collect();
+        if fits.is_empty() {
+            for i in &open {
+                if let Some(w) = widths.get_mut(*i) {
+                    *w = share;
+                }
+            }
+            return widths;
+        }
+        for i in fits {
+            let w = natural.get(i).copied().unwrap_or(share);
+            if let Some(slot) = widths.get_mut(i) {
+                *slot = w;
+            }
+            left -= w;
+            open.retain(|x| *x != i);
+        }
+        if open.is_empty() {
+            return widths;
+        }
+    }
+}
+
+/// Lignes au plus d'une étape de la boucle en trois colonnes ; au-delà, la
+/// dernière étape passe sous les deux premières, sur toute la largeur.
+const LOOP_MAX_ROWS: usize = 2;
+/// Étapes de la première rangée quand la dernière passe dessous.
+const LOOP_HEAD: usize = 2;
+/// Écart entre ces deux rangées.
+const LOOP_ROW_GAP: f32 = 2.0;
+
+/// Étapes côte à côte, chacune dans sa colonne.
+fn steps_row(ui: &mut Ui, items: &[(&str, &str)], widths: &[f32], gap: f32) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (item, w) in items.iter().zip(widths) {
+            ui.allocate_ui_with_layout(
+                egui::vec2(*w, 0.0),
+                egui::Layout::top_down(egui::Align::Center),
+                |ui| {
+                    ui.set_width(*w);
+                    ui.add(egui::Label::new(step_job(*item, *w)).wrap());
+                },
+            );
+        }
+    });
+}
+
 /// La boucle : trois blocs numérotés côte à côte (l'un sous l'autre dans une
-/// fenêtre étroite), texte centré.
+/// fenêtre étroite), texte centré. Si la dernière étape, plus longue, prenait
+/// plus de [`LOOP_MAX_ROWS`] lignes dans sa colonne, elle passe sous les deux
+/// premières : l'accueil tient sans défilement.
 fn loop_steps(ui: &mut Ui, width: f32) {
     let p = palette();
     let gap = p.space(4);
-    let side_by_side = width >= TWO_COLUMNS;
-    let w = if side_by_side {
-        (width - 2.0 * gap) / 3.0
-    } else {
-        width
-    };
-    let step = |ui: &mut Ui, (n, text): (&str, &str)| {
-        let mut job = egui::text::LayoutJob {
-            halign: egui::Align::Center,
-            ..Default::default()
-        };
-        job.wrap.max_width = w;
-        job.append(
-            n,
-            0.0,
-            egui::text::TextFormat {
-                font_id: font(Weight::Bold, p.text_sm),
-                color: p.accent,
-                ..Default::default()
-            },
-        );
-        job.append(
-            &format!(" {text}"),
-            0.0,
-            egui::text::TextFormat {
-                font_id: font(Weight::Regular, p.text_sm),
-                color: p.text_secondary,
-                ..Default::default()
-            },
-        );
-        ui.add(egui::Label::new(job).wrap());
-    };
-    if side_by_side {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for item in LOOP {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(w, 0.0),
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        ui.set_width(w);
-                        step(ui, item);
-                    },
-                );
-            }
-        });
-    } else {
+    if width < TWO_COLUMNS {
         ui.vertical_centered(|ui| {
             for item in LOOP {
-                step(ui, item);
+                ui.add(egui::Label::new(step_job(item, width)).wrap());
             }
         });
+        return;
     }
+    let natural: Vec<f32> = LOOP
+        .iter()
+        .map(|item| {
+            ui.painter()
+                .layout_job(step_job(*item, f32::INFINITY))
+                .size()
+                .x
+                .ceil()
+        })
+        .collect();
+    let widths = column_widths(&natural, width - 2.0 * gap);
+    let rows = LOOP
+        .iter()
+        .zip(&widths)
+        .map(|(item, w)| ui.painter().layout_job(step_job(*item, *w)).rows.len())
+        .max()
+        .unwrap_or(1);
+    if rows <= LOOP_MAX_ROWS {
+        steps_row(ui, &LOOP, &widths, gap);
+        return;
+    }
+    let (head, tail) = LOOP.split_at(LOOP_HEAD.min(LOOP.len()));
+    let head_widths = column_widths(natural.get(..head.len()).unwrap_or(&[]), width - gap);
+    // Deux rangées serrées comme deux lignes d'un même texte.
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = LOOP_ROW_GAP;
+        steps_row(ui, head, &head_widths, gap);
+        ui.vertical_centered(|ui| {
+            for item in tail {
+                ui.add(egui::Label::new(step_job(*item, width)).wrap());
+            }
+        });
+    });
 }
 
 fn drop_zone(ui: &mut Ui, info: HomeInfo, height: f32, fx: &mut Vec<Effect>) {
@@ -306,4 +397,34 @@ fn links(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_steps_keep_one_line_and_the_long_one_takes_the_rest() {
+        // Tout tient : chaque colonne garde sa largeur, plus une part égale.
+        assert_eq!(
+            column_widths(&[100.0, 200.0, 300.0], 660.0),
+            [120.0, 220.0, 320.0]
+        );
+        // La troisième étape est longue : les deux premières gardent leur
+        // largeur, elle prend le reste.
+        assert_eq!(
+            column_widths(&[230.0, 260.0, 640.0], 820.0),
+            [230.0, 260.0, 330.0]
+        );
+        // Trois longues étapes : parts égales.
+        assert_eq!(
+            column_widths(&[500.0, 500.0, 500.0], 900.0),
+            [300.0, 300.0, 300.0]
+        );
+        // Deux étapes (la troisième passée dessous).
+        assert_eq!(column_widths(&[230.0, 260.0], 500.0), [235.0, 265.0]);
+        // La somme des colonnes ne dépasse jamais la place.
+        let w = column_widths(&[230.0, 400.0, 640.0], 820.0);
+        assert!(w.iter().sum::<f32>() <= 820.0 + 0.01, "{w:?}");
+    }
 }

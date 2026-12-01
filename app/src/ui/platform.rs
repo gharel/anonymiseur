@@ -146,6 +146,8 @@ pub struct NullPlatform {
     /// Dossier où « Enregistrer sous » enregistre (sous le nom proposé) ;
     /// `None` : l'enregistrement est annulé.
     pub save_to: Option<PathBuf>,
+    /// Clé rendue par [`Platform::pick_map`] ; `None` : le choix est annulé.
+    pub map: Option<PathBuf>,
 }
 
 impl Platform for NullPlatform {
@@ -156,7 +158,7 @@ impl Platform for NullPlatform {
 
     fn pick_map(&mut self) -> Option<PathBuf> {
         self.requests.push("table");
-        None
+        self.map.clone()
     }
 
     fn pick_responses(&mut self) -> Vec<FileEntry> {

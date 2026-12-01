@@ -18,7 +18,7 @@ use crate::ui::state::files::FileFormat;
 use crate::ui::state::review::{VerifyMode, presence};
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{CONTROL_SM, Weight, font, palette, radius};
-use crate::ui::widgets::button::{icon_button, more_button};
+use crate::ui::widgets::button::{icon_button, icon_button_tip, more_button};
 use crate::ui::widgets::field::{Mark, marked_label};
 use crate::ui::widgets::nav::{pill_menu, segmented};
 use crate::ui::widgets::{Badge, Icon, PillButton, TextField, caption, muted, overline};
@@ -65,6 +65,16 @@ pub const PREVIEW_LABEL: &str = "Ce que l'IA verra";
 pub const PREVIEW_HINT: &str = "Montre le texte tel qu'il partira, avec les balises à la place des valeurs masquées. Le texte est alors en lecture seule.";
 /// Interligne de l'extrait autour de la valeur à décider.
 const EXCERPT_LINE_HEIGHT: f32 = 22.0;
+/// Infobulle de « Masquer aussi dans les prochains dossiers » : la liste dure
+/// jusqu'à la fermeture de l'application.
+pub const NEXT_FOLDERS_HINT: &str = "Le masque partout et le cherche aussi dans les prochains \
+dossiers, jusqu'à la fermeture de l'application";
+/// Chevrons de la file en panneau (fenêtre de moins de 1280 px) : noms
+/// accessibles, repris en infobulle.
+pub const PREVIOUS_VALUE: &str = "Valeur précédente";
+pub const NEXT_VALUE: &str = "Valeur suivante";
+pub const UNFOLD: &str = "Déplier";
+pub const FOLD: &str = "Replier";
 
 /// Vrai si l'étape Vérifier montre la vue dans le document (pleine fenêtre).
 pub fn active(st: &AnonymizeState) -> bool {
@@ -780,7 +790,7 @@ fn more_actions_menu(response: &egui::Response) -> bool {
         ui.set_min_width(280.0);
         chosen = ui
             .selectable_label(false, "Masquer aussi dans les prochains dossiers")
-            .on_hover_text("Le masque partout et le cherche aussi dans les prochains dossiers")
+            .on_hover_text(NEXT_FOLDERS_HINT)
             .clicked();
     });
     chosen
@@ -1134,7 +1144,13 @@ fn masked_section(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, max_h
         return;
     }
     let n = st.sure_masked_count();
-    let title = format!("Masquées · {n}");
+    // Le compte porte sur le document affiché : on le dit dès qu'il y en a
+    // plusieurs (un seul document, c'est tout le dossier).
+    let title = if st.review_documents().len() > 1 {
+        format!("Masquées dans ce document · {n}")
+    } else {
+        format!("Masquées · {n}")
+    };
     let open = st.review.masked_open;
     ui.painter().line_segment(
         [
@@ -1149,25 +1165,32 @@ fn masked_section(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, max_h
     let toggle = ui
         .horizontal(|ui| {
             ui.set_min_height(CONTROL_SM + 4.0);
+            let (label, icon) = if open {
+                ("Replier", Icon::ChevronUp)
+            } else {
+                ("Afficher", Icon::ChevronRight)
+            };
+            let access = format!("{label} les valeurs masquées d'office ({n})");
+            let button = PillButton::ghost(label)
+                .icon(icon)
+                .small()
+                .accessible_label(&access);
+            // Un titre long (« Masquées dans ce document · 30 ») ne passe pas
+            // sous le bouton : celui-ci se réduit à son icône.
+            let title_w = ui
+                .painter()
+                .layout_no_wrap(title.clone(), font(Weight::Semibold, p.text_sm), p.heading)
+                .size()
+                .x;
+            let compact = title_w + ui.spacing().item_spacing.x + button.natural_width(ui)
+                > ui.available_width();
             ui.label(
                 RichText::new(&title)
                     .font(font(Weight::Semibold, p.text_sm))
                     .color(p.heading),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (label, icon) = if open {
-                    ("Replier", Icon::ChevronUp)
-                } else {
-                    ("Afficher", Icon::ChevronRight)
-                };
-                let access = format!("{label} les valeurs masquées d'office ({n})");
-                ui.add(
-                    PillButton::ghost(label)
-                        .icon(icon)
-                        .small()
-                        .accessible_label(&access),
-                )
-                .clicked()
+                ui.add(button.icon_only(compact)).clicked()
             })
             .inner
         })
@@ -1279,6 +1302,8 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                 .horizontal(|ui| {
                     ui.set_min_height(CONTROL_SM);
                     ui.spacing_mut().item_spacing.x = p.space(2);
+                    // La place des boutons est réservée avant le titre, qui est
+                    // tronqué (« … ») : il ne passe jamais sous eux.
                     // Une ligne étroite : « 5 à décider » tient lieu de titre et
                     // de compteur ; le détail est dans l'infobulle.
                     ui.label(
@@ -1308,7 +1333,10 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                             ui.allocate_ui_with_layout(
                                 vec2(w, CONTROL_SM),
                                 Layout::left_to_right(Align::Center),
-                                |ui| ui.add(egui::Label::new(job)),
+                                |ui| {
+                                    ui.set_max_width(w);
+                                    ui.add(egui::Label::new(job).truncate())
+                                },
                             )
                             .inner
                             .on_hover_text(format!(
@@ -1324,24 +1352,30 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = p.space(2);
                         let (icon, label) = if open {
-                            (Icon::ChevronUp, "Replier le panneau « À décider »")
+                            (Icon::ChevronUp, FOLD)
                         } else {
-                            (Icon::ChevronDown, "Déplier le panneau « À décider »")
+                            (Icon::ChevronDown, UNFOLD)
                         };
                         let toggle = icon_button(ui, icon, label, p.text_secondary).clicked();
                         if current.is_some() {
-                            act[2] = icon_button(
+                            act[2] = icon_button_tip(
                                 ui,
                                 Icon::ChevronRight,
-                                "Suivante (S)",
+                                NEXT_VALUE,
+                                &format!("{NEXT_VALUE} (S)"),
                                 p.text_secondary,
+                                CONTROL_SM,
+                                true,
                             )
                             .clicked();
-                            act[3] = icon_button(
+                            act[3] = icon_button_tip(
                                 ui,
                                 Icon::ChevronUp,
-                                "Précédente (P)",
+                                PREVIOUS_VALUE,
+                                &format!("{PREVIOUS_VALUE} (P)"),
                                 p.text_secondary,
+                                CONTROL_SM,
+                                true,
                             )
                             .clicked();
                             act[1] = ui

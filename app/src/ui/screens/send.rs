@@ -87,7 +87,11 @@ pub fn show(
             written(ui, &report, ctx.goal, fx);
             fiche_card(ui, st, ctx, fx);
         }
-        None => protect(ui, st, ctx, fx),
+        None => {
+            // Avant l'écriture seulement : après, les fichiers sont partis.
+            super::unverified_banner(ui, st, fx);
+            protect(ui, st, ctx, fx);
+        }
     }
 }
 
@@ -903,7 +907,7 @@ fn file_line(ui: &mut Ui, name: &str, outcome: &Outcome, fx: &mut Vec<Effect>) {
                 Outcome::Written { replacements, .. } => (
                     Icon::CircleCheck,
                     p.accent,
-                    count_label(*replacements, "valeur masquée", "valeurs masquées"),
+                    count_label(*replacements, "remplacement", "remplacements"),
                 ),
                 Outcome::Leak { .. } => (
                     Icon::CircleX,

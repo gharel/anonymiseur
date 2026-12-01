@@ -216,6 +216,11 @@ pub struct Palette {
     pub error: Color32,
     /// Fond d'erreur.
     pub error_tint: Color32,
+    /// Fond du bouton « danger » (action destructive) : rouge d'erreur de la
+    /// charte, le même dans les deux thèmes ; texte `on_primary`.
+    pub danger: Color32,
+    /// Survol et appui du bouton « danger ».
+    pub danger_hover: Color32,
     pub info: Color32,
     /// Fond d'une ligne à confirmer.
     pub attention_row: Color32,
@@ -566,6 +571,8 @@ impl Palette {
 
         Ok(Self {
             dark_mode: is_dark,
+            danger: error,
+            danger_hover: mix(error, Color32::BLACK, DANGER_HOVER_DARKEN),
             primary: colors.primary,
             primary_dark: colors.primary_dark,
             primary_darker: colors.primary_darker,
@@ -638,6 +645,8 @@ impl Palette {
 
 /// Part de blanc dans la surface sombre (cartes) par rapport au fond `dark-3`.
 const DARK_SURFACE: f32 = 0.05;
+/// Part de noir dans le survol du bouton « danger ».
+const DANGER_HOVER_DARKEN: f32 = 0.2;
 
 /// Couleurs par rôle, avant assemblage de la palette.
 struct Roles {
@@ -772,6 +781,8 @@ impl Palette {
             warning: Color32::YELLOW,
             error: Color32::RED,
             error_tint: bg,
+            danger: Color32::DARK_RED,
+            danger_hover: Color32::DARK_RED,
             info: Color32::BLUE,
             attention_row: bg,
             dark_button: Color32::DARK_GRAY,
@@ -1011,6 +1022,12 @@ pub fn text_pairs(p: &Palette) -> Vec<(&'static str, Color32, Color32)> {
             p.on_primary,
             p.primary_darker,
         ),
+        ("blanc sur bouton danger", p.on_primary, p.danger),
+        (
+            "blanc sur bouton danger survolé",
+            p.on_primary,
+            p.danger_hover,
+        ),
         ("blanc sur bouton sombre", p.on_primary, p.dark_button),
         (
             "blanc sur bouton sombre survolé",
@@ -1195,6 +1212,17 @@ mod tests {
         }
         // Le vert de marque n'atteint pas l'AA en clair : il ne sert jamais de texte.
         assert!(contrast(light().primary, light().surface) < AA_TEXT);
+    }
+
+    #[test]
+    fn danger_is_the_error_red_of_the_charte_in_both_themes() {
+        // `color-error` de la charte, le même en clair et en sombre ; le
+        // survol est plus sombre, donc le texte blanc y reste lisible.
+        let red = Color32::from_rgb(0xd0, 0x2d, 0x2d);
+        for p in [light(), dark()] {
+            assert_eq!(p.danger, red);
+            assert!(contrast(p.on_primary, p.danger_hover) > contrast(p.on_primary, p.danger));
+        }
     }
 
     #[test]

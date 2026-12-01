@@ -315,3 +315,21 @@ pub fn card_title(ui: &mut Ui, icon: Icon, title: &str) {
         );
     });
 }
+
+/// Bouton du bandeau des valeurs non vérifiées.
+pub const UNVERIFIED_ACTION: &str = "Les vérifier";
+
+/// Bandeau ambre du Bilan et d'Envoyer tant que des valeurs n'ont pas été
+/// vérifiées : ce qui en restera masqué ou visible (« Standard Nautilus »), et
+/// « Les vérifier », qui ramène à la première dans Vérifier.
+pub fn unverified_banner(
+    ui: &mut Ui,
+    st: &super::state::anonymize::AnonymizeState,
+    fx: &mut Vec<Effect>,
+) {
+    if let Some(line) = st.unverified_line()
+        && super::widgets::Banner::warning(&line).show_action(ui, UNVERIFIED_ACTION)
+    {
+        fx.push(Effect::ReviewRemaining);
+    }
+}

@@ -46,6 +46,53 @@ pub fn presence_in(occurrences: usize, files: &[String]) -> String {
     }
 }
 
+/// Valeurs visibles citées au plus dans le bandeau des valeurs non vérifiées.
+pub const UNVERIFIED_CITED: usize = 3;
+
+/// Phrase des valeurs non vérifiées : `masked` resteront masquées, `visible`
+/// (leurs valeurs) resteront visibles, citées entre guillemets (au plus
+/// [`UNVERIFIED_CITED`], puis « … »). `None` s'il n'y en a aucune.
+pub fn unverified_line(masked: usize, visible: &[String]) -> Option<String> {
+    let n = masked + visible.len();
+    if n == 0 {
+        return None;
+    }
+    let head = if n == 1 {
+        "1 valeur n'a pas été vérifiée".to_owned()
+    } else {
+        format!("{n} valeurs n'ont pas été vérifiées")
+    };
+    let mut cited: Vec<String> = visible
+        .iter()
+        .take(UNVERIFIED_CITED)
+        .map(|v| format!("« {v} »"))
+        .collect();
+    if visible.len() > UNVERIFIED_CITED {
+        cited.push("…".to_owned());
+    }
+    let cited = cited.join(", ");
+    let tail = match (masked, visible.len()) {
+        (_, 0) if n == 1 => "elle restera masquée".to_owned(),
+        (_, 0) => "elles resteront masquées".to_owned(),
+        (0, 1) => format!("elle restera visible ({cited})"),
+        (0, _) => format!("elles resteront visibles ({cited})"),
+        (m, v) => {
+            let m = if m == 1 {
+                "1 restera masquée".to_owned()
+            } else {
+                format!("{m} resteront masquées")
+            };
+            let v = if v == 1 {
+                format!("1 restera visible ({cited})")
+            } else {
+                format!("{v} resteront visibles ({cited})")
+            };
+            format!("{m}, {v}")
+        }
+    };
+    Some(format!("{head} : {tail}."))
+}
+
 /// Vue de l'étape Vérifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VerifyMode {
@@ -591,6 +638,57 @@ impl AnonymizeState {
             .take(docs.len().saturating_sub(1))
             .find(|(_, name)| self.remaining_in(name) > 0)
             .map(|(i, _)| *i)
+    }
+
+    /// « Vérifier les 4 restantes », « Les vérifier » : la première valeur qui
+    /// attend une décision devient la valeur courante, dans son document (le
+    /// premier de la liste qui en a), en vue document. Faux s'il n'y en a plus.
+    pub fn review_first_undecided(&mut self, session: &Session) -> bool {
+        let Some(doc) = self
+            .review_documents()
+            .into_iter()
+            .find(|(_, name)| self.remaining_in(name) > 0)
+            .map(|(i, _)| i)
+        else {
+            return false;
+        };
+        self.review.mode = VerifyMode::Document;
+        self.select_document(doc);
+        self.sync_review(session);
+        match self.queue().into_iter().find(|id| self.is_undecided(*id)) {
+            Some(id) => {
+                self.set_current(id);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Valeurs sans décision : combien resteront masquées, et celles qui
+    /// resteront visibles (pour l'écran seulement, jamais pour un journal).
+    pub fn undecided_split(&self) -> (usize, Vec<String>) {
+        let mut masked = 0;
+        let mut visible = Vec::new();
+        for c in self
+            .candidates()
+            .iter()
+            .filter(|c| needs_confirmation(c) && !self.decided.contains(&c.id))
+        {
+            if c.selected {
+                masked += 1;
+            } else {
+                visible.push(c.value.clone());
+            }
+        }
+        (masked, visible)
+    }
+
+    /// Bandeau du Bilan et d'Envoyer : « 4 valeurs n'ont pas été vérifiées :
+    /// 3 resteront masquées, 1 restera visible (« Standard Nautilus »). » ;
+    /// `None` quand tout est vérifié.
+    pub fn unverified_line(&self) -> Option<String> {
+        let (masked, visible) = self.undecided_split();
+        unverified_line(masked, &visible)
     }
 
     /// Fait de `id` la valeur courante ; le curseur et l'écran vont à sa
@@ -1139,6 +1237,82 @@ mod tests {
         );
         let fresh = s.analysis.as_ref().and_then(|a| a.document(1, &session));
         assert_eq!(s.document_view(), fresh.as_ref(), "annulation : vue à jour");
+    }
+
+    #[test]
+    fn unverified_values_are_said_in_one_sentence() {
+        let v = |names: &[&str]| names.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(unverified_line(0, &[]), None);
+        assert_eq!(
+            unverified_line(3, &v(&["Standard Nautilus"])).as_deref(),
+            Some(
+                "4 valeurs n'ont pas été vérifiées : 3 resteront masquées, 1 restera visible \
+                 (« Standard Nautilus »)."
+            )
+        );
+        // Singulier.
+        assert_eq!(
+            unverified_line(1, &[]).as_deref(),
+            Some("1 valeur n'a pas été vérifiée : elle restera masquée.")
+        );
+        assert_eq!(
+            unverified_line(0, &v(&["Rose"])).as_deref(),
+            Some("1 valeur n'a pas été vérifiée : elle restera visible (« Rose »).")
+        );
+        assert_eq!(
+            unverified_line(1, &v(&["Rose", "Corail"])).as_deref(),
+            Some(
+                "3 valeurs n'ont pas été vérifiées : 1 restera masquée, 2 resteront visibles \
+                 (« Rose », « Corail »)."
+            )
+        );
+        assert_eq!(
+            unverified_line(2, &[]).as_deref(),
+            Some("2 valeurs n'ont pas été vérifiées : elles resteront masquées.")
+        );
+        // Trois valeurs visibles citées au plus, puis « … ».
+        assert_eq!(
+            unverified_line(0, &v(&["A", "B", "C", "D"])).as_deref(),
+            Some(
+                "4 valeurs n'ont pas été vérifiées : elles resteront visibles (« A », « B », \
+                 « C », …)."
+            )
+        );
+    }
+
+    #[test]
+    fn remaining_values_lead_to_the_first_one_in_its_document() {
+        let (mut s, session) = folder(&[
+            ("note.txt", "Pierre Garnier passe lundi."),
+            ("courrier.txt", COURRIER),
+        ]);
+        // Premier document sans valeur à décider ; « Rose » et « gérant » sont
+        // dans le second. La vue tableau est quittée.
+        assert_eq!(s.remaining_in("note.txt"), 0);
+        assert_eq!(s.review.doc, 0);
+        s.review.mode = VerifyMode::Table;
+        assert!(s.review_first_undecided(&session));
+        assert_eq!(s.review.mode, VerifyMode::Document);
+        assert_eq!(s.review_document_name().as_deref(), Some("courrier.txt"));
+        let rose = id(&s, "Rose");
+        assert_eq!(s.review.current, Some(rose));
+        assert_eq!(s.cursor_candidate(), Some(rose));
+        // Masquée d'office, « gérant » laissé visible : le bandeau le dit.
+        assert_eq!(
+            s.unverified_line().as_deref(),
+            Some(
+                "2 valeurs n'ont pas été vérifiées : 1 restera masquée, 1 restera visible \
+                 (« gérant »)."
+            )
+        );
+        // « Rose » décidée : on va à « gérant ».
+        s.decide(rose, true, &session);
+        s.review.current = None;
+        assert!(s.review_first_undecided(&session));
+        assert_eq!(s.review.current, Some(id(&s, "gérant")));
+        s.decide(id(&s, "gérant"), false, &session);
+        assert!(!s.review_first_undecided(&session), "plus rien à décider");
+        assert_eq!(s.unverified_line(), None);
     }
 
     #[test]

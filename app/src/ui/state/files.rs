@@ -29,15 +29,15 @@ impl FileFormat {
             .unwrap_or_default();
         match ext.as_str() {
             "docx" | "docm" | "dotx" => FileFormat::Word,
-            "xlsx" | "xlsm" => FileFormat::Excel,
-            "pptx" | "pptm" => FileFormat::PowerPoint,
-            "odt" => FileFormat::OdfText,
-            "ods" => FileFormat::OdfSheet,
-            "odp" => FileFormat::OdfSlides,
+            "xlsx" | "xlsm" | "xltx" => FileFormat::Excel,
+            "pptx" | "pptm" | "potx" => FileFormat::PowerPoint,
+            "odt" | "ott" => FileFormat::OdfText,
+            "ods" | "ots" => FileFormat::OdfSheet,
+            "odp" | "otp" => FileFormat::OdfSlides,
             "pdf" => FileFormat::Pdf,
-            "txt" | "md" => FileFormat::Text,
+            "txt" | "md" | "json" | "log" => FileFormat::Text,
             "csv" | "tsv" => FileFormat::Csv,
-            "png" | "jpg" | "jpeg" | "tif" | "tiff" => FileFormat::Image,
+            "png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "webp" => FileFormat::Image,
             "gdoc" | "gsheet" | "gslides" => FileFormat::GoogleShortcut,
             _ => FileFormat::Unsupported,
         }
@@ -145,6 +145,156 @@ pub fn default_output_dir(first_file: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Plafonds d'un dossier déposé ou choisi, parcouru récursivement : nombre de
+/// fichiers ajoutés et taille totale.
+pub const FOLDER_MAX_FILES: usize = 500;
+pub const FOLDER_MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// Entrées examinées au plus (fichiers et sous-dossiers) : un dossier immense
+/// déposé par erreur (un disque entier) ne fige pas l'application.
+pub const FOLDER_MAX_VISITED: usize = 20_000;
+/// Profondeur de sous-dossiers parcourue au plus.
+pub const FOLDER_MAX_DEPTH: usize = 32;
+
+/// Fichiers trouvés dans des dossiers déposés ou choisis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderScan {
+    /// Fichiers pris en charge, dans l'ordre des chemins.
+    pub files: Vec<FileEntry>,
+    /// Ignorés : format non pris en charge, fichiers produits par l'outil
+    /// (`_masque`, `_anonyme`…), clés `.anonmap`. Les fichiers cachés ne
+    /// comptent pas : l'utilisateur ne les voit pas.
+    pub ignored: usize,
+    /// Un plafond a été atteint : les premiers fichiers seulement sont pris.
+    pub capped: bool,
+    /// Taille totale des fichiers pris.
+    bytes: u64,
+    /// Entrées examinées.
+    visited: usize,
+    /// Plafonds : fichiers, octets ([`FOLDER_MAX_FILES`], [`FOLDER_MAX_BYTES`]).
+    max_files: usize,
+    max_bytes: u64,
+}
+
+impl Default for FolderScan {
+    fn default() -> Self {
+        Self::with_limits(FOLDER_MAX_FILES, FOLDER_MAX_BYTES)
+    }
+}
+
+/// Fichier ou dossier caché : nom commençant par un point, ou attribut
+/// « caché » de Windows.
+fn is_hidden(path: &Path, meta: &std::fs::Metadata) -> bool {
+    let dot = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.'));
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        /// `FILE_ATTRIBUTE_HIDDEN`.
+        const HIDDEN: u32 = 0x2;
+        dot || meta.file_attributes() & HIDDEN != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        dot
+    }
+}
+
+impl FolderScan {
+    /// Parcours vide, avec d'autres plafonds que ceux de l'application (tests).
+    pub fn with_limits(max_files: usize, max_bytes: u64) -> Self {
+        Self {
+            files: Vec::new(),
+            ignored: 0,
+            capped: false,
+            bytes: 0,
+            visited: 0,
+            max_files,
+            max_bytes,
+        }
+    }
+
+    /// Parcourt `dir` et ses sous-dossiers (sans suivre les liens), dans
+    /// l'ordre des noms, jusqu'aux plafonds. `supported` dit si un fichier est
+    /// d'un format pris en charge. Un dossier illisible est passé en silence.
+    pub fn add_dir(&mut self, dir: &Path, supported: &dyn Fn(&Path) -> bool) {
+        self.walk(dir, supported, 0);
+    }
+
+    fn walk(&mut self, dir: &Path, supported: &dyn Fn(&Path) -> bool, depth: usize) {
+        if self.capped || depth > FOLDER_MAX_DEPTH {
+            return;
+        }
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<PathBuf> = read.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        entries.sort();
+        for path in entries {
+            if self.capped {
+                return;
+            }
+            self.visited += 1;
+            if self.visited > FOLDER_MAX_VISITED {
+                self.capped = true;
+                return;
+            }
+            // Sans suivre les liens : un lien vers un dossier parent bouclerait.
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || is_hidden(&path, &meta) {
+                continue;
+            }
+            if meta.is_dir() {
+                self.walk(&path, supported, depth + 1);
+                continue;
+            }
+            if !meta.is_file() {
+                continue;
+            }
+            if is_tool_output(&path) || !supported(&path) {
+                self.ignored += 1;
+                continue;
+            }
+            let size = meta.len();
+            if self.files.len() >= self.max_files
+                || self.bytes.saturating_add(size) > self.max_bytes
+            {
+                self.capped = true;
+                return;
+            }
+            self.bytes += size;
+            self.files.push(FileEntry::new(path, Some(size)));
+        }
+    }
+}
+
+/// Notification après l'ajout du contenu de dossiers : `added` fichiers
+/// ajoutés au dossier de travail (doublons exclus), `ignored` écartés.
+pub fn folder_message(scan: &FolderScan, added: usize, ignored: usize) -> String {
+    use super::toasts::count_label;
+    if scan.capped {
+        let n = scan.files.len();
+        return if n == 1 {
+            "Dossier trop volumineux : le premier fichier a été ajouté.".to_owned()
+        } else {
+            format!("Dossier trop volumineux : les {n} premiers fichiers ont été ajoutés.")
+        };
+    }
+    let added_text = count_label(added, "fichier ajouté", "fichiers ajoutés");
+    match ignored {
+        0 if added == 0 => "Aucun fichier pris en charge dans ce dossier.".to_owned(),
+        0 => format!("{added_text}."),
+        n => format!(
+            "{added_text}, {} (format non pris en charge ou déjà produits).",
+            count_label(n, "ignoré", "ignorés")
+        ),
+    }
+}
+
 /// Taille lisible : « 12 ko », « 1,4 Mo ».
 pub fn human_size(bytes: u64) -> String {
     const KO: f64 = 1024.0;
@@ -172,6 +322,26 @@ mod tests {
         assert_eq!(f("a.exe"), FileFormat::Unsupported);
         assert_eq!(f("sans_extension"), FileFormat::Unsupported);
         assert!(!FileFormat::GoogleShortcut.is_supported());
+        // Acceptés par le moteur, longtemps classés « non pris en charge ».
+        assert_eq!(f("photo.GIF"), FileFormat::Image);
+        assert_eq!(f("scan.bmp"), FileFormat::Image);
+        assert_eq!(f("carte.webp"), FileFormat::Image);
+        assert_eq!(f("export.json"), FileFormat::Text);
+        assert_eq!(f("serveur.log"), FileFormat::Text);
+    }
+
+    #[test]
+    fn every_extension_of_the_engine_is_a_known_format() {
+        // Les formats du moteur livré (bureautique, PDF, images), sans l'IA.
+        let engine = anon_engine::Engine::standard_builder()
+            .handlers_from(anon_pdf::handler_for)
+            .build();
+        let exts = engine.supported_extensions();
+        assert!(exts.contains(&"json") && exts.contains(&"webp"), "{exts:?}");
+        for ext in exts {
+            let format = FileFormat::from_path(Path::new(&format!("fichier.{ext}")));
+            assert!(format.is_supported(), "« .{ext} » classé {format:?}");
+        }
     }
 
     #[test]
@@ -214,6 +384,107 @@ mod tests {
         assert!(!out("masque.txt"), "nom sans préfixe : pas une sortie");
         assert!(!out("anonyme.txt"));
         assert!(!out("masques_venitiens.docx"));
+    }
+
+    /// Dossier temporaire propre au test, rempli de fichiers fictifs.
+    fn tree(tag: &str, files: &[(&str, usize)]) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("anonymiseur-dossier-{tag}"));
+        let _ = std::fs::remove_dir_all(&root);
+        for (name, size) in files {
+            let path = root.join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&path, vec![b'x'; *size]).unwrap();
+        }
+        root
+    }
+
+    fn supported(p: &Path) -> bool {
+        FileFormat::from_path(p).is_supported()
+    }
+
+    fn names(scan: &FolderScan) -> Vec<String> {
+        scan.files.iter().map(|f| f.name.clone()).collect()
+    }
+
+    #[test]
+    fn a_folder_is_walked_recursively_without_outputs_keys_or_hidden_files() {
+        let root = tree(
+            "parcours",
+            &[
+                ("a.txt", 3),
+                ("b.docx", 3),
+                ("c_masque.txt", 3),
+                ("d_anonyme.docx", 3),
+                ("dossier-16-11-2026-14h05.anonmap", 3),
+                ("e.exe", 3),
+                (".cache/x.txt", 3),
+                (".notes.txt", 3),
+                ("sous-dossier/f.md", 3),
+                ("sous-dossier/plus-bas/g.csv", 3),
+            ],
+        );
+        let mut scan = FolderScan::default();
+        scan.add_dir(&root, &supported);
+        assert_eq!(names(&scan), ["a.txt", "b.docx", "f.md", "g.csv"]);
+        // Format non pris en charge ou fichier produit ; les fichiers cachés ne
+        // comptent pas.
+        assert_eq!(scan.ignored, 4);
+        assert!(!scan.capped);
+        assert_eq!(
+            folder_message(&scan, 4, scan.ignored),
+            "4 fichiers ajoutés, 4 ignorés (format non pris en charge ou déjà produits)."
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_stops_at_its_limits() {
+        // Nombre de fichiers.
+        let many: Vec<(String, usize)> = (0..FOLDER_MAX_FILES + 3)
+            .map(|i| (format!("note-{i:04}.txt"), 1))
+            .collect();
+        let refs: Vec<(&str, usize)> = many.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+        let root = tree("plafond-nombre", &refs);
+        let mut scan = FolderScan::default();
+        scan.add_dir(&root, &supported);
+        assert!(scan.capped);
+        assert_eq!(scan.files.len(), FOLDER_MAX_FILES);
+        assert_eq!(
+            scan.files.first().map(|f| f.name.as_str()),
+            Some("note-0000.txt")
+        );
+        assert_eq!(
+            folder_message(&scan, FOLDER_MAX_FILES, 0),
+            "Dossier trop volumineux : les 500 premiers fichiers ont été ajoutés."
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        // Taille totale (plafond réduit pour le test) : les premiers fichiers.
+        let root = tree(
+            "plafond-taille",
+            &[("a.txt", 40), ("b.txt", 40), ("c.txt", 40)],
+        );
+        let mut scan = FolderScan::with_limits(FOLDER_MAX_FILES, 100);
+        scan.add_dir(&root, &supported);
+        assert!(scan.capped);
+        assert_eq!(names(&scan), ["a.txt", "b.txt"]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(FOLDER_MAX_BYTES, 512 * 1024 * 1024);
+    }
+
+    #[test]
+    fn folder_messages_agree_in_number() {
+        let scan = FolderScan::default();
+        assert_eq!(
+            folder_message(&scan, 1, 1),
+            "1 fichier ajouté, 1 ignoré (format non pris en charge ou déjà produits)."
+        );
+        assert_eq!(folder_message(&scan, 23, 0), "23 fichiers ajoutés.");
+        assert_eq!(
+            folder_message(&scan, 0, 0),
+            "Aucun fichier pris en charge dans ce dossier."
+        );
     }
 
     #[test]

@@ -61,6 +61,7 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
             ButtonVariant::Secondary,
             ButtonVariant::Ghost,
             ButtonVariant::Dark,
+            ButtonVariant::Danger,
         ] {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = p.space(3);

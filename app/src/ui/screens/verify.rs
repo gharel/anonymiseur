@@ -134,7 +134,7 @@ fn always_card(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
         card_title(ui, Icon::Plus, "Masquées dans tous les dossiers");
         muted(
             ui,
-            "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit). L'analyse est relancée à chaque modification.",
+            "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit), jusqu'à la fermeture de l'application. L'analyse est relancée à chaque modification.",
         );
         let kinds = kind_options();
         let error = st.always_error.map(|e| e.message());

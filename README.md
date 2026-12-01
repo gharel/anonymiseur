@@ -13,11 +13,11 @@ Il s'adresse aux apprenants et aux formateurs qui veulent utiliser une IA sur de
 
 ## Le parcours
 
-1. **Déposer.** Glissez vos fichiers dans la fenêtre, ou collez un texte (Ctrl+V) : il devient un document du dossier de travail. Une fois le dossier ouvert, la puce de l'en-tête (« Masquer pour l'IA · Assistant IA grand public ») donne accès à l'objectif, au destinataire et à « Fermer le dossier » ; les étapes, « Annuler » (Ctrl+Z) et la recherche de commandes (Ctrl+K) sont dans le même en-tête.
-2. **Vérifier.** Le texte du document s'affiche, chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. La file « À décider » présente les cas douteux un par un (M masque, V laisse visible, S et P passent à la suivante ou à la précédente). Sélectionnez un passage pour le masquer partout. Le tableau de la version 1 reste accessible par « Vue tableau ».
+1. **Déposer.** Glissez vos fichiers dans la fenêtre (un dossier est parcouru avec ses sous-dossiers, jusqu'à 500 fichiers et 512 Mo), ou collez un texte (Ctrl+V) : il devient un document du dossier de travail. Une fois le dossier ouvert, la puce de l'en-tête (« Masquer pour l'IA · Assistant IA grand public ») donne accès à l'objectif, au destinataire et à « Fermer le dossier » ; les étapes, « Annuler » (Ctrl+Z) et la recherche de commandes (Ctrl+K) sont dans le même en-tête.
+2. **Vérifier.** Le texte du document s'affiche, chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. La file « À décider » présente les cas douteux un par un (M masque, V laisse visible, S et P passent à la suivante ou à la précédente). Sélectionnez un passage pour le masquer partout. Le tableau de la version 1 reste accessible par « Vue tableau ». Tant que des valeurs restent à décider, l'action principale « Vérifier les 4 restantes » y mène ; « Voir le bilan quand même » passe outre, et le Bilan comme l'écran Envoyer disent alors ce qui restera visible.
 3. **Bilan.** Pour le destinataire choisi dans la puce de l'en-tête (assistant IA grand public, IA de votre organisation, partage externe, publication ; « Changer » le rouvre), l'outil évalue l'isolement, le recoupement et la déduction, personne par personne. Chaque échec vient avec sa correction : masquer, rendre moins précis (une commune devient un département, un âge une tranche), supprimer quelques lignes d'un tableau, masquer un visage. « Tout corriger » applique les corrections conseillées ; Ctrl+Z les annule.
 4. **Envoyer.** L'écran d'enregistrement tient en deux blocs : la clé de restauration (« Retenir sur cet ordinateur » ou « Noter la phrase de passe », puis une ligne « Enregistrée dans Documents/Anonymiseur/Clés · conservée 12 mois » dont « Modifier » déplie nouvelle clé ou clé reprise, durée de conservation et dossier de la clé) et une ligne « Fichiers masqués » avec « Changer ». L'outil produit les fichiers, vérifie qu'aucune valeur masquée n'y subsiste (sinon il ne les crée pas), puis propose de copier le texte pour l'IA, avec une phrase d'explication. La fiche d'évaluation (Markdown ou PDF), qui garde la trace de ce qui a été fait, est proposée une fois les fichiers enregistrés, repliée en bas de l'écran (« Pour votre délégué à la protection des données : fiche d'évaluation (facultatif) »).
-5. **Réponse.** Collez la réponse de l'IA (Ctrl+V : une fois les fichiers enregistrés, un texte collé est la réponse de l'IA, et non un nouveau document) : elle s'affiche à côté de sa version restaurée. Les balises que l'IA a légèrement abîmées (`[Personne 1]`, `[personne_2]`) sont reconnues ; une balise inconnue est signalée et laissée intacte. Copiez le résultat ou enregistrez-le en `.md` ou `.docx`.
+5. **Réponse.** Collez la réponse de l'IA (Ctrl+V : une fois les fichiers enregistrés, un texte collé est la réponse de l'IA, et non un nouveau document ; sans clé ouverte, un texte qui contient des balises propose d'ouvrir la clé pour le restaurer) : elle s'affiche à côté de sa version restaurée. Les balises que l'IA a légèrement abîmées (`[Personne 1]`, `[personne_2]`) sont reconnues ; une balise inconnue est signalée et laissée intacte. Copiez le résultat ou enregistrez-le en `.md` ou `.docx`.
 
 Un fichier déjà produit par l'outil (`_masque`, `_anonyme`, `_restaure`, `.anonmap`) n'est jamais traité une seconde fois.
 
@@ -41,7 +41,7 @@ Une notification en bas à droite de l'écran donne le résultat (« 12 valeurs 
 | PDF avec texte | `.pdf` |
 | PDF scanné | `.pdf` (lu par OCR) |
 | Images | `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, `.webp` (lues par OCR) |
-| Texte | `.txt`, `.md`, `.csv` |
+| Texte | `.txt`, `.md`, `.csv`, `.json`, `.log` |
 
 - **Google Docs, Sheets, Slides** : dans Google, choisissez Fichier, Télécharger, puis le format Microsoft Office ou OpenDocument. Un raccourci `.gdoc` ou `.gsheet` ne contient pas le document.
 - **Anciens formats `.doc`, `.xls`, `.ppt`** : ouvrez le fichier dans Word, Excel ou PowerPoint et réenregistrez-le au format moderne. L'application affiche ce conseil si vous en déposez un.
@@ -74,7 +74,7 @@ L'exécutable n'est pas signé. Votre système l'affichera avec un avertissement
 - **Aucune détection n'est exhaustive.** Un nom rare, une faute de frappe ou un format inhabituel peuvent passer. C'est pourquoi l'étape Vérifier existe : relisez-la toujours.
 - **L'OCR lit mal l'écriture manuscrite**, et le détecteur de visages peut manquer un visage de profil ou caché. Sur un scan ou une photo, vérifiez le résultat à l'œil.
 - **Casse des variantes.** Si une valeur apparaît sous une variante de casse, la restauration la remet sous sa forme canonique, pas sous la casse d'origine.
-- **Noms de feuilles de tableur.** Ils ne sont pas modifiés.
+- **Noms de feuilles de tableur.** Ils ne sont pas modifiés : si l'un d'eux contient une valeur masquée (« Suivi Dupont »), la vérification finale bloque le classeur. Renommez la feuille avant de le déposer.
 - **Ce qui n'a pas été vérifié.** L'application n'a pas été testée sur macOS. Les fichiers Word, Excel et PowerPoint produits n'ont pas été ouverts dans Microsoft Office lui-même : ils ont été relus avec des bibliothèques tierces (python-docx, openpyxl, python-pptx). Le glisser-déposer réel et les lecteurs d'écran n'ont pas non plus été vérifiés.
 
 Détails sur les données et leur protection : [CONFIDENTIALITE.md](CONFIDENTIALITE.md).

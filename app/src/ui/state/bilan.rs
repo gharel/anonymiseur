@@ -210,6 +210,18 @@ pub fn verdict_short(a: &Assessment) -> String {
 /// des corrections automatiques restent à appliquer ; un seul message alors,
 /// celui de l'action principale « Tout corriger », sans « vous pouvez envoyer ».
 pub fn verdict_note(goal: Goal, a: &Assessment, fixes_left: bool) -> String {
+    verdict_note_for(goal, a, fixes_left, false)
+}
+
+/// Fin de la promesse de la clé quand des valeurs ont été rendues moins
+/// précises : elles ne reviendront pas dans la réponse.
+const EXCEPT_LESS_PRECISE: &str = ", sauf celles que vous avez rendues moins précises";
+
+/// Comme [`verdict_note`] ; `generalized` : au moins une valeur a été rendue
+/// moins précise. La clé ne la restaure pas : avec « Masquer pour l'IA », la
+/// promesse de retrouver les vraies valeurs le dit.
+pub fn verdict_note_for(goal: Goal, a: &Assessment, fixes_left: bool, generalized: bool) -> String {
+    let except = if generalized { EXCEPT_LESS_PRECISE } else { "" };
     if fixes_left && matches!(a.verdict, Verdict::Reidentifiable { .. }) {
         let undo = crate::ui::shortcuts::UNDO.label();
         let plural = !matches!(a.verdict, Verdict::Reidentifiable { subjects: 1 });
@@ -228,12 +240,16 @@ le suffixe « _masque_sans_cle »."
     }
     match (goal, a.is_anonymous()) {
         (Goal::Mask, true) => {
-            "Le masquage protège cet envoi, et la clé de restauration vous permet de retrouver \
-les vraies valeurs dans la réponse."
+            return format!(
+                "Le masquage protège cet envoi, et la clé de restauration vous permet de \
+retrouver les vraies valeurs dans la réponse{except}."
+            );
         }
         (Goal::Mask, false) => {
-            "Vous pouvez envoyer : le masquage protège cet envoi, et la clé de restauration \
-remettra les vraies valeurs dans la réponse. Corriger réduit ce que l'IA peut deviner."
+            return format!(
+                "Vous pouvez envoyer : le masquage protège cet envoi, et la clé de restauration \
+remettra les vraies valeurs dans la réponse{except}. Corriger réduit ce que l'IA peut deviner."
+            );
         }
         (Goal::Anonymize, true) => {
             "Les fichiers seront nommés « _anonyme ». Enregistrez la fiche d'évaluation avec le \
@@ -506,6 +522,38 @@ pub fn fix_label(st: &AnonymizeState, fix: &Fix) -> String {
         ),
         Fix::MaskRegion { .. } => "Masquer le visage".to_owned(),
     }
+}
+
+/// Sous une correction qui rend des valeurs moins précises : un exemple réel,
+/// tiré des valeurs concernées (« Exemple : « Païta » devient « Province
+/// Sud ». »), puis, avec « Masquer pour l'IA », la conséquence : la clé ne les
+/// restaurera pas. `None` pour une correction qui masque. La correction d'une
+/// seule valeur dit déjà son exemple dans son libellé.
+pub fn fix_note(st: &AnonymizeState, fix: &Fix, goal: Goal) -> Option<String> {
+    let (example, count) = match fix {
+        Fix::GeneralizeMany { items } => {
+            // Une forme lisible (« Province Sud ») plutôt qu'une valeur effacée
+            // (« * »), si la correction en a une.
+            let example = |readable: bool| {
+                items.iter().find_map(|(id, to)| {
+                    let c = st.candidate(*id)?;
+                    let shown = to.chars().any(char::is_alphanumeric);
+                    (c.value != *to && shown == readable)
+                        .then(|| format!("Exemple : « {} » devient « {to} ».", c.value))
+                })
+            };
+            (example(true).or_else(|| example(false)), items.len())
+        }
+        Fix::Generalize { .. } => (None, 1),
+        _ => return None,
+    };
+    let consequence = match (goal, count) {
+        (Goal::Anonymize, _) => None,
+        (Goal::Mask, 1) => Some("Cette valeur ne reviendra pas dans la réponse de l'IA."),
+        (Goal::Mask, _) => Some("Ces valeurs ne reviendront pas dans la réponse de l'IA."),
+    };
+    let parts: Vec<&str> = example.as_deref().into_iter().chain(consequence).collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Un point à corriger, tel que l'écran le montre.
@@ -1295,6 +1343,84 @@ repérable."
             !format!("{:?}", v.clues).contains("Farino"),
             "types seulement"
         );
+    }
+
+    #[test]
+    fn a_less_precise_fix_shows_a_real_example_and_that_it_will_not_come_back() {
+        let (s, _) = folder();
+        let place = candidate_of(&s, EntityKind::Lieu);
+        let age = candidate_of(&s, EntityKind::Age);
+        let value = |id: usize| s.candidate(id).map(|c| c.value.clone()).unwrap();
+        // Un âge effacé (« * ») d'abord : l'exemple prend la forme lisible.
+        let many = Fix::GeneralizeMany {
+            items: vec![(age, "*".into()), (place, "la province Sud".into())],
+        };
+        // Un exemple réel (la première valeur concernée), puis la conséquence.
+        assert_eq!(
+            fix_note(&s, &many, Goal::Mask).as_deref(),
+            Some(
+                format!(
+                    "Exemple : « {} » devient « la province Sud ». Ces valeurs ne reviendront \
+                     pas dans la réponse de l'IA.",
+                    value(place)
+                )
+                .as_str()
+            )
+        );
+        // Sans clé, rien ne revient de toute façon : l'exemple seul.
+        assert_eq!(
+            fix_note(&s, &many, Goal::Anonymize),
+            Some(format!(
+                "Exemple : « {} » devient « la province Sud ».",
+                value(place)
+            ))
+        );
+        // Une seule valeur : son libellé dit déjà l'exemple ; accord au singulier.
+        let one = Fix::Generalize {
+            value_id: age,
+            to: "60 à 69 ans".into(),
+        };
+        assert_eq!(
+            fix_note(&s, &one, Goal::Mask).as_deref(),
+            Some("Cette valeur ne reviendra pas dans la réponse de l'IA.")
+        );
+        assert_eq!(fix_note(&s, &one, Goal::Anonymize), None);
+        assert_eq!(fix_note(&s, &Fix::Mask { value_id: age }, Goal::Mask), None);
+        // Seulement des valeurs effacées : l'exemple le dit quand même.
+        let erased = Fix::GeneralizeMany {
+            items: vec![(age, "*".into()), (place, "*".into())],
+        };
+        assert!(
+            fix_note(&s, &erased, Goal::Anonymize)
+                .is_some_and(|n| n.starts_with("Exemple : « ") && n.ends_with("devient « * »."))
+        );
+    }
+
+    #[test]
+    fn the_key_promise_excludes_less_precise_values() {
+        let ok = assessment(Verdict::Anonymous, Vec::new());
+        let one = assessment(Verdict::Reidentifiable { subjects: 1 }, Vec::new());
+        // Rien de rendu moins précis : la promesse est entière.
+        assert_eq!(
+            verdict_note_for(Goal::Mask, &ok, false, false),
+            verdict_note(Goal::Mask, &ok, false)
+        );
+        assert_eq!(
+            verdict_note_for(Goal::Mask, &ok, false, true),
+            "Le masquage protège cet envoi, et la clé de restauration vous permet de retrouver \
+             les vraies valeurs dans la réponse, sauf celles que vous avez rendues moins précises."
+        );
+        assert!(verdict_note_for(Goal::Mask, &one, false, true).contains(
+            "remettra les vraies valeurs dans la réponse, sauf celles que vous avez \
+                           rendues moins précises. Corriger"
+        ));
+        // Sans clé, aucune promesse de restauration : rien à préciser.
+        for verdict in [&ok, &one] {
+            assert_eq!(
+                verdict_note_for(Goal::Anonymize, verdict, false, true),
+                verdict_note(Goal::Anonymize, verdict, false)
+            );
+        }
     }
 
     #[test]

@@ -76,6 +76,8 @@ pub struct FolderFacts {
     pub busy: bool,
     /// Le bilan propose des corrections automatiques pas encore appliquées.
     pub fixes_left: bool,
+    /// Valeurs de la file « À décider » encore sans décision.
+    pub undecided: usize,
 }
 
 /// Raison pour laquelle une étape n'est pas accessible.
@@ -120,6 +122,9 @@ pub fn blocker(step: Step, goal: Goal, f: &FolderFacts) -> Option<&'static str> 
 pub enum Primary {
     /// Passer à l'étape indiquée.
     GoTo(Step),
+    /// Vérifier : des valeurs attendent encore une décision ; aller à la
+    /// première, dans son document (« Vérifier les 4 restantes »).
+    ReviewRemaining,
     /// Bilan : appliquer toutes les corrections proposées (« Tout corriger »).
     FixAll,
     /// Masquer et enregistrer les documents (étape Envoyer, avant écriture).
@@ -133,6 +138,7 @@ pub enum Primary {
 /// Action principale de `step`.
 pub fn primary(step: Step, goal: Goal, f: &FolderFacts) -> Primary {
     match step {
+        Step::Verify if f.undecided > 0 => Primary::ReviewRemaining,
         Step::Verify => Primary::GoTo(Step::Bilan),
         Step::Bilan if f.fixes_left => Primary::FixAll,
         Step::Bilan => Primary::GoTo(Step::Send),
@@ -140,6 +146,20 @@ pub fn primary(step: Step, goal: Goal, f: &FolderFacts) -> Primary {
         Step::Send if goal == Goal::Anonymize && !f.key => Primary::OpenOutput,
         Step::Send => Primary::GoTo(Step::Response),
         Step::Response => Primary::CopyRestored,
+    }
+}
+
+/// Bouton secondaire de Vérifier tant que des valeurs restent à décider :
+/// le Bilan, sans les avoir toutes vérifiées.
+pub const BILAN_ANYWAY: &str = "Voir le bilan quand même";
+
+/// Bouton principal de Vérifier tant que `n` valeurs restent à décider :
+/// « Vérifier les 4 restantes », « Vérifier la dernière ».
+pub fn review_remaining_label(n: usize) -> String {
+    if n == 1 {
+        "Vérifier la dernière".to_owned()
+    } else {
+        format!("Vérifier les {n} restantes")
     }
 }
 
@@ -339,6 +359,15 @@ mod tests {
             assert_eq!(primary(Step::Verify, *goal, &f), Primary::GoTo(Step::Bilan));
         }
         f.fixes_left = false;
+        // Des valeurs attendent une décision : Vérifier y mène d'abord ; le
+        // Bilan reste accessible (« Voir le bilan quand même »).
+        f.undecided = 4;
+        for goal in Goal::ALL {
+            assert_eq!(primary(Step::Verify, *goal, &f), Primary::ReviewRemaining);
+            assert_eq!(primary(Step::Bilan, *goal, &f), Primary::GoTo(Step::Send));
+        }
+        assert_eq!(blocker(Step::Bilan, Goal::Mask, &f), None);
+        f.undecided = 0;
         f.written = true;
         f.key = true;
         assert_eq!(
@@ -354,6 +383,13 @@ mod tests {
             primary(Step::Response, Goal::Mask, &f),
             Primary::CopyRestored
         );
+    }
+
+    #[test]
+    fn remaining_values_label_agrees_in_number() {
+        assert_eq!(review_remaining_label(4), "Vérifier les 4 restantes");
+        assert_eq!(review_remaining_label(1), "Vérifier la dernière");
+        assert_eq!(BILAN_ANYWAY, "Voir le bilan quand même");
     }
 
     #[test]

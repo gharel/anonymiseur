@@ -16,6 +16,10 @@ pub enum ButtonVariant {
     Ghost,
     /// Fond anthracite, texte blanc.
     Dark,
+    /// Fond rouge d'erreur, texte blanc : action destructive (détruire une
+    /// clé, fermer le dossier). Jamais l'action par défaut : le bouton qui
+    /// annule reçoit le focus.
+    Danger,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +82,11 @@ impl<'a> PillButton<'a> {
 
     pub fn ghost(text: &'a str) -> Self {
         Self::new(text).variant(ButtonVariant::Ghost)
+    }
+
+    /// Action destructive (voir [`ButtonVariant::Danger`]).
+    pub fn danger(text: &'a str) -> Self {
+        Self::new(text).variant(ButtonVariant::Danger)
     }
 
     /// Remplace le texte du bouton (« Copié » après une copie).
@@ -170,6 +179,10 @@ impl<'a> PillButton<'a> {
                 } else {
                     p.dark_button
                 };
+                (fill, fill, p.on_primary)
+            }
+            ButtonVariant::Danger => {
+                let fill = if hovered { p.danger_hover } else { p.danger };
                 (fill, fill, p.on_primary)
             }
         }

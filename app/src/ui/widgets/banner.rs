@@ -4,7 +4,8 @@
 //! et aux icônes : ici la barre latérale prend la couleur d'état, l'icône son
 //! encre AA (3:1 minimum sur la teinte) et le texte reste anthracite.
 
-use super::Icon;
+use super::button::ButtonVariant;
+use super::{Icon, PillButton};
 use crate::ui::theme::{Weight, font, palette, radius};
 use egui::{Color32, Frame, Margin, Rect, Response, RichText, Ui, vec2};
 
@@ -67,7 +68,19 @@ impl<'a> Banner<'a> {
     }
 
     pub fn show(self, ui: &mut Ui) -> Response {
+        self.show_inner(ui, None).0
+    }
+
+    /// Bandeau suivi, sous son texte, d'un bouton `action` (« Les vérifier »),
+    /// anthracite : le vert d'un bouton secondaire manque de contraste sur le
+    /// jaune d'un avertissement en thème sombre. Renvoie vrai au clic.
+    pub fn show_action(self, ui: &mut Ui, action: &str) -> bool {
+        self.show_inner(ui, Some(action)).1
+    }
+
+    fn show_inner(self, ui: &mut Ui, action: Option<&str>) -> (Response, bool) {
         let p = palette();
+        let mut clicked = false;
         let (fill, bar, ink, icon) = self.kind.style();
         let r = radius(p.radius_md);
         let inner = Frame::new()
@@ -101,12 +114,18 @@ impl<'a> Banner<'a> {
                             )
                             .wrap(),
                         );
+                        if let Some(label) = action {
+                            ui.add_space(p.space(2));
+                            clicked = ui
+                                .add(PillButton::new(label).variant(ButtonVariant::Dark).small())
+                                .clicked();
+                        }
                     });
                 });
             });
         let rect = inner.response.rect;
         let left = Rect::from_min_size(rect.min, vec2(4.0, rect.height()));
         ui.painter().with_clip_rect(left).rect_filled(rect, r, bar);
-        inner.response
+        (inner.response, clicked)
     }
 }

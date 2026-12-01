@@ -14,3 +14,4 @@ pub use normalize::{Folded, fold, fold_keep_case, key};
 pub use replace::{Match, Replacer};
 pub use restore::{RestoreReport, Restorer};
 pub use session_ext::{CASE_SENSITIVE_MAX_CHARS, SessionExt, has_variable_separators};
+pub use tags::first_tag;

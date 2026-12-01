@@ -27,7 +27,7 @@ use anonymiseur::ui::state::express::{
 };
 use anonymiseur::ui::state::review::{Occurrence, VerifyMode};
 use anonymiseur::ui::state::toasts::ToastKind;
-use anonymiseur::ui::state::workspace::{Screen, Step};
+use anonymiseur::ui::state::workspace::{BILAN_ANYWAY, Screen, Step, review_remaining_label};
 use anonymiseur::ui::theme::ThemeChoice;
 use anonymiseur::ui::widgets::field::{Mark, mark_style};
 use anonymiseur::ui::widgets::toast;
@@ -747,9 +747,23 @@ fn parcours_complet_au_clavier() {
     h.run();
     assert_eq!(h.state().anonymize.selected_count(), checked);
 
+    // Des valeurs restent à décider : Ctrl+Entrée mène à la première, dans
+    // son document ; « Voir le bilan quand même » passe outre (lot 6).
+    if h.state().anonymize.undecided_count() > 0 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+        h.run();
+        let st = &h.state().anonymize;
+        assert_eq!(h.state().workspace.step, Step::Verify);
+        assert_eq!(st.review.mode, VerifyMode::Document);
+        assert!(st.review.current.is_some_and(|id| st.is_undecided(id)));
+        tab_to(&mut h, BILAN_ANYWAY, 80);
+        h.key_press(Key::Enter);
+    } else {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    }
+
     // Bilan : le verdict, puis « Tout corriger » depuis la palette, défait par
     // une seule annulation et rétabli.
-    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run();
     assert_eq!(h.state().workspace.step, Step::Bilan);
     let failing = |h: &Harness<'_, AnonApp>| {
@@ -1155,6 +1169,32 @@ fn retour_a_l_accueil_et_reprise_du_dossier() {
 }
 
 /// Onglet d'étape de l'en-tête.
+/// Tranche toutes les valeurs à décider (masquées), comme l'utilisateur.
+fn decide_all(h: &mut Harness<'_, AnonApp>) {
+    let session = h.state().session.clone();
+    let ids: Vec<usize> = h
+        .state()
+        .anonymize
+        .analysis
+        .as_ref()
+        .unwrap()
+        .candidates
+        .iter()
+        .filter(|c| h.state().anonymize.is_undecided(c.id))
+        .map(|c| c.id)
+        .collect();
+    for id in ids {
+        h.state_mut().anonymize.decide(id, true, &session);
+    }
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), 0);
+}
+
+/// Bouton principal de Vérifier tant que des valeurs restent à décider.
+fn review_label(h: &Harness<'_, AnonApp>) -> String {
+    review_remaining_label(h.state().anonymize.undecided_count())
+}
+
 fn step_tab<'h>(h: &'h Harness<'_, AnonApp>, label: &'h str) -> egui_kittest::Node<'h> {
     h.get_all_by_label(label)
         .find(|n| n.accesskit_node().role() == Role::Tab)
@@ -1181,7 +1221,14 @@ fn etapes_par_clic_et_clavier() {
     step_tab(&h, "Vérifier").click();
     h.run();
     assert_eq!(h.state().workspace.step, Step::Verify);
-    // Ctrl+Entrée : l'action principale, l'étape suivante.
+    // Ctrl+Entrée : l'action principale. Des valeurs restent à décider : la
+    // première ; une fois toutes décidées, l'étape suivante.
+    assert!(h.state().anonymize.undecided_count() > 0);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    h.run();
+    assert_eq!(h.state().workspace.step, Step::Verify);
+    assert!(h.state().anonymize.review.current.is_some());
+    decide_all(&mut h);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run();
     assert_eq!(h.state().workspace.step, Step::Bilan);
@@ -1417,7 +1464,13 @@ fn controles_alignes_sur_chaque_ecran() {
             ],
         ),
     );
-    assert_aligned("Barre d'action", &rects(&h, &["Accueil", "Voir le bilan"]));
+    // Des valeurs restent à décider : « Vérifier les N restantes » et « Voir le
+    // bilan quand même » (lot 6).
+    let primary = review_label(&h);
+    assert_aligned(
+        "Barre d'action",
+        &rects(&h, &["Accueil", BILAN_ANYWAY, primary.as_str()]),
+    );
     // En-tête du dossier : annuler, puce, recherche, thème sont centrés sur la
     // même ligne (la puce est une pilule de 32 px, les icônes des ronds de 40).
     let head = rects(&h, &["Annuler", CHIP, "Commandes", "Thème : Système"]);
@@ -1513,7 +1566,9 @@ fn premiere_decision_visible_sans_defiler() {
     for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
         let mut h = app(w, hh, analyze);
         h.run();
-        let action = h.get_by_label("Voir le bilan").rect();
+        // La barre d'action (« Voir le bilan » n'y est plus tant que des
+        // valeurs restent à décider) : son bouton « Accueil ».
+        let action = h.get_by_label("Accueil").rect();
         for b in ["Masquer", "Laisser visible"] {
             let r = h.get_by_label(b).rect();
             assert!(
@@ -1535,7 +1590,7 @@ fn premiere_decision_visible_sans_defiler() {
     let first = st.visible()[0];
     let label = format!("Sélectionner {}", st.candidate(first).unwrap().value);
     let row = h.get_by_label(&label).rect();
-    let action = h.get_by_label("Voir le bilan").rect();
+    let action = h.get_by_label("Accueil").rect();
     assert!(
         row.max.y < action.min.y - 8.0,
         "première valeur à y = {}, barre d'action à y = {}",
@@ -2430,10 +2485,11 @@ fn documents_et_file_en_fenetre_etroite() {
     let doc = h.get_by_label_contains("contrat-prestation.docx, ").rect();
     let paper = h.get_by_label("Rechercher dans le document").rect();
     assert!(doc.max.x < paper.min.x, "documents à gauche du texte");
-    h.get_by_label("Déplier le panneau « À décider »").click();
+    // Chevrons nommés « Déplier », « Replier » (lot 6, plan 6.6).
+    h.get_by_label("Déplier").click();
     h.run();
     assert!(h.state().anonymize.review.queue_open);
-    h.get_by_label("Replier le panneau « À décider »");
+    h.get_by_label("Replier");
     let mut h = app(800.0, 650.0, analyze);
     h.run();
     h.get_by_label_contains("Document : ");
@@ -2441,7 +2497,7 @@ fn documents_et_file_en_fenetre_etroite() {
         h.query_by_label_contains("contrat-prestation.docx, ")
             .is_none()
     );
-    h.get_by_label("Déplier le panneau « À décider »");
+    h.get_by_label("Déplier");
     h.get_by_label("Rechercher dans le document");
 }
 
@@ -3637,8 +3693,9 @@ fn liste_masquees_depliee_laisse_la_carte_de_decision_entiere() {
             toggle.min.y
         );
     }
-    // La liste garde de la place : au moins deux lignes visibles.
-    let action = h.get_by_label("Voir le bilan").rect();
+    // La liste garde de la place : au moins deux lignes visibles (jusqu'à la
+    // barre d'action, et son bouton « Accueil »).
+    let action = h.get_by_label("Accueil").rect();
     assert!(
         action.min.y - toggle.max.y >= 80.0,
         "liste « Masquées » trop courte : {} px",
@@ -4471,11 +4528,13 @@ fn chaque_bouton_a_son_raccourci_dans_l_infobulle() {
     h.get_by_label(&platform_label("Choisir des fichiers (Ctrl+O)"));
     hover_label(&mut h, "Coller un texte");
     h.get_by_label(&platform_label("Coller un texte (Ctrl+V)"));
-    // Vérifier : « Voir le bilan (Ctrl+Entrée) », « Laisser visible (V) ».
+    // Vérifier : « Vérifier les 2 restantes (Ctrl+Entrée) » (le bouton
+    // principal tant que des valeurs restent à décider), « Laisser visible (V) ».
     let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
     h.run();
-    hover_label(&mut h, "Voir le bilan");
-    h.get_by_label(&platform_label("Voir le bilan (Ctrl+Entrée)"));
+    let primary = review_label(&h);
+    hover_label(&mut h, &primary);
+    h.get_by_label(&platform_label(&format!("{primary} (Ctrl+Entrée)")));
     hover_label(&mut h, "Laisser visible");
     h.get_by_label_contains("Laisser cette valeur visible partout (V)");
     // Réponse : « Coller » dit son raccourci.
@@ -4749,41 +4808,45 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// nombre de contrôles interactifs (boutons, cases, champs, listes, onglets,
 /// choix de menu) hors du contenu du document, relevé à la fin du lot 4 ; relevé
 /// d'un contrôle (l'interrupteur « Ce que l'IA verra ») sur chaque écran qui
-/// montre le document, au lot 5. Le test
+/// montre le document, au lot 5. Relevé d'un contrôle au lot 6 (plan 6.1) sur
+/// les écrans où des valeurs restent à décider : « Voir le bilan quand même »
+/// dans la barre de Vérifier (et sous la palette, la fermeture du dossier et
+/// le panneau de la puce, ouverts par-dessus), « Les vérifier » dans le
+/// bandeau des valeurs non vérifiées du Bilan et d'Envoyer. Le test
 /// échoue au-delà du plafond : l'interface ne se recharge pas au fil des
 /// versions. Relever un plafond demande une raison dans le message de commit.
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 10),
-    ("vérifier", 21),
-    ("vérifier, images", 19),
-    ("vérifier, vue tableau", 31),
-    ("bilan", 14),
-    ("envoyer", 25),
+    ("vérifier", 22),
+    ("vérifier, images", 20),
+    ("vérifier, vue tableau", 32),
+    ("bilan", 15),
+    ("envoyer", 26),
     ("envoyé", 15),
     ("réponse", 18),
     ("clé à ouvrir", 15),
-    ("palette", 21),
+    ("palette", 22),
     ("raccourcis", 11),
-    ("bilan, tableau", 17),
-    ("envoyer sans clé", 13),
+    ("bilan, tableau", 18),
+    ("envoyer sans clé", 14),
     ("envoyé sans clé", 15),
     ("réponse, clé expirée", 19),
-    ("vérifier, tableau", 31),
-    ("vérifier, sélection", 24),
-    ("vérifier, listes dépliées", 20),
-    ("bilan, corrigé", 14),
-    ("bilan, anonymiser définitivement", 17),
-    ("envoyer, retenir", 16),
-    ("envoyer, noter la phrase", 19),
+    ("vérifier, tableau", 32),
+    ("vérifier, sélection", 25),
+    ("vérifier, listes dépliées", 21),
+    ("bilan, corrigé", 15),
+    ("bilan, anonymiser définitivement", 18),
+    ("envoyer, retenir", 17),
+    ("envoyer, noter la phrase", 20),
     ("réponse, clé verrouillée", 15),
     ("réponse, restaurée avec repérage", 18),
-    ("fermer le dossier", 25),
-    ("puce du dossier, panneau ouvert", 30),
-    ("envoyer, réglages de la clé dépliés", 22),
+    ("fermer le dossier", 26),
+    ("puce du dossier, panneau ouvert", 31),
+    ("envoyer, réglages de la clé dépliés", 23),
     ("envoyé, fiche dépliée", 21),
-    ("bilan, contexte déplié", 26),
-    ("bilan, panneau du destinataire", 24),
-    ("vérifier, aperçu", 19),
+    ("bilan, contexte déplié", 27),
+    ("bilan, panneau du destinataire", 25),
+    ("vérifier, aperçu", 20),
     ("accueil, objectif anonymiser", 10),
 ];
 
@@ -5047,9 +5110,10 @@ fn accueil_boucle_en_trois_temps_sans_defilement() {
     use anonymiseur::ui::screens::home::LOOP;
     assert_eq!(LOOP[0].1, "Déposez ou collez votre document.");
     assert_eq!(LOOP[1].1, "Copiez la version masquée dans votre IA.");
+    // Étape 3 (lot 6) : on revient avec la réponse, la clé d'abord.
     assert_eq!(
         LOOP[2].1,
-        "Collez sa réponse ici : les vrais noms reviennent."
+        "Revenez avec la réponse de l'IA : ouvrez votre clé, collez la réponse, les vrais noms reviennent."
     );
     for (w, hh) in [(1280.0, 800.0), (900.0, 650.0), (800.0, 650.0)] {
         let mut h = app(w, hh, |_| {});
@@ -5230,4 +5294,498 @@ fn express_preview_interrupteur() {
     h.get_by_role_and_label(Role::CheckBox, APERCU).click();
     h.run();
     assert!(!h.state().1.preview);
+}
+
+// --- Tenir les promesses (lot 6) ------------------------------------------------
+
+use anonymiseur::ui::app::{TAGGED_PASTE_DOCUMENT, TAGGED_PASTE_RESTORE, tagged_paste_question};
+use anonymiseur::ui::screens::UNVERIFIED_ACTION;
+use anonymiseur::ui::screens::review::{NEXT_FOLDERS_HINT, NEXT_VALUE, PREVIOUS_VALUE, UNFOLD};
+
+/// Libellé d'un nœud (texte lu par les lecteurs d'écran).
+fn node_text(n: &egui_kittest::Node<'_>) -> String {
+    let a = n.accesskit_node();
+    a.label()
+        .or_else(|| a.value())
+        .map(|t| t.to_string())
+        .unwrap_or_default()
+}
+
+#[test]
+fn verifier_les_valeurs_restantes_avant_le_bilan() {
+    let _rendu = rendu();
+    // Deux documents, le second affiché : des valeurs restent à décider dans
+    // le premier.
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &["notes.txt", "planning.ods"]);
+        ready_to_send(app);
+        app.anonymize.select_document(1);
+    });
+    h.run();
+    let n = h.state().anonymize.undecided_count();
+    assert!(n >= 2, "{n} valeurs à décider");
+    assert!(h.query_by_label("Voir le bilan").is_none());
+    let primary = review_label(&h);
+    assert_eq!(primary, format!("Vérifier les {n} restantes"));
+    // Le bouton principal mène à la première valeur restante, dans son document.
+    h.get_by_label(&primary).click();
+    h.run();
+    let first_doc = h
+        .state()
+        .anonymize
+        .review_documents()
+        .into_iter()
+        .find(|(_, name)| h.state().anonymize.remaining_in(name) > 0)
+        .map(|(i, _)| i)
+        .unwrap();
+    let st = &h.state().anonymize;
+    assert_eq!(st.review.doc, first_doc);
+    let current = st.review.current.unwrap();
+    assert!(st.is_undecided(current));
+    assert_eq!(
+        st.queue().into_iter().find(|id| st.is_undecided(*id)),
+        Some(current)
+    );
+    assert_eq!(h.state().workspace.step, Step::Verify);
+
+    // « Voir le bilan quand même » : le Bilan, avec le bandeau ambre.
+    h.get_by_label(BILAN_ANYWAY).click();
+    h.run();
+    assert_eq!(h.state().workspace.step, Step::Bilan);
+    let line = h.state().anonymize.unverified_line().unwrap();
+    assert!(
+        line.starts_with(&format!("{n} valeurs n'ont pas été vérifiées : ")),
+        "{line}"
+    );
+    h.get_by_label(&line);
+    // « Les vérifier » ramène dans Vérifier, sur la première valeur restante.
+    h.get_by_label(UNVERIFIED_ACTION).click();
+    h.run();
+    assert_eq!(h.state().workspace.step, Step::Verify);
+    assert_eq!(h.state().anonymize.review.current, Some(current));
+
+    // Envoyer : le même bandeau, et la barre le dit si une valeur restera visible.
+    h.state_mut().workspace.enter(Step::Send);
+    h.run();
+    h.get_by_label(&line);
+    let visible = h.state().anonymize.undecided_split().1.len();
+    let docs = h.state().anonymize.documents();
+    let expected = match visible {
+        0 => format!("Prêt : {docs} documents à masquer et enregistrer."),
+        1 => format!("Prêt : {docs} documents · 1 valeur non vérifiée restera visible"),
+        v => format!("Prêt : {docs} documents · {v} valeurs non vérifiées resteront visibles"),
+    };
+    assert!(
+        all_texts(&h).contains(&expected),
+        "« {expected} » absent de la barre"
+    );
+
+    // Une seule valeur restante : « Vérifier la dernière ».
+    h.state_mut().workspace.enter(Step::Verify);
+    let session = h.state().session.clone();
+    let ids: Vec<usize> = h
+        .state()
+        .anonymize
+        .analysis
+        .as_ref()
+        .unwrap()
+        .candidates
+        .iter()
+        .filter(|c| h.state().anonymize.is_undecided(c.id))
+        .map(|c| c.id)
+        .collect();
+    for id in ids.iter().skip(1) {
+        h.state_mut().anonymize.decide(*id, true, &session);
+    }
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), 1);
+    h.get_by_label("Vérifier la dernière");
+    // Tout est décidé : « Voir le bilan » redevient l'action principale, et le
+    // bandeau disparaît.
+    decide_all(&mut h);
+    assert!(h.query_by_label(BILAN_ANYWAY).is_none());
+    h.get_by_label("Voir le bilan").click();
+    h.run();
+    assert_eq!(h.state().workspace.step, Step::Bilan);
+    assert!(h.query_by_label(UNVERIFIED_ACTION).is_none());
+}
+
+#[test]
+fn bandeau_des_valeurs_non_verifiees_dit_ce_qui_restera_visible() {
+    let _rendu = rendu();
+    // Une valeur à décider laissée visible : citée entre guillemets.
+    let mut h = app(1280.0, 1600.0, |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    let st = &h.state().anonymize;
+    let id = st
+        .analysis
+        .as_ref()
+        .unwrap()
+        .candidates
+        .iter()
+        .map(|c| c.id)
+        .find(|id| st.is_undecided(*id))
+        .unwrap();
+    let value = st.candidate(id).unwrap().value.clone();
+    let session = h.state().session.clone();
+    h.state_mut().anonymize.set_selected(id, false, &session);
+    h.state_mut().anonymize.decided.remove(&id);
+    h.run();
+    let line = h.state().anonymize.unverified_line().unwrap();
+    assert!(line.contains(&format!("(« {value} »")), "{line}");
+    h.get_by_label(&line);
+    // Le Bilan s'affiche sous le bandeau ; aucun mot réservé.
+    assert!(mots_reserves(&line).is_empty());
+}
+
+#[test]
+fn bilan_rendre_moins_precis_montre_un_exemple_et_la_consequence() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 2400.0, |app| {
+        analyze_these(app, &BILAN);
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    // Sous « Rendre moins précises … » : un exemple réel, puis la conséquence.
+    let note = all_texts(&h)
+        .into_iter()
+        .find(|t| t.starts_with("Exemple : « "))
+        .expect("exemple sous la correction");
+    assert!(
+        note.ends_with("». Ces valeurs ne reviendront pas dans la réponse de l'IA."),
+        "{note}"
+    );
+    // Après « Tout corriger », objectif « Masquer pour l'IA » : le bandeau vert
+    // ne promet plus les valeurs rendues moins précises.
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &BILAN);
+        fix_all(app);
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    assert!(h.state().anonymize.generalized_count() > 0);
+    assert!(
+        all_texts(&h)
+            .iter()
+            .any(|t| t
+                .ends_with("dans la réponse, sauf celles que vous avez rendues moins précises.")),
+        "bandeau vert sans la réserve"
+    );
+}
+
+/// Réponse d'IA fictive, collée sans clé ouverte.
+const REPONSE_A_BALISES: &str =
+    "Bonjour [PERSONNE_1], voici le compte rendu de la réunion avec [SOCIETE_1].";
+
+#[test]
+fn texte_colle_a_balises_sans_cle_ouverte() {
+    let _rendu = rendu();
+    // Sans balise : un document, sans question.
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    paste(&mut h, "Un texte de Hélène Kaloï, sans aucune balise.");
+    assert!(!h.state().tagged_paste_pending());
+    assert_eq!(h.state().anonymize.pasted.len(), 1);
+    assert_eq!(h.state().workspace.step, Step::Verify);
+
+    // Des balises : la question, et rien n'est ajouté tant qu'on n'a pas choisi.
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    paste(&mut h, REPONSE_A_BALISES);
+    assert!(h.state().tagged_paste_pending());
+    assert_eq!(h.state().anonymize.documents(), 0);
+    h.get_by_label(&tagged_paste_question("[PERSONNE_1]"));
+    assert_eq!(
+        tagged_paste_question("[PERSONNE_1]"),
+        "Ce texte contient des balises comme [PERSONNE_1]. Voulez-vous le restaurer avec une clé ?"
+    );
+    // Échap : ni l'un ni l'autre.
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().tagged_paste_pending());
+    assert_eq!(h.state().anonymize.documents(), 0);
+    // « L'ajouter comme document ».
+    paste(&mut h, REPONSE_A_BALISES);
+    h.get_by_label(TAGGED_PASTE_DOCUMENT).click();
+    h.run();
+    assert!(!h.state().tagged_paste_pending());
+    assert_eq!(h.state().anonymize.pasted.len(), 1);
+    assert_eq!(h.state().workspace.step, Step::Verify);
+
+    // « Ouvrir une clé pour le restaurer » : la clé choisie s'ouvre, le texte
+    // est restauré, aucun document n'est ajouté.
+    let dir = out_dir("lot6-balises-cle");
+    let platform = NullPlatform {
+        map: Some(dir.join("Clés").join(KEY_NAME)),
+        ..NullPlatform::default()
+    };
+    let mut h = app_with(1280.0, 800.0, platform, {
+        let dir = dir.clone();
+        move |app| anonymize_all(app, dir)
+    });
+    h.run();
+    close_dossier(&mut h);
+    assert!(!h.state().deanonymize.has_key());
+    let reponse = std::fs::read_to_string(exemple("reponse-ia-exemple.md")).unwrap();
+    paste(&mut h, &reponse);
+    assert!(h.state().tagged_paste_pending());
+    h.get_by_label(TAGGED_PASTE_RESTORE).click();
+    h.run();
+    assert!(!h.state().tagged_paste_pending());
+    assert_eq!(h.state().workspace.step, Step::Response);
+    assert_eq!(h.state().anonymize.documents(), 0, "pas un document");
+    assert_eq!(h.state().deanonymize.pasted, reponse);
+    // Mot de passe de la clé (non retenu dans ce test), puis restauration.
+    h.state_mut().deanonymize.password = PASSWORD.into();
+    h.get_by_label("Ouvrir la clé").click();
+    h.run();
+    assert!(h.state().deanonymize.is_unlocked());
+    let (text, report) = h.state().deanonymize.text_result.clone().unwrap();
+    assert!(report.restored > 0 && !text.contains("[PERSONNE_1]"));
+}
+
+#[test]
+fn accueil_texte_a_balises() {
+    let _rendu = rendu();
+    // Fenêtre « Ce texte contient des balises » sur l'accueil.
+    snap_act(
+        "accueil_3_texte_a_balises",
+        |_| {},
+        |h| paste(h, REPONSE_A_BALISES),
+    );
+}
+
+#[test]
+fn liste_toujours_masquer_reprise_dans_le_dossier_suivant() {
+    let _rendu = rendu();
+    assert_eq!(
+        NEXT_FOLDERS_HINT,
+        "Le masque partout et le cherche aussi dans les prochains dossiers, jusqu'à la fermeture de l'application"
+    );
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    // « Masquer aussi dans les prochains dossiers » sur « antenne ».
+    let session = h.state().session.clone();
+    h.state_mut().anonymize.sync_review(&session);
+    h.state_mut().anonymize.find_next("antenne", None);
+    h.state_mut()
+        .anonymize
+        .mask_selection(true, &session)
+        .unwrap();
+    h.run();
+    assert_eq!(h.state().anonymize.always.len(), 1);
+    // Fermer le dossier ne vide plus la liste.
+    close_dossier(&mut h);
+    assert_eq!(h.state().anonymize.documents(), 0);
+    assert_eq!(h.state().anonymize.always.len(), 1);
+    // Un nouveau dossier : la valeur y est cherchée et masquée.
+    paste(&mut h, "Le relais antenne de Koné sera visité mardi.");
+    let st = &h.state().anonymize;
+    let found = st
+        .analysis
+        .as_ref()
+        .unwrap()
+        .candidates
+        .iter()
+        .find(|c| c.value.eq_ignore_ascii_case("antenne"))
+        .cloned();
+    assert!(
+        found.is_some_and(|c| c.selected),
+        "« antenne » reprise et masquée"
+    );
+}
+
+#[test]
+fn actions_destructives_entree_annule() {
+    let _rendu = rendu();
+    // « Fermer le dossier ? » : « Annuler » a le focus, Entrée ne ferme rien.
+    let mut h = app(1280.0, 800.0, dossier_with_decision);
+    h.run();
+    let docs = h.state().anonymize.documents();
+    ask_close(&mut h);
+    h.run();
+    assert!(h.state().close_confirm);
+    assert!(
+        h.get_by_label("Annuler la fermeture du dossier")
+            .accesskit_node()
+            .is_focused()
+    );
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(!h.state().close_confirm);
+    assert_eq!(h.state().anonymize.documents(), docs);
+    assert_eq!(h.state().workspace.screen, Screen::Folder);
+    // Rouverte : le focus revient sur « Annuler ».
+    ask_close(&mut h);
+    h.run();
+    assert!(
+        h.get_by_label("Annuler la fermeture du dossier")
+            .accesskit_node()
+            .is_focused()
+    );
+
+    // Clé expirée : un seul bandeau, la confirmation reprend la date ;
+    // « Conserver la clé » a le focus, Entrée ne détruit rien.
+    let mut h = app(1280.0, 800.0, |app| {
+        anonymize_all(app, out_dir("lot6-cle-expiree"));
+        app.workspace.enter(Step::Response);
+        if let MapStatus::Unlocked { session, .. } = &mut app.deanonymize.map {
+            session.keep_until = Some("2026-05-16".into());
+        }
+        app.fixed_today = Some(TODAY.into());
+    });
+    h.run();
+    let map = h.state().deanonymize.key_path.clone().unwrap();
+    h.get_by_label_contains("La durée de conservation de cette clé est dépassée");
+    h.get_by_label("Détruire la clé").click();
+    h.run();
+    h.run();
+    assert!(h.state().deanonymize.destroy_confirm);
+    assert!(
+        h.query_by_label_contains("La durée de conservation de cette clé est dépassée")
+            .is_none(),
+        "un seul bandeau"
+    );
+    h.get_by_label_contains("Sa durée de conservation est dépassée depuis le 16/05/2026.");
+    assert!(
+        h.get_by_label("Conserver la clé")
+            .accesskit_node()
+            .is_focused()
+    );
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(!h.state().deanonymize.destroy_confirm);
+    assert!(map.exists(), "rien n'est détruit");
+}
+
+#[test]
+fn file_en_panneau_sans_chevauchement_a_900x650() {
+    let _rendu = rendu();
+    let mut h = app(900.0, 650.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    let n = h.state().anonymize.undecided_count();
+    let counter = h.get_by_label(&format!("{n} à décider")).rect();
+    // Le titre de la valeur courante, sur la ligne du compteur.
+    let title = h
+        .root()
+        .children_recursive()
+        .filter(|n| node_text(n).starts_with("« "))
+        .map(|n| n.rect())
+        .find(|r| (r.center().y - counter.center().y).abs() < 8.0)
+        .expect("titre de la valeur courante");
+    let row = rects(
+        &h,
+        &[
+            "Masquer",
+            "Laisser visible",
+            PREVIOUS_VALUE,
+            NEXT_VALUE,
+            UNFOLD,
+        ],
+    );
+    assert!(
+        counter.max.x <= title.min.x + 0.5,
+        "le compteur touche le titre"
+    );
+    let mut previous = ("titre".to_owned(), title);
+    for (name, r) in &row {
+        assert!(
+            previous.1.max.x <= r.min.x + 0.5,
+            "« {} » ({:?}) passe sous « {name} » ({r:?})",
+            previous.0,
+            previous.1
+        );
+        assert!(r.max.x <= 900.0, "« {name} » sort de la fenêtre");
+        previous = (name.clone(), *r);
+    }
+    // Infobulles des chevrons : leur nom, et la touche.
+    hover_label(&mut h, NEXT_VALUE);
+    h.get_by_label(&format!("{NEXT_VALUE} (S)"));
+    hover_label(&mut h, PREVIOUS_VALUE);
+    h.get_by_label(&format!("{PREVIOUS_VALUE} (P)"));
+}
+
+#[test]
+fn compteurs_remplacements_et_masquees_du_document() {
+    let _rendu = rendu();
+    // Envoyé : « 37 remplacements » par fichier, plus « valeurs masquées ».
+    let mut h = app(1280.0, 1600.0, |app| {
+        anonymize_all(app, out_dir("lot6-compteurs"))
+    });
+    h.run();
+    let texts = all_texts(&h);
+    assert!(
+        texts.iter().any(|t| t.ends_with(" remplacements")),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(
+            |t| t.ends_with(" valeurs masquées") && t.starts_with(|c: char| c.is_ascii_digit())
+        ),
+        "{texts:?}"
+    );
+    // Vérifier, plusieurs documents : « Masquées dans ce document · 30 », à côté
+    // de « Afficher » sans le toucher.
+    let mut h = app(1280.0, 800.0, analyze);
+    h.run();
+    let n = h.state().anonymize.sure_masked_count();
+    let title = h
+        .get_by_label(&format!("Masquées dans ce document · {n}"))
+        .rect();
+    let toggle = h
+        .get_all_by_label_contains("les valeurs masquées d'office")
+        .next()
+        .unwrap()
+        .rect();
+    assert!(title.max.x <= toggle.min.x + 0.5, "{title:?} {toggle:?}");
+    // Un seul document : c'est tout le dossier.
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    let n = h.state().anonymize.sure_masked_count();
+    h.get_by_label(&format!("Masquées · {n}"));
+}
+
+#[test]
+fn dossier_depose_parcouru_recursivement() {
+    let _rendu = rendu();
+    // Dossier temporaire du test, avec des fichiers fictifs.
+    let dir = out_dir("lot6-dossier-depose");
+    std::fs::copy(exemple("notes.txt"), dir.join("notes.txt")).unwrap();
+    std::fs::create_dir_all(dir.join("Annexes")).unwrap();
+    std::fs::copy(
+        exemple("export.csv"),
+        dir.join("Annexes").join("export.csv"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("notes_masque.txt"), "[PERSONNE_1]").unwrap();
+    std::fs::write(dir.join("rapport_anonyme.txt"), "texte").unwrap();
+    std::fs::write(dir.join("programme.exe"), "MZ").unwrap();
+    std::fs::write(dir.join(KEY_NAME), "clé").unwrap();
+    std::fs::create_dir_all(dir.join(".cache")).unwrap();
+    std::fs::write(dir.join(".cache").join("brouillon.txt"), "caché").unwrap();
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    h.input_mut()
+        .dropped_files
+        .push(Arc::new(Dropped(dir.clone())));
+    h.run();
+    let st = &h.state().anonymize;
+    let mut names = st.document_names();
+    names.sort();
+    assert_eq!(names, ["export.csv", "notes.txt"]);
+    assert!(st.rejected.is_empty(), "aucun « Fichier illisible »");
+    assert!(
+        h.state().toasts.texts().contains(
+            &"2 fichiers ajoutés, 4 ignorés (format non pris en charge ou déjà produits)."
+        ),
+        "{:?}",
+        h.state().toasts.texts()
+    );
+    assert_eq!(h.state().workspace.step, Step::Verify);
+    assert!(h.state().anonymize.analysis.is_some());
+    // La clé du dossier n'est pas ouverte : elle est ignorée.
+    assert!(!h.state().deanonymize.has_key());
 }

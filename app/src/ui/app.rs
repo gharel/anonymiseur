@@ -22,7 +22,7 @@ use super::state::bilan;
 use super::state::deanonymize::{DeanonymizeState, MapStatus, is_map};
 use super::state::drop_hint;
 use super::state::express::ExpressState;
-use super::state::files::FileEntry;
+use super::state::files::{self, FileEntry, FileFormat, FolderScan};
 use super::state::palette::{self as pal, PaletteState};
 use super::state::toasts::{ToastKind, Toasts, count_label};
 use super::state::workspace::{self, FolderFacts, Primary, Screen, Step, StepStatus, Workspace};
@@ -66,9 +66,18 @@ const ACTION_MESSAGE_MIN_W: f32 = 120.0;
 const ACTION_ICON_W: f32 = 18.0;
 /// Largeur de la confirmation « Fermer le dossier ? ».
 const CLOSE_CONFIRM_W: f32 = 440.0;
+/// Largeur de la fenêtre d'un texte collé à balises.
+const TAGGED_PASTE_W: f32 = 560.0;
 /// Texte de la confirmation « Fermer le dossier ? ».
 pub const CLOSE_CONFIRM_TEXT: &str = "Le dossier et vos décisions seront oubliés. \
 Les fichiers déjà enregistrés et la clé restent sur le disque.";
+/// Fenêtre d'un texte collé qui contient des balises, sans clé ouverte : les
+/// deux choix.
+pub const TAGGED_PASTE_RESTORE: &str = "Ouvrir une clé pour le restaurer";
+pub const TAGGED_PASTE_DOCUMENT: &str = "L'ajouter comme document";
+/// Mémoire d'egui : le focus a été donné au bouton qui annule d'une
+/// confirmation, une fois, à son ouverture.
+const CANCEL_FOCUSED: &str = "focus-annuler-confirmation";
 /// Largeur du logo dans l'en-tête.
 const LOGO_W: f32 = 110.0;
 /// Hauteur d'une ligne du panneau des raccourcis (touche et écart).
@@ -125,6 +134,9 @@ pub enum Effect {
     /// Message d'avertissement (action impossible).
     Notice(&'static str),
     Cancel,
+    /// Vérifier : aller à la première valeur qui attend une décision, dans son
+    /// document (« Vérifier les 4 restantes », « Les vérifier »).
+    ReviewRemaining,
     /// Demande de fermer le dossier : ouvre la confirmation.
     AskCloseDossier,
     /// Fermer le dossier, une fois confirmé : décisions et clé oubliées.
@@ -188,6 +200,15 @@ enum PasteTarget {
     Response,
 }
 
+/// Texte collé qui contient des balises, sans clé ouverte : sans doute la
+/// réponse d'une IA. Il attend le choix de l'utilisateur.
+#[derive(Clone, PartialEq, Eq)]
+struct TaggedPaste {
+    text: String,
+    /// Première balise reconnue, citée dans la fenêtre (« [PERSONNE_1] »).
+    tag: String,
+}
+
 pub struct AnonApp {
     pub workspace: Workspace,
     pub anonymize: AnonymizeState,
@@ -203,6 +224,9 @@ pub struct AnonApp {
     pub show_shortcuts: bool,
     /// Confirmation « Fermer le dossier ? » ouverte.
     pub close_confirm: bool,
+    /// Texte collé à balises en attente : restaurer avec une clé, ou en faire
+    /// un document. Jamais dans `Debug` (contenu de l'utilisateur).
+    tagged_paste: Option<TaggedPaste>,
     /// Date du jour imposée (`AAAA-MM-JJ`) : instantanés et tests ; `None` :
     /// la date du système.
     pub fixed_today: Option<String>,
@@ -344,6 +368,7 @@ impl AnonApp {
             toasts: Toasts::default(),
             show_shortcuts: false,
             close_confirm: false,
+            tagged_paste: None,
             fixed_today: None,
             prefs,
             prefs_path,
@@ -424,7 +449,13 @@ impl AnonApp {
                 .latest
                 .as_ref()
                 .is_some_and(|a| bilan::fixes_left(&a.assessment)),
+            undecided: self.anonymize.undecided_count(),
         }
+    }
+
+    /// La fenêtre « Ce texte contient des balises » attend un choix.
+    pub fn tagged_paste_pending(&self) -> bool {
+        self.tagged_paste.is_some()
     }
 
     /// Contexte de la palette de commandes.
@@ -545,8 +576,34 @@ impl AnonApp {
             return;
         }
         let supported = self.supported();
-        let report = self.anonymize.add_files(entries, &supported);
-        self.report_added(&report);
+        // Un dossier déposé ou choisi : son contenu, parcouru récursivement.
+        let (dirs, entries): (Vec<FileEntry>, Vec<FileEntry>) =
+            entries.into_iter().partition(|e| e.path.is_dir());
+        let mut scan = FolderScan::default();
+        let accepts = |p: &std::path::Path| {
+            if supported.is_empty() {
+                FileFormat::from_path(p).is_supported()
+            } else {
+                supported.contains(&service::extension(p).as_str())
+            }
+        };
+        for d in &dirs {
+            scan.add_dir(&d.path, &accepts);
+        }
+        let all = entries.into_iter().chain(scan.files.iter().cloned());
+        let report = self.anonymize.add_files(all, &supported);
+        if dirs.is_empty() {
+            self.report_added(&report);
+        } else {
+            let ignored = scan.ignored + report.outputs + report.refused;
+            let text = files::folder_message(&scan, report.added, ignored);
+            let kind = if scan.capped || report.added == 0 {
+                ToastKind::Warning
+            } else {
+                ToastKind::Success
+            };
+            self.toast(kind, text);
+        }
         match (&report.map, report.added) {
             (Some(map), 0) => self.open_key(map.clone()),
             (Some(map), _) => {
@@ -846,6 +903,13 @@ impl AnonApp {
     /// Raccourcis clavier de cette image.
     fn run_commands(&mut self, commands: Vec<Command>, fx: &mut Vec<Effect>) {
         for c in commands {
+            if self.tagged_paste.is_some() {
+                // Fenêtre modale : Échap la ferme sans rien ajouter.
+                if c == Command::Back {
+                    self.tagged_paste = None;
+                }
+                continue;
+            }
             if self.close_confirm {
                 // La confirmation est modale : Échap l'annule, le reste attend.
                 if c == Command::Back {
@@ -918,6 +982,7 @@ impl AnonApp {
         let f = self.facts();
         match workspace::primary(self.workspace.step, self.workspace.goal, &f) {
             Primary::GoTo(s) => fx.push(Effect::Go(s)),
+            Primary::ReviewRemaining => fx.push(Effect::ReviewRemaining),
             Primary::FixAll => fx.push(Effect::FixAll),
             Primary::Write => fx.push(Effect::Anonymize),
             Primary::OpenOutput => {
@@ -945,6 +1010,7 @@ impl AnonApp {
         }
         match workspace::primary(self.workspace.step, self.workspace.goal, &f) {
             Primary::GoTo(s) => workspace::blocker(s, self.workspace.goal, &f),
+            Primary::ReviewRemaining => None,
             Primary::FixAll => self.fix_all_blocker(),
             Primary::Write => self
                 .anonymize
@@ -960,16 +1026,19 @@ impl AnonApp {
     }
 
     /// Libellé du bouton principal de l'étape.
-    fn primary_label(&self) -> &'static str {
-        match workspace::primary(self.workspace.step, self.workspace.goal, &self.facts()) {
+    fn primary_label(&self) -> String {
+        let f = self.facts();
+        match workspace::primary(self.workspace.step, self.workspace.goal, &f) {
             Primary::GoTo(Step::Response) => "Passer à la réponse",
             Primary::GoTo(Step::Bilan) => "Voir le bilan",
             Primary::GoTo(_) => "Continuer",
+            Primary::ReviewRemaining => return workspace::review_remaining_label(f.undecided),
             Primary::FixAll => "Tout corriger",
             Primary::Write => "Masquer et enregistrer",
             Primary::OpenOutput => "Ouvrir le dossier des fichiers",
             Primary::CopyRestored => "Copier la réponse restaurée",
         }
+        .to_owned()
     }
 
     /// Message unique de la barre d'action.
@@ -993,10 +1062,17 @@ impl AnonApp {
                     .or_else(|| a.verdict_blocker(&self.assess_settings()))
                 {
                     Some(why) => why.to_owned(),
-                    None => format!(
-                        "Prêt : {} à masquer et enregistrer.",
-                        count_label(a.documents(), "document", "documents")
-                    ),
+                    None => {
+                        let docs = count_label(a.documents(), "document", "documents");
+                        // Des valeurs non vérifiées partiront en clair : la barre le dit.
+                        match a.undecided_split().1.len() {
+                            0 => format!("Prêt : {docs} à masquer et enregistrer."),
+                            1 => format!("Prêt : {docs} · 1 valeur non vérifiée restera visible"),
+                            n => format!(
+                                "Prêt : {docs} · {n} valeurs non vérifiées resteront visibles"
+                            ),
+                        }
+                    }
                 },
                 (Some(_), None) if self.deanonymize.has_key() => format!(
                     "Quand l'IA a répondu, copiez sa réponse puis revenez ici ({}).",
@@ -1033,6 +1109,12 @@ impl AnonApp {
             return None;
         }
         match self.workspace.step {
+            // Le bouton dit déjà ce qui reste à vérifier : les valeurs masquées.
+            Step::Verify if self.anonymize.undecided_count() > 0 => Some(count_label(
+                self.anonymize.selected_count(),
+                "valeur masquée",
+                "valeurs masquées",
+            )),
             Step::Bilan => self
                 .anonymize
                 .assessment(&self.assess_settings())
@@ -1146,16 +1228,20 @@ impl AnonApp {
                     self.toast(ToastKind::Warning, workspace::BUSY);
                     return;
                 }
-                match self.anonymize.add_pasted(&text) {
-                    Ok(name) => {
-                        self.toast(
-                            ToastKind::Success,
-                            format!("Texte collé ajouté au dossier : {name}."),
-                        );
-                        self.start_analysis();
-                    }
-                    Err(e) => self.toast(ToastKind::Warning, e.message()),
+                // Des balises sans clé ouverte : sans doute la réponse d'une IA.
+                // L'utilisateur choisit : la restaurer, ou en faire un document.
+                if !self.deanonymize.is_unlocked()
+                    && let Some(tag) = anon_replace::first_tag(&text)
+                {
+                    self.palette.close();
+                    self.show_shortcuts = false;
+                    self.tagged_paste = Some(TaggedPaste {
+                        text,
+                        tag: tag.to_string(),
+                    });
+                    return;
                 }
+                self.add_pasted_document(&text);
             }
             PasteTarget::Response => {
                 self.deanonymize.pasted = text;
@@ -1175,6 +1261,47 @@ impl AnonApp {
                     self.toast(ToastKind::Success, msg);
                 }
             }
+        }
+    }
+
+    /// Le texte collé devient un document du dossier ; l'analyse est relancée.
+    fn add_pasted_document(&mut self, text: &str) {
+        match self.anonymize.add_pasted(text) {
+            Ok(name) => {
+                self.toast(
+                    ToastKind::Success,
+                    format!("Texte collé ajouté au dossier : {name}."),
+                );
+                self.start_analysis();
+            }
+            Err(e) => self.toast(ToastKind::Warning, e.message()),
+        }
+    }
+
+    /// « Ouvrir une clé pour le restaurer » : le texte collé devient la réponse
+    /// de l'IA, restaurée dès que la clé choisie est ouverte.
+    fn restore_tagged_paste(&mut self) {
+        let Some(TaggedPaste { text, .. }) = self.tagged_paste.take() else {
+            return;
+        };
+        self.deanonymize.pasted = text;
+        match self.platform.pick_map() {
+            Some(path) => self.open_key(path),
+            None => self.toast(
+                ToastKind::Info,
+                "Réponse gardée : ouvrez une clé pour la restaurer.",
+            ),
+        }
+    }
+
+    /// « L'ajouter comme document » : le texte collé rejoint le dossier.
+    fn add_tagged_paste(&mut self) {
+        if let Some(TaggedPaste { text, .. }) = self.tagged_paste.take() {
+            if self.is_busy() {
+                self.toast(ToastKind::Warning, workspace::BUSY);
+                return;
+            }
+            self.add_pasted_document(&text);
         }
     }
 
@@ -1397,6 +1524,16 @@ impl AnonApp {
                 }
             }
             Effect::CloseDossier => self.close_dossier(),
+            Effect::ReviewRemaining => {
+                let f = self.facts();
+                match self.workspace.go(Step::Verify, &f) {
+                    Ok(()) => {
+                        self.entered(Step::Verify);
+                        self.anonymize.review_first_undecided(&self.session);
+                    }
+                    Err(why) => self.toast(ToastKind::Warning, why),
+                }
+            }
             Effect::OpenContextPanel => {
                 self.palette.close();
                 self.show_shortcuts = false;
@@ -1723,8 +1860,9 @@ impl AnonApp {
         );
     }
 
-    /// Oublie le dossier, la clé en mémoire et les listes de la session. Les
-    /// fichiers déjà enregistrés et la clé écrite sur le disque restent.
+    /// Oublie le dossier et la clé en mémoire. Les listes « toujours masquer »
+    /// et « ne jamais masquer » restent jusqu'à la fermeture de l'application ;
+    /// les fichiers déjà enregistrés et la clé écrite sur le disque restent.
     fn close_dossier(&mut self) {
         self.close_confirm = false;
         if self.is_busy() {
@@ -1736,7 +1874,6 @@ impl AnonApp {
             ..Session::new()
         };
         self.anonymize.reset();
-        self.anonymize.always.clear();
         self.deanonymize.lock();
         self.workspace = Workspace {
             recipient: self.workspace.recipient,
@@ -2067,14 +2204,17 @@ impl AnonApp {
         let message = self.status_message();
         let blocker = self.primary_blocker();
         let label = self.primary_label();
+        let label = label.as_str();
         let next_tip = shortcuts::with_shortcut(label, shortcuts::NEXT);
         let busy = self.is_busy();
         // Au Bilan, tant que des corrections restent à appliquer : « Tout
         // corriger » est l'action principale, « Continuer sans corriger » passe
         // en secondaire.
-        let skip_fixes = self.workspace.step == Step::Bilan
-            && workspace::primary(self.workspace.step, self.workspace.goal, &self.facts())
-                == Primary::FixAll;
+        let primary = workspace::primary(self.workspace.step, self.workspace.goal, &self.facts());
+        let skip_fixes = self.workspace.step == Step::Bilan && primary == Primary::FixAll;
+        // À Vérifier, tant que des valeurs restent à décider : « Vérifier les 4
+        // restantes » est l'action principale, le Bilan passe en secondaire.
+        let skip_review = primary == Primary::ReviewRemaining;
         let short = self.status_message_short();
         let back_label = if self.workspace.step == Step::Verify {
             "Accueil"
@@ -2101,6 +2241,10 @@ impl AnonApp {
                 if skip_fixes {
                     buttons_w +=
                         PillButton::secondary("Continuer sans corriger").natural_width(ui) + gap;
+                }
+                if skip_review {
+                    buttons_w +=
+                        PillButton::secondary(workspace::BILAN_ANYWAY).natural_width(ui) + gap;
                 }
                 let room = (ui.available_width() - buttons_w - ACTION_ICON_W - 2.0 * icon_gap)
                     .max(ACTION_MESSAGE_MIN_W);
@@ -2146,6 +2290,18 @@ impl AnonApp {
                             );
                             if skip.clicked() {
                                 fx.push(Effect::Go(Step::Send));
+                            }
+                        }
+                        if skip_review {
+                            let blocker =
+                                workspace::blocker(Step::Bilan, self.workspace.goal, &self.facts());
+                            let anyway = screens::guarded_button(
+                                ui,
+                                PillButton::secondary(workspace::BILAN_ANYWAY),
+                                blocker,
+                            );
+                            if anyway.clicked() {
+                                fx.push(Effect::Go(Step::Bilan));
                             }
                         }
                         if ui
@@ -2382,9 +2538,11 @@ impl AnonApp {
                 let mut choice = None;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = p.space(3);
+                    // Action destructive en rouge ; « Annuler » a le focus :
+                    // Entrée ne ferme rien.
                     if ui
                         .add(
-                            PillButton::primary("Fermer le dossier")
+                            PillButton::danger("Fermer le dossier")
                                 .icon(Icon::X)
                                 .small()
                                 .accessible_label("Confirmer la fermeture du dossier"),
@@ -2393,14 +2551,13 @@ impl AnonApp {
                     {
                         choice = Some(true);
                     }
-                    if ui
-                        .add(
-                            PillButton::ghost("Annuler")
-                                .small()
-                                .accessible_label("Annuler la fermeture du dossier"),
-                        )
-                        .clicked()
-                    {
+                    let cancel = ui.add(
+                        PillButton::secondary("Annuler")
+                            .small()
+                            .accessible_label("Annuler la fermeture du dossier"),
+                    );
+                    focus_once(ui, &cancel, CLOSE_FOCUS);
+                    if cancel.clicked() {
                         choice = Some(false);
                     }
                 });
@@ -2410,6 +2567,69 @@ impl AnonApp {
             Some(true) => fx.push(Effect::CloseDossier),
             Some(false) => self.close_confirm = false,
             None if modal.should_close() => self.close_confirm = false,
+            None => {}
+        }
+    }
+
+    /// Fenêtre « Ce texte contient des balises » : un texte collé sans clé
+    /// ouverte ressemble à la réponse d'une IA. Restaurer avec une clé, ou
+    /// l'ajouter comme document ; Échap ne fait ni l'un ni l'autre.
+    fn tagged_paste_dialog(&mut self, ui: &Ui) {
+        let Some(tag) = self.tagged_paste.as_ref().map(|t| t.tag.clone()) else {
+            return;
+        };
+        let p = palette();
+        let modal = egui::Modal::new(egui::Id::unique("texte-a-balises"))
+            .backdrop_color(with_alpha(egui::Color32::BLACK, 0.4))
+            .frame(
+                Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(radius(p.radius_xl))
+                    .shadow(p.shadow_xl)
+                    .inner_margin(Margin::same(24)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(TAGGED_PASTE_W);
+                ui.spacing_mut().item_spacing.y = p.space(4);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = p.space(3);
+                    Icon::KeyRound.show(ui, p.accent, 20.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tagged_paste_question(&tag))
+                                .font(font(Weight::Medium, p.text_base))
+                                .color(p.heading),
+                        )
+                        .wrap(),
+                    );
+                });
+                let mut choice = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(p.space(3), p.space(2));
+                    if ui
+                        .add(
+                            PillButton::primary(TAGGED_PASTE_RESTORE)
+                                .icon(Icon::KeyRound)
+                                .small(),
+                        )
+                        .clicked()
+                    {
+                        choice = Some(true);
+                    }
+                    if ui
+                        .add(PillButton::secondary(TAGGED_PASTE_DOCUMENT).small())
+                        .clicked()
+                    {
+                        choice = Some(false);
+                    }
+                });
+                choice
+            });
+        match modal.inner {
+            Some(true) => self.restore_tagged_paste(),
+            Some(false) => self.add_tagged_paste(),
+            None if modal.should_close() => self.tagged_paste = None,
             None => {}
         }
     }
@@ -2608,6 +2828,11 @@ impl AnonApp {
         }
         if self.close_confirm {
             self.close_confirmation(ui, &mut effects);
+        } else {
+            forget_focus_once(ui.ctx(), CLOSE_FOCUS);
+        }
+        if self.tagged_paste.is_some() {
+            self.tagged_paste_dialog(ui);
         }
         self.apply(ui, effects);
         // Traitements synchrones (tests) : résultat visible dès cette image.
@@ -2628,6 +2853,32 @@ impl AnonApp {
         self.track_prefs(ui.ctx());
     }
 }
+
+/// Question de la fenêtre d'un texte collé à balises, avec la première
+/// balise reconnue.
+pub fn tagged_paste_question(tag: &str) -> String {
+    format!("Ce texte contient des balises comme {tag}. Voulez-vous le restaurer avec une clé ?")
+}
+
+/// Donne le focus à `button` une seule fois, à l'ouverture de la
+/// confirmation `which` (le bouton qui annule : Entrée ne détruit rien).
+pub(crate) fn focus_once(ui: &Ui, button: &egui::Response, which: &str) {
+    let id = egui::Id::unique((CANCEL_FOCUSED, which));
+    let done = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if !done {
+        button.request_focus();
+        ui.ctx().data_mut(|d| d.insert_temp(id, true));
+    }
+}
+
+/// Confirmation `which` refermée : la prochaine donnera de nouveau le focus.
+pub(crate) fn forget_focus_once(ctx: &egui::Context, which: &str) {
+    ctx.data_mut(|d| d.remove::<bool>(egui::Id::unique((CANCEL_FOCUSED, which))));
+}
+
+/// Confirmations dont le bouton qui annule reçoit le focus à l'ouverture.
+pub(crate) const CLOSE_FOCUS: &str = "fermer-le-dossier";
+pub(crate) const DESTROY_FOCUS: &str = "detruire-la-cle";
 
 /// Notification après l'écriture des fichiers.
 fn written_message(report: &service::BatchReport) -> (ToastKind, String) {

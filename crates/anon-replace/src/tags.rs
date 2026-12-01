@@ -50,6 +50,13 @@ pub(crate) fn find_tags(text: &str, uri: bool) -> Vec<FoundTag> {
         .collect()
 }
 
+/// Première balise reconnue dans un texte (formes entre crochets, formes URI),
+/// avec les mêmes tolérances que la restauration. L'interface s'en sert pour
+/// reconnaître une réponse d'IA collée sans clé ouverte.
+pub fn first_tag(text: &str) -> Option<Tag> {
+    find_tags(text, false).first().map(|f| f.tag)
+}
+
 fn parse(caps: &Captures<'_>) -> Option<Tag> {
     let (p, n) = [("bp", "bn"), ("up", "un"), ("ep", "en"), ("np", "nn")]
         .into_iter()
@@ -165,5 +172,20 @@ mod tests {
     #[test]
     fn not_tags() {
         assert!(find_tags("[1] [NOTE_1] [PERSONNE] [PERSONNE_]", false).is_empty());
+    }
+
+    #[test]
+    fn first_tag_of_a_pasted_answer() {
+        assert_eq!(
+            first_tag("Bonjour [Personne 1], voici [LIEU_2]."),
+            Some(Tag::new(EntityKind::Personne, 1))
+        );
+        assert_eq!(
+            first_tag("Écrire à EMAIL_3@anon.invalid"),
+            Some(Tag::new(EntityKind::Email, 3))
+        );
+        // Ni une note entre crochets, ni la forme nue hors d'une URI.
+        assert_eq!(first_tag("Voir [1] et [NOTE_1], PERSONNE_1."), None);
+        assert_eq!(first_tag(""), None);
     }
 }

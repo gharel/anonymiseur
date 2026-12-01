@@ -8,14 +8,14 @@ Vos documents, les données détectées et les résultats ne quittent jamais vot
 
 ## Deux objectifs
 
-- **Masquer pour l'IA** : les valeurs sont remplacées par des balises et une clé de restauration est créée. C'est une pseudonymisation : avec la clé et son mot de passe, tout est réversible. Les fichiers produits restent des données personnelles au sens du RGPD.
+- **Masquer pour l'IA** : les valeurs sont remplacées par des balises et une clé de restauration est créée. C'est une pseudonymisation : avec la clé et son mot de passe, tout est réversible. Les fichiers produits restent des données personnelles au sens du RGPD. Les postes (gérant, comptable…) sont repérés mais laissés visibles par défaut, pour ne pas retirer de contexte à l'IA : vous les masquez d'un clic, et le bilan signale ceux qui, joints à une société nommée ou à un lieu, désignent une seule personne.
 - **Anonymiser définitivement** : aucune clé n'est créée, aucune image d'origine n'est gardée et la numérotation des balises est propre à cet envoi. Le fichier ne prend le suffixe `_anonyme` que si l'évaluation des trois critères conclut que personne n'y est reconnaissable ; sinon il s'appelle `_masque_sans_cle`.
 
 ## Ce qui est écrit sur le disque
 
 - **Les fichiers produits**, à l'endroit que vous choisissez.
 - **La clé de restauration `.anonmap`** (objectif « Masquer pour l'IA »), par défaut dans `Documents\Anonymiseur\Clés`, un dossier distinct de celui des fichiers produits. Elle contient les vraies valeurs, leurs balises, l'objectif, le destinataire, sa date de création et la date jusqu'à laquelle la garder. Elle est chiffrée avec une clé dérivée de votre mot de passe (Argon2id) et l'algorithme AES-256-GCM. **Le mot de passe n'est pas récupérable** : personne, y compris Skazy Formation, ne peut ouvrir la clé sans lui. Un mot de passe oublié signifie une clé perdue. Un mauvais mot de passe et un fichier altéré donnent le même message d'erreur.
-- **Le mot de passe d'une clé, si vous cochez « Retenir le mot de passe sur cet ordinateur »** : il est confié au Gestionnaire d'identification de Windows ou au Trousseau de macOS, sous un identifiant tiré du fichier de la clé, sans aucun contenu de vos documents. Toute personne qui ouvre votre session peut alors restaurer sans mot de passe. « Détruire la clé » efface le fichier et cette entrée.
+- **Le mot de passe d'une clé, si vous gardez le choix « Retenir sur cet ordinateur » (proposé par défaut à l'étape Envoyer ; l'autre choix est « Noter la phrase de passe »)** : il est confié au Gestionnaire d'identification de Windows ou au Trousseau de macOS, sous un identifiant tiré du fichier de la clé, sans aucun contenu de vos documents. Toute personne qui ouvre votre session peut alors restaurer sans mot de passe. « Détruire la clé » efface le fichier et cette entrée.
 - **La fiche d'évaluation**, si vous l'enregistrez (Markdown ou PDF). Elle ne contient que des balises, des catégories et des nombres ; le nom des fichiers seulement si vous le demandez.
 - **Les préférences** (`preferences.json`) : thème, taille de la fenêtre, dernier destinataire, activation des raccourcis du presse-papiers. Aucun chemin de fichier, aucun contenu.
 

@@ -113,7 +113,7 @@ fn evaluation_des_exemples() {
         let p = profile(case["profil"].as_str().unwrap());
         let g = goal(case["objectif"].as_str().unwrap());
         let label = format!("{name} ({p:?}, {g:?})");
-        let mut analysis = common::analyze(&engine, std::slice::from_ref(&file), p);
+        let mut analysis = common::analyze_for(&engine, std::slice::from_ref(&file), p, g);
         let s = settings(g);
         let a = engine.assess(&analysis, &s);
         errors.extend(check(&a, case, &label));
@@ -144,13 +144,17 @@ fn evaluation_des_exemples() {
 }
 
 /// Profil Standard : les indices (lieu, fonction, âge) sont trouvés pour
-/// l'évaluation mais laissés décochés ; le profil Renforcé les coche.
+/// l'évaluation mais laissés décochés ; le profil Renforcé les coche, sauf les
+/// postes avec « Masquer pour l'IA » (laissés visibles, masqués avec
+/// « Anonymiser définitivement »).
 #[test]
 fn indices_du_profil_standard_decoches() {
     let engine = engine();
     let file = common::input("compte-rendu-commission.docx");
-    let standard = common::analyze(&engine, std::slice::from_ref(&file), Profile::Standard);
-    let renforce = common::analyze(&engine, std::slice::from_ref(&file), Profile::Renforce);
+    let files = std::slice::from_ref(&file);
+    let standard = common::analyze(&engine, files, Profile::Standard);
+    let renforce = common::analyze_for(&engine, files, Profile::Renforce, Goal::Anonymize);
+    let renforce_masquer = common::analyze_for(&engine, files, Profile::Renforce, Goal::Mask);
     for (kind, value) in [
         (EntityKind::Lieu, "Farino"),
         (EntityKind::Fonction, "responsable technique"),
@@ -179,6 +183,12 @@ fn indices_du_profil_standard_decoches() {
             "{kind:?} en profil Standard : {seen:?}"
         );
         assert_eq!(find(&renforce), Some(true), "{kind:?} en profil Renforcé");
+        // Masquer pour l'IA : le poste reste visible, le reste est coché.
+        assert_eq!(
+            find(&renforce_masquer),
+            Some(kind != EntityKind::Fonction),
+            "{kind:?} en profil Renforcé, objectif Masquer"
+        );
     }
     // Ce qui est coché ne change pas : aucune valeur de ces types.
     assert!(

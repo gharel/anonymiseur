@@ -20,6 +20,7 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `notes.txt`, `export.csv`, `brief.md` | texte brut, CSV à séparateur `;`, Markdown |
 | `report-en.docx`, `informe-es.txt` | anglais et espagnol, téléphones internationaux |
 | `compte-rendu-commission.docx` | évaluation des textes : une personne reste reconnaissable par sa fonction et sa commune (infirmière du dispensaire de Farino, 62 ans), une fonction dans une société nommée, une appartenance syndicale |
+| `compte-rendu-conseil.txt` | fonction unique liée à son lieu (« maire de Païta » désigne une seule personne ; un comptable seul non), postes laissés visibles par défaut avec « Masquer pour l'IA », mot voisin à ne pas détecter (« la mairie ») |
 | `courrier-arret-maladie.txt` | donnée de santé liée à une personne (arrêt maladie, suivi médical), arrêt de travail, mentions générales à ne pas détecter |
 | `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées et inventée |
 

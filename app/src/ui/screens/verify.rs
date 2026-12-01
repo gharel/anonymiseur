@@ -12,7 +12,7 @@ use crate::ui::service::Rejected;
 use crate::ui::shortcuts::{self, with_shortcut};
 use crate::ui::state::anonymize::{AnonymizeState, Busy, SortKey, needs_confirmation};
 use crate::ui::state::generalize::rule_label;
-use crate::ui::state::review::VerifyMode;
+use crate::ui::state::review::{VerifyMode, presence};
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
 use crate::ui::widgets::badge::{FAMILIES, family_label, family_tint};
@@ -131,7 +131,7 @@ fn always_card(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
     let p = palette();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
-        card_title(ui, Icon::Plus, "Toujours masquer");
+        card_title(ui, Icon::Plus, "Masquées dans tous les dossiers");
         muted(
             ui,
             "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit). L'analyse est relancée à chaque modification.",
@@ -410,7 +410,12 @@ fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f
                                 .on_hover_text(c.context.as_str());
                             }
                             Col::Count => {
-                                body(ui, &times(c.occurrences));
+                                // Valeur lue seulement dans une image : le fichier.
+                                if c.occurrences == 0 {
+                                    body(ui, &presence(c));
+                                } else {
+                                    body(ui, &times(c.occurrences));
+                                }
                             }
                             Col::Case => {
                                 let label = format!("Respecter les majuscules de {}", c.value);
@@ -568,7 +573,7 @@ fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f
             caption(
                 ui,
                 &format!(
-                    "Jamais masqués dans cette session : {}",
+                    "Jamais masqués dans ce dossier : {}",
                     st.never.join(", ")
                 ),
             );

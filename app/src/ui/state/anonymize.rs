@@ -118,9 +118,11 @@ fn selection_changes(before: &[Candidate], after: &[Candidate]) -> Option<Vec<us
     Some(ids)
 }
 
-/// Une ligne est « à confirmer » : valeur ambiguë ou confiance faible.
+/// Une ligne est « à confirmer » : valeur ambiguë ou confiance faible. Un
+/// poste laissé visible par la règle de l'objectif « Masquer pour l'IA » n'y
+/// va pas : l'utilisateur peut le masquer d'un clic dans le document.
 pub fn needs_confirmation(c: &Candidate) -> bool {
-    c.ambiguous || c.confidence < SELECT_MIN_CONFIDENCE
+    !c.left_visible && (c.ambiguous || c.confidence < SELECT_MIN_CONFIDENCE)
 }
 
 /// Erreurs de saisie d'un terme manuel.
@@ -238,6 +240,9 @@ impl PasswordIssue {
     }
 }
 
+/// Ce qui bloque l'envoi quand la phrase de passe doit être notée.
+pub const NOTE_PASSPHRASE: &str = "Cochez « J'ai noté la phrase de passe » pour continuer.";
+
 /// Niveau minimal accepté pour chiffrer la clé.
 pub fn is_acceptable(s: PasswordStrength) -> bool {
     s >= PasswordStrength::Correct
@@ -253,10 +258,20 @@ pub struct ProtectState {
     /// reprend, aucune confirmation n'est demandée (elle s'affiche en clair,
     /// à copier ou noter).
     pub generated: Option<String>,
-    /// Retenir le mot de passe dans le trousseau de cet ordinateur.
+    /// Comment rouvrir la clé plus tard : `true`, le mot de passe est retenu
+    /// dans le trousseau de cet ordinateur (choix par défaut, rien à noter) ;
+    /// `false`, l'utilisateur note la phrase de passe.
     pub remember: bool,
+    /// « J'ai noté la phrase de passe » : exigé tant que la phrase proposée
+    /// n'est pas retenue sur cet ordinateur.
+    pub noted: bool,
+    /// « Afficher la phrase de passe » : la phrase retenue s'affiche aussi.
+    pub reveal_phrase: bool,
     /// Durée de conservation de la clé, en mois (`RETENTION_CHOICES`).
     pub keep_months: u32,
+    /// « Modifier » : réglages de la clé dépliés (nouvelle clé ou clé reprise,
+    /// conservation, dossier de la clé).
+    pub settings_open: bool,
     /// Objectif « Anonymiser définitivement » : envoi confirmé alors que
     /// l'évaluation ne conclut pas (fichiers `_masque_sans_cle`).
     pub confirmed: bool,
@@ -273,8 +288,11 @@ impl Default for ProtectState {
             password: String::new(),
             confirm: String::new(),
             generated: None,
-            remember: false,
+            remember: true,
+            noted: false,
+            reveal_phrase: false,
             keep_months: anon_vault::retention::DEFAULT_RETENTION_MONTHS,
+            settings_open: false,
             confirmed: false,
             existing_path: None,
             existing: None,
@@ -289,6 +307,7 @@ impl std::fmt::Debug for ProtectState {
             .field("mode", &self.mode)
             .field("generated", &self.generated.is_some())
             .field("remember", &self.remember)
+            .field("noted", &self.noted)
             .field("keep_months", &self.keep_months)
             .field("existing", &self.existing)
             .finish_non_exhaustive()
@@ -317,6 +336,28 @@ impl ProtectState {
         self.password = phrase.clone();
         self.confirm.clear();
         self.generated = Some(phrase);
+        // Une nouvelle phrase n'a pas encore été notée.
+        self.noted = false;
+    }
+
+    /// La phrase proposée doit être notée avant de continuer : elle n'est pas
+    /// retenue sur cet ordinateur et l'utilisateur ne l'a pas encore notée.
+    fn must_note_passphrase(&self) -> bool {
+        self.uses_generated() && !self.remember && !self.noted
+    }
+
+    /// « Retenir sur cet ordinateur » (`true`) ou « Noter la phrase de passe »
+    /// (`false`). Retenir repose toujours sur une phrase proposée : rien à
+    /// noter, donc le mot de passe saisi à la main est remplacé.
+    pub fn choose_remember(&mut self, remember: bool) {
+        if self.remember == remember {
+            return;
+        }
+        self.remember = remember;
+        self.noted = false;
+        if remember && self.mode == ProtectMode::NewPassword && !self.uses_generated() {
+            self.propose_passphrase();
+        }
     }
 
     /// L'utilisateur choisit son propre mot de passe (à saisir et confirmer).
@@ -347,6 +388,7 @@ impl ProtectState {
     /// Ce qui manque pour continuer, en une phrase.
     pub fn blocker(&self) -> Option<&'static str> {
         match self.mode {
+            ProtectMode::NewPassword if self.must_note_passphrase() => Some(NOTE_PASSPHRASE),
             ProtectMode::NewPassword if self.uses_generated() => None,
             ProtectMode::NewPassword => {
                 if self.password.is_empty() {
@@ -376,9 +418,9 @@ impl ProtectState {
 
     pub fn can_proceed(&self) -> bool {
         match self.mode {
+            ProtectMode::NewPassword if self.uses_generated() => !self.must_note_passphrase(),
             ProtectMode::NewPassword => {
-                self.uses_generated()
-                    || (is_acceptable(self.strength()) && self.password == self.confirm)
+                is_acceptable(self.strength()) && self.password == self.confirm
             }
             ProtectMode::ExistingTable => self.existing.is_some() && !self.password.is_empty(),
             ProtectMode::Irreversible => true,
@@ -396,6 +438,7 @@ impl ProtectState {
         self.password.clear();
         self.confirm.clear();
         self.generated = None;
+        self.noted = false;
         self.existing = None;
         self.confirmed = false;
     }
@@ -1005,22 +1048,31 @@ impl AnonymizeState {
         self.focus_row = None;
     }
 
-    /// Résumé de la vérification : « 42 valeurs masquées sur 57 · 3 à décider ».
+    /// Résumé de la vérification, sans un mot du bilan : « 5 valeurs à vérifier
+    /// · 94 masquées » ; quand plus rien n'est à décider : « Tout est vérifié ·
+    /// 94 valeurs masquées ».
     pub fn review_summary(&self) -> String {
-        let total = self.candidates().len();
-        let checked = self.selected_count();
-        let mut s = if total == 1 {
-            format!("{checked} valeur masquée sur 1")
-        } else if checked <= 1 {
-            format!("{checked} valeur masquée sur {total}")
-        } else {
-            format!("{checked} valeurs masquées sur {total}")
-        };
+        let masked = self.selected_count();
         let pending = self.undecided_count();
-        if pending > 0 {
-            s.push_str(&format!(" · {pending} à décider"));
+        if pending == 0 {
+            let masked = if masked <= 1 {
+                format!("{masked} valeur masquée")
+            } else {
+                format!("{masked} valeurs masquées")
+            };
+            return format!("Tout est vérifié · {masked}");
         }
-        s
+        let to_check = if pending == 1 {
+            "1 valeur à vérifier".to_owned()
+        } else {
+            format!("{pending} valeurs à vérifier")
+        };
+        let masked = if masked <= 1 {
+            format!("{masked} masquée")
+        } else {
+            format!("{masked} masquées")
+        };
+        format!("{to_check} · {masked}")
     }
 
     /// Indice (dans [`AnonymizeState::visible`]) de la ligne à confirmer qui
@@ -1103,8 +1155,23 @@ impl AnonymizeState {
             self.protect.password.clear();
             self.protect.confirm.clear();
             self.protect.generated = None;
+            self.protect.noted = false;
             self.report = None;
         }
+    }
+
+    /// Applique l'objectif à l'analyse affichée : les postes laissés visibles
+    /// par défaut passent masqués, et inversement, sauf décision de
+    /// l'utilisateur (voir `Analysis::set_goal`).
+    pub fn apply_goal_to_analysis(&mut self, goal: Goal, session: &Session) {
+        let Some(a) = self.analysis.as_mut() else {
+            return;
+        };
+        if a.goal() == goal {
+            return;
+        }
+        let changed = a.set_goal(goal);
+        self.refresh_preview_values(session, &changed);
     }
 
     pub fn candidate(&self, id: usize) -> Option<&Candidate> {
@@ -2105,7 +2172,7 @@ pub(super) mod tests {
             s.analyze_options().always,
             vec![("Nautilus".to_owned(), EntityKind::Societe)]
         );
-        // Gardée par « Nouvelle session ».
+        // Gardée par « Fermer le dossier ».
         s.reset();
         assert_eq!(s.always.len(), 1);
     }
@@ -2202,14 +2269,19 @@ pub(super) mod tests {
             "plus fréquentes d'abord"
         );
 
+        // Le résumé de la barre d'action : à vérifier, puis masquées ; jamais
+        // un mot du bilan.
         let summary = s.review_summary();
-        assert!(
-            summary.starts_with(&format!(
-                "{} valeurs masquées sur {all}",
-                s.selected_count()
-            )),
-            "{summary}"
-        );
+        let masked = s.selected_count();
+        assert!(masked > 1, "{summary}");
+        let pending = s.undecided_count();
+        let expected = match pending {
+            0 => format!("Tout est vérifié · {masked} valeurs masquées"),
+            1 => format!("1 valeur à vérifier · {masked} masquées"),
+            n => format!("{n} valeurs à vérifier · {masked} masquées"),
+        };
+        assert_eq!(summary, expected);
+        assert!(!summary.contains("Bilan"));
     }
 
     #[test]
@@ -2229,7 +2301,7 @@ pub(super) mod tests {
         assert_eq!(seen.first(), seen.last(), "on revient au début");
         assert!(
             s.review_summary()
-                .ends_with(&format!("{pending} à décider"))
+                .starts_with(&format!("{pending} valeurs à vérifier · "))
         );
     }
 
@@ -2505,5 +2577,65 @@ pub(super) mod tests {
             p.blocker(),
             Some("Choisissez un mot de passe pour la clé de restauration.")
         );
+    }
+
+    #[test]
+    fn the_password_is_remembered_by_default() {
+        // Choix par défaut : « Retenir sur cet ordinateur », rien à noter.
+        let mut p = ProtectState::default();
+        assert!(p.remember, "défaut : retenir sur cet ordinateur");
+        assert!(!p.noted);
+        p.propose_passphrase();
+        assert_eq!(p.blocker(), None);
+        assert!(p.can_proceed());
+        let (mut s, _) = reviewed();
+        s.protect.propose_passphrase();
+        s.key_dir = Some(PathBuf::from("C:/Documents/Anonymiseur/Clés"));
+        s.key_name = Some("dossier-16-11-2026-14h05.anonmap".into());
+        let job = s.begin_anonymize().unwrap();
+        assert!(job.plan.key.remember, "le plan retient le mot de passe");
+    }
+
+    #[test]
+    fn a_noted_passphrase_needs_its_checkbox() {
+        let mut p = ProtectState::default();
+        p.propose_passphrase();
+        // « Noter la phrase de passe » : la case est exigée, avec son message.
+        p.choose_remember(false);
+        assert!(!p.remember && p.uses_generated());
+        assert_eq!(p.blocker(), Some(NOTE_PASSPHRASE));
+        assert_eq!(
+            NOTE_PASSPHRASE,
+            "Cochez « J'ai noté la phrase de passe » pour continuer."
+        );
+        assert!(!p.can_proceed());
+        p.noted = true;
+        assert_eq!(p.blocker(), None);
+        assert!(p.can_proceed());
+        // Une autre phrase doit être notée à nouveau.
+        p.propose_passphrase();
+        assert!(!p.noted);
+        assert_eq!(p.blocker(), Some(NOTE_PASSPHRASE));
+        // Retenir : plus rien à cocher, même case décochée.
+        p.choose_remember(true);
+        assert!(p.remember && !p.noted);
+        assert_eq!(p.blocker(), None);
+        assert!(p.can_proceed());
+        // Un mot de passe choisi (sans phrase proposée) n'a pas de case ; revenir
+        // à « Retenir » repropose une phrase, rien à noter.
+        p.choose_remember(false);
+        p.choose_own();
+        assert_eq!(
+            p.blocker(),
+            Some("Choisissez un mot de passe pour la clé de restauration.")
+        );
+        p.choose_remember(true);
+        assert!(p.uses_generated());
+        assert_eq!(p.blocker(), None);
+        // Les secrets et la case ne survivent pas à l'effacement.
+        p.choose_remember(false);
+        p.noted = true;
+        p.clear_secrets();
+        assert!(!p.noted && p.password.is_empty());
     }
 }

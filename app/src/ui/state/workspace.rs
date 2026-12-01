@@ -74,6 +74,8 @@ pub struct FolderFacts {
     pub key: bool,
     /// Un traitement est en cours.
     pub busy: bool,
+    /// Le bilan propose des corrections automatiques pas encore appliquées.
+    pub fixes_left: bool,
 }
 
 /// Raison pour laquelle une étape n'est pas accessible.
@@ -118,6 +120,8 @@ pub fn blocker(step: Step, goal: Goal, f: &FolderFacts) -> Option<&'static str> 
 pub enum Primary {
     /// Passer à l'étape indiquée.
     GoTo(Step),
+    /// Bilan : appliquer toutes les corrections proposées (« Tout corriger »).
+    FixAll,
     /// Masquer et enregistrer les documents (étape Envoyer, avant écriture).
     Write,
     /// Ouvrir le dossier des fichiers produits (objectif sans clé, après écriture).
@@ -130,6 +134,7 @@ pub enum Primary {
 pub fn primary(step: Step, goal: Goal, f: &FolderFacts) -> Primary {
     match step {
         Step::Verify => Primary::GoTo(Step::Bilan),
+        Step::Bilan if f.fixes_left => Primary::FixAll,
         Step::Bilan => Primary::GoTo(Step::Send),
         Step::Send if !f.written => Primary::Write,
         Step::Send if goal == Goal::Anonymize && !f.key => Primary::OpenOutput,
@@ -214,7 +219,7 @@ pub fn goal_summary(goal: Goal) -> &'static str {
             "Vous récupérez la réponse de l'IA avec les vraies valeurs, grâce à une clé de restauration."
         }
         Goal::Anonymize => {
-            "Aucun retour possible : les valeurs masquées ne pourront pas être restaurées."
+            "Pour publier ou partager un document. La réponse d'une IA conservera les balises : les vrais noms ne reviendront pas."
         }
     }
 }
@@ -326,6 +331,14 @@ mod tests {
             Primary::GoTo(Step::Send)
         );
         assert_eq!(primary(Step::Send, Goal::Mask, &f), Primary::Write);
+        // Des corrections restent à appliquer : « Tout corriger » passe devant
+        // « Continuer », à l'étape Bilan seulement, pour les deux objectifs.
+        f.fixes_left = true;
+        for goal in Goal::ALL {
+            assert_eq!(primary(Step::Bilan, *goal, &f), Primary::FixAll);
+            assert_eq!(primary(Step::Verify, *goal, &f), Primary::GoTo(Step::Bilan));
+        }
+        f.fixes_left = false;
         f.written = true;
         f.key = true;
         assert_eq!(

@@ -11,7 +11,7 @@
     clippy::print_stdout
 )]
 
-use anon_core::{DetectOptions, EntityKind, Profile, Session};
+use anon_core::{DetectOptions, EntityKind, Goal, Profile, Session};
 use anon_engine::{AnalyzeOptions, AnonymizeOptions, Engine, InputFile, NoProgress};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -77,7 +77,9 @@ fn lisible(texte: &str, valeur: &str) -> bool {
     })
 }
 
-fn mesure(profile: Profile) -> (usize, usize) {
+/// `goal` : objectif de l'analyse, qui décide de la sélection par défaut des
+/// postes. Renvoie les valeurs encore lisibles, le total et les types lisibles.
+fn mesure(profile: Profile, goal: Goal) -> (usize, usize, Vec<String>) {
     let dir = exemples();
     let attendu: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("attendu.json")).unwrap()).unwrap();
@@ -110,11 +112,14 @@ fn mesure(profile: Profile) -> (usize, usize) {
         },
         ..Default::default()
     };
-    let analysis = engine.analyze(&files, &opts, &session, &NoProgress);
+    let mut analysis_session = Session::new();
+    analysis_session.goal = goal;
+    let analysis = engine.analyze(&files, &opts, &analysis_session, &NoProgress);
     engine.apply_selection(&analysis, &mut session);
 
     let sortie = std::env::var_os("ANON_REVUE_OUT").map(PathBuf::from);
     let (mut total, mut restantes) = (0usize, 0usize);
+    let mut types: Vec<String> = Vec::new();
     let mut refuses = Vec::new();
     println!("\nProfil {profile:?} — sélection par défaut, sans correction humaine");
     for (file, entree) in files.iter().zip(&entrees) {
@@ -163,6 +168,11 @@ fn mesure(profile: Profile) -> (usize, usize) {
         }
         total += n;
         restantes += manquees.len();
+        types.extend(
+            manquees
+                .iter()
+                .filter_map(|m| m.split(' ').next().map(str::to_owned)),
+        );
         println!(
             "  {:<28} {:>3} valeurs, {:>2} encore lisibles, {} avertissements",
             file.name,
@@ -186,7 +196,7 @@ fn mesure(profile: Profile) -> (usize, usize) {
         refuses.is_empty(),
         "profil {profile:?} : fichiers refusés {refuses:?}"
     );
-    (restantes, total)
+    (restantes, total, types)
 }
 
 #[test]
@@ -202,15 +212,31 @@ fn balises_ne_sont_pas_des_valeurs() {
 
 #[test]
 fn valeurs_restantes_sans_correction_humaine() {
-    let (r, t) = mesure(Profile::Standard);
+    // Objectif « Anonymiser définitivement » : tout ce qui est repéré est masqué.
+    let (r, t, _) = mesure(Profile::Standard, Goal::Anonymize);
     assert!(t >= 150, "vérité terrain trop pauvre : {t}");
     assert!(
         (r as f64 / t as f64) <= MAX_RESIDUAL_STANDARD,
         "profil Standard : {r}/{t} valeurs restent lisibles"
     );
-    let (r, t) = mesure(Profile::Renforce);
+    let (r, t, _) = mesure(Profile::Renforce, Goal::Anonymize);
     assert!(
         (r as f64 / t as f64) <= MAX_RESIDUAL_RENFORCE,
         "profil Renforcé : {r}/{t} valeurs restent lisibles"
     );
+}
+
+/// « Masquer pour l'IA » : les postes sont laissés visibles par défaut, et
+/// seulement eux ; tout le reste est masqué comme avec « Anonymiser ».
+#[test]
+fn masquer_pour_l_ia_ne_laisse_visibles_que_les_postes() {
+    let hors_postes = |types: &[String]| types.iter().filter(|k| *k != "FONCTION").count();
+    let (_, _, anonymiser) = mesure(Profile::Renforce, Goal::Anonymize);
+    let (masquer, t, types) = mesure(Profile::Renforce, Goal::Mask);
+    assert!(
+        types.len() > anonymiser.len(),
+        "des postes sont laissés visibles : {types:?}"
+    );
+    assert_eq!(hors_postes(&types), hors_postes(&anonymiser), "{types:?}");
+    assert!(masquer <= t);
 }

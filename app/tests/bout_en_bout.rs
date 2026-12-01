@@ -919,3 +919,70 @@ fn objectif_masquer_nomme_masque() {
     assert!(!key.to_string_lossy().contains("anonyme"));
     let _ = std::fs::remove_dir_all(&work);
 }
+
+// --- Aperçu « Ce que l'IA verra » ----------------------------------------------
+
+/// Lignes non vides d'un texte, sans espace en fin de ligne.
+fn content_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.trim_end().to_owned())
+        .filter(|l| !l.trim().is_empty())
+        .collect()
+}
+
+/// L'aperçu est le fichier : pour `notes.txt`, avec une valeur rendue moins
+/// précise (l'âge), une valeur laissée visible et les valeurs masquées d'office,
+/// le texte de l'aperçu est ligne pour ligne celui de `notes_masque.txt`.
+#[test]
+fn apercu_identique_au_fichier_masque_produit() {
+    let work = temp_dir("apercu");
+    let file = work.join("notes.txt");
+    std::fs::copy(exemples().join("notes.txt"), &file).unwrap();
+    let mut session = Session::new();
+    let mut st = AnonymizeState::default();
+    st.add_files([file_entry(file)], &engine().supported_extensions());
+    st.key_dir = Some(keys_of(&work));
+    let job = st.begin_analysis().unwrap();
+    let (inputs, rejected) = read_documents(&job);
+    let analysis = engine().analyze(&inputs, &st.analyze_options(), &session, &NoProgress);
+    st.analysis_done(inputs, rejected, analysis, &session);
+    let by_value = |st: &AnonymizeState, v: &str| {
+        st.visible()
+            .into_iter()
+            .find(|id| st.candidate(*id).is_some_and(|c| c.value == v))
+            .unwrap_or_else(|| panic!("valeur absente : {v}"))
+    };
+    // Une valeur rendue moins précise, une valeur laissée visible.
+    let age = by_value(&st, "62 ans");
+    assert!(st.set_generalized(age, true, &session));
+    let visible = by_value(&st, "Koné");
+    if st.candidate(visible).is_some_and(|c| c.selected) {
+        st.toggle(visible, &session);
+    }
+    assert!(!st.candidate(visible).unwrap().selected);
+
+    st.sync_review(&session);
+    while st.review.refreshing() {
+        st.sync_review(&session);
+    }
+    let preview: Vec<String> = st.preview_blocks().into_iter().map(|b| b.text).collect();
+    let preview = content_lines(&preview.join("\n"));
+    assert!(preview.iter().any(|l| l.contains("60-69 ans")));
+    assert!(
+        preview.iter().any(|l| l.contains("Koné")),
+        "laissée visible"
+    );
+    assert!(preview.iter().any(|l| l.contains("[PERSONNE_")));
+
+    st.protect.password = PASSWORD.into();
+    st.protect.confirm = PASSWORD.into();
+    anonymize(&mut st, &mut session, &NoProgress);
+    let report = st.report.clone().unwrap();
+    let Outcome::Written { path, .. } = &report.files[0].outcome else {
+        panic!("{:?}", report.files[0].outcome);
+    };
+    assert!(path.to_string_lossy().ends_with("notes_masque.txt"));
+    let produced = content_lines(&std::fs::read_to_string(path).unwrap());
+    assert_eq!(preview, produced, "l'aperçu n'est pas le fichier produit");
+    let _ = std::fs::remove_dir_all(&work);
+}

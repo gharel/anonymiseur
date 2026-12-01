@@ -72,6 +72,9 @@ pub struct Candidate {
     pub source: Source,
     pub confidence: f32,
     pub selected: bool,
+    /// Valeur laissée visible par la règle de l'objectif (voir
+    /// [`leaves_visible_by_default`]) : elle ne passe pas par la file « À décider ».
+    pub left_visible: bool,
     pub case_sensitive: bool,
     /// Valeur courte ou mot courant : risque de faux positif, casse exacte exigée.
     pub ambiguous: bool,
@@ -230,6 +233,11 @@ pub struct Analysis {
     pub(crate) table_values: BTreeSet<usize>,
     /// Lignes de tableau supprimées par une correction.
     pub(crate) suppressed: Vec<SuppressedRows>,
+    /// Objectif de l'analyse : règle de sélection par défaut des postes.
+    goal: Goal,
+    /// Valeurs dont l'utilisateur a décidé la sélection : un changement
+    /// d'objectif ne les modifie jamais.
+    pub(crate) explicit: BTreeSet<usize>,
     next_id: usize,
     next_mask: usize,
 }
@@ -389,6 +397,8 @@ impl Analysis {
             masks: Vec::new(),
             table_values: BTreeSet::new(),
             suppressed: Vec::new(),
+            goal: session.goal,
+            explicit: BTreeSet::new(),
             next_id: 1,
             next_mask: 1,
         };
@@ -485,6 +495,7 @@ impl Analysis {
         };
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
+        let left_visible = leaves_visible_by_default(self.goal, kind, source, existing.is_some());
         self.candidates.push(Candidate {
             id,
             kind,
@@ -495,7 +506,8 @@ impl Analysis {
             context,
             source,
             confidence,
-            selected: existing.is_some() || confidence >= SELECT_MIN_CONFIDENCE,
+            selected: existing.is_some() || (confidence >= SELECT_MIN_CONFIDENCE && !left_visible),
+            left_visible,
             case_sensitive,
             ambiguous,
             existing_tag: existing.map(|e| e.tag),
@@ -749,10 +761,47 @@ impl Analysis {
         match self.candidates.iter_mut().find(|c| c.id == id) {
             Some(c) => {
                 c.selected = selected;
+                self.explicit.insert(id);
                 true
             }
             None => false,
         }
+    }
+
+    /// Objectif de l'analyse.
+    pub fn goal(&self) -> Goal {
+        self.goal
+    }
+
+    /// Change l'objectif après l'analyse : les postes laissés visibles par
+    /// défaut deviennent masqués (« Anonymiser définitivement »), et
+    /// inversement, sans nouvelle analyse. Une décision de l'utilisateur, une
+    /// valeur de la clé reprise ou de la liste « toujours masquer », un ajout
+    /// manuel et les valeurs de tableaux évalués ne changent pas. Renvoie les
+    /// valeurs dont la sélection a changé.
+    pub fn set_goal(&mut self, goal: Goal) -> Vec<usize> {
+        self.goal = goal;
+        let profile = self.profile;
+        let mut changed = Vec::new();
+        for c in &mut self.candidates {
+            if self.explicit.contains(&c.id) || self.table_values.contains(&c.id) {
+                continue;
+            }
+            let left = leaves_visible_by_default(goal, c.kind, c.source, c.existing_tag.is_some());
+            c.left_visible = left;
+            if c.kind != EntityKind::Fonction
+                || c.existing_tag.is_some()
+                || !profile_wants(profile, c.kind)
+            {
+                continue;
+            }
+            let selected = c.confidence >= SELECT_MIN_CONFIDENCE && !left;
+            if c.selected != selected {
+                c.selected = selected;
+                changed.push(c.id);
+            }
+        }
+        changed
     }
 
     pub fn set_kind(&mut self, id: usize, kind: EntityKind) -> bool {
@@ -956,6 +1005,26 @@ impl Analysis {
     }
 }
 
+/// Règle de sélection par défaut des postes (gérant, comptable, maire…).
+///
+/// Un poste seul identifie rarement quelqu'un, et le masquer retire à l'IA un
+/// contexte utile. Avec l'objectif « Masquer pour l'IA », un poste détecté est
+/// donc laissé visible par défaut ; il compte toujours comme indice pour le
+/// Bilan. Restent masqués par défaut : une valeur déjà dans la session (clé
+/// reprise), une valeur de la liste « toujours masquer » et un ajout manuel.
+/// Avec « Anonymiser définitivement », rien ne change : le poste est masqué.
+pub fn leaves_visible_by_default(
+    goal: Goal,
+    kind: EntityKind,
+    source: Source,
+    in_session: bool,
+) -> bool {
+    goal == Goal::Mask
+        && kind == EntityKind::Fonction
+        && !in_session
+        && !matches!(source, Source::List | Source::Manual)
+}
+
 /// Vrai si le profil cherche ce type (types désactivés mis à part).
 fn profile_wants(profile: Profile, kind: EntityKind) -> bool {
     DetectOptions {
@@ -1131,5 +1200,167 @@ mod tests {
         assert!(is_ambiguous("Léo"));
         assert!(!is_ambiguous("Dupont"));
         assert!(!is_ambiguous("Pierre Garnier"));
+    }
+
+    const ROLES_TEXT: &str = "Le gérant a signé. Le maire de Païta aussi. Le comptable est venu.";
+
+    fn roles(goal: Goal, always: &[(&str, EntityKind)], session: &Session) -> Analysis {
+        let mut opts = AnalyzeOptions::default();
+        opts.detect.profile = Profile::Renforce;
+        opts.always = always.iter().map(|(t, k)| (t.to_string(), *k)).collect();
+        let mut session = session.clone();
+        session.goal = goal;
+        crate::Engine::standard().analyze_text(ROLES_TEXT, &opts, &session)
+    }
+
+    fn function<'a>(a: &'a Analysis, value: &str) -> &'a Candidate {
+        a.candidates
+            .iter()
+            .find(|c| c.kind == EntityKind::Fonction && c.value == value)
+            .unwrap_or_else(|| panic!("fonction absente : {:?}", a.candidates))
+    }
+
+    #[test]
+    fn roles_are_left_visible_when_masking_for_the_ai() {
+        let a = roles(Goal::Mask, &[], &Session::new());
+        for v in ["gérant", "maire", "comptable"] {
+            let c = function(&a, v);
+            assert!(!c.selected, "{v} laissé visible par défaut");
+            assert!(c.left_visible, "{v}");
+        }
+        // Les autres types restent masqués par défaut.
+        assert!(
+            a.candidates
+                .iter()
+                .filter(|c| c.kind == EntityKind::Lieu)
+                .all(|c| c.selected || c.confidence < SELECT_MIN_CONFIDENCE)
+        );
+    }
+
+    #[test]
+    fn roles_are_masked_when_anonymizing() {
+        let a = roles(Goal::Anonymize, &[], &Session::new());
+        for v in ["gérant", "maire", "comptable"] {
+            let c = function(&a, v);
+            assert!(c.selected, "{v} masqué par défaut");
+            assert!(!c.left_visible, "{v}");
+        }
+    }
+
+    #[test]
+    fn a_role_from_the_resumed_key_stays_masked() {
+        let mut session = Session::new();
+        session.intern(EntityKind::Fonction, "gérant", Source::Dictionary);
+        let a = roles(Goal::Mask, &[], &session);
+        assert!(function(&a, "gérant").selected, "clé reprise");
+        assert!(!function(&a, "gérant").left_visible);
+        assert!(!function(&a, "maire").selected);
+    }
+
+    #[test]
+    fn a_role_from_the_always_list_stays_masked() {
+        let a = roles(
+            Goal::Mask,
+            &[("comptable", EntityKind::Fonction)],
+            &Session::new(),
+        );
+        assert!(function(&a, "comptable").selected, "liste toujours masquer");
+        assert!(!function(&a, "gérant").selected);
+    }
+
+    #[test]
+    fn a_manual_role_is_masked() {
+        let mut a = roles(Goal::Mask, &[], &Session::new());
+        let id = a.add_manual(EntityKind::Fonction, "directrice de cabinet");
+        let c = id.and_then(|i| a.candidate(i)).cloned();
+        assert!(c.is_some_and(|c| c.selected && !c.left_visible));
+    }
+
+    #[test]
+    fn changing_the_goal_updates_default_roles_both_ways() {
+        let mut a = roles(Goal::Mask, &[], &Session::new());
+        let changed = a.set_goal(Goal::Anonymize);
+        assert_eq!(changed.len(), 3, "trois postes passent masqués");
+        for v in ["gérant", "maire", "comptable"] {
+            assert!(function(&a, v).selected, "{v}");
+            assert!(!function(&a, v).left_visible);
+        }
+        a.set_goal(Goal::Mask);
+        for v in ["gérant", "maire", "comptable"] {
+            assert!(!function(&a, v).selected, "{v}");
+            assert!(function(&a, v).left_visible);
+        }
+        assert_eq!(a.goal(), Goal::Mask);
+    }
+
+    #[test]
+    fn changing_the_goal_keeps_explicit_decisions() {
+        let mut a = roles(Goal::Mask, &[], &Session::new());
+        let id = function(&a, "gérant").id;
+        // Décision de l'utilisateur : masquer le gérant.
+        a.set_selected(id, true);
+        a.set_goal(Goal::Anonymize);
+        assert!(function(&a, "gérant").selected);
+        a.set_goal(Goal::Mask);
+        assert!(function(&a, "gérant").selected, "décision gardée");
+        assert!(!function(&a, "maire").selected);
+        // Décision inverse sous « Anonymiser » : le comptable reste visible.
+        a.set_goal(Goal::Anonymize);
+        let id = function(&a, "comptable").id;
+        a.set_selected(id, false);
+        a.set_goal(Goal::Mask);
+        a.set_goal(Goal::Anonymize);
+        assert!(!function(&a, "comptable").selected, "décision gardée");
+        assert!(function(&a, "maire").selected);
+    }
+
+    #[test]
+    fn changing_the_goal_keeps_resumed_and_listed_roles_masked() {
+        let mut session = Session::new();
+        session.intern(EntityKind::Fonction, "gérant", Source::Dictionary);
+        let mut a = roles(Goal::Mask, &[("comptable", EntityKind::Fonction)], &session);
+        a.set_goal(Goal::Anonymize);
+        a.set_goal(Goal::Mask);
+        assert!(function(&a, "gérant").selected);
+        assert!(function(&a, "comptable").selected);
+        assert!(!function(&a, "maire").selected);
+    }
+
+    #[test]
+    fn a_function_column_follows_the_same_rule() {
+        let csv = "Nom;Fonction
+Jean Dupont;comptable
+Marie Durand;directrice financière
+";
+        let file = crate::InputFile::new("equipe.csv", csv.as_bytes().to_vec());
+        let analyze = |goal| {
+            let mut opts = AnalyzeOptions::default();
+            opts.detect.profile = Profile::Renforce;
+            let mut session = Session::new();
+            session.goal = goal;
+            crate::Engine::standard().analyze(
+                std::slice::from_ref(&file),
+                &opts,
+                &session,
+                &crate::NoProgress,
+            )
+        };
+        let roles = |a: &Analysis| -> Vec<(bool, Source)> {
+            a.candidates
+                .iter()
+                .filter(|c| c.kind == EntityKind::Fonction)
+                .map(|c| (c.selected, c.source))
+                .collect()
+        };
+        let mask = analyze(Goal::Mask);
+        assert!(!roles(&mask).is_empty());
+        assert!(
+            roles(&mask).iter().all(|(sel, _)| !sel),
+            "{:?}",
+            roles(&mask)
+        );
+        assert!(roles(&mask).iter().any(|(_, src)| *src == Source::Column));
+        let anonymize = analyze(Goal::Anonymize);
+        assert!(roles(&anonymize).iter().all(|(sel, _)| *sel));
     }
 }

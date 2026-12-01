@@ -504,6 +504,23 @@ impl Analysis<'_> {
         self.token(u.last).map_or(0, |t| t.end)
     }
 
+    /// Début d'un nom détecté à partir de l'unité `u`. Au milieu d'une suite
+    /// (`mid_run`), une préposition en minuscules (`de`, `du`, `d'`) relie le
+    /// mot précédent au nom (« NIR de DUPONT Jean ») et n'en fait pas partie :
+    /// sinon « de DUPONT Jean » et « DUPONT Jean » auraient deux balises. Devant
+    /// `la` ou `le` en minuscules, elle est gardée (« de la Fontaine »).
+    fn name_start(&self, u: Unit, mid_run: bool) -> usize {
+        let next = u.first + 1;
+        let folded = |i: usize| self.token(i).map_or("", |t| t.folded.as_str());
+        let preposition = mid_run
+            && next <= u.last
+            && self.is_lower(u.first)
+            && matches!(folded(u.first), "de" | "du" | "d'")
+            && !(self.is_lower(next) && matches!(folded(next), "la" | "le"));
+        let first = if preposition { next } else { u.first };
+        self.token(first).map_or(0, |t| t.start)
+    }
+
     fn main_token(&self, u: Unit) -> Option<&Token> {
         self.token(u.last)
     }
@@ -833,7 +850,7 @@ impl Analysis<'_> {
                     .or_else(|| self.last_then_first(run, i));
                 let bounds = span.and_then(|end| {
                     let (a, b) = (run.get(i)?, run.get(end)?);
-                    Some((end, self.unit_start(*a), self.unit_end(*b)))
+                    Some((end, self.name_start(*a, i > 0), self.unit_end(*b)))
                 });
                 if let Some((end, start, stop)) = bounds
                     && self.claim(EntityKind::Personne, start, stop, PERSON_CONFIDENCE)
@@ -1020,8 +1037,11 @@ impl Analysis<'_> {
     // ----- règle 5 : nom ou prénom isolé --------------------------------------------------
 
     fn solo_rule(&mut self, runs: &[Vec<Unit>]) {
-        for &u in runs.iter().flatten() {
-            let (start, end) = (self.unit_start(u), self.unit_end(u));
+        let units = runs
+            .iter()
+            .flat_map(|run| run.iter().enumerate().map(|(i, &u)| (u, i > 0)));
+        for (u, mid_run) in units {
+            let (start, end) = (self.name_start(u, mid_run), self.unit_end(u));
             if self.overlaps(start, end) {
                 continue;
             }

@@ -22,7 +22,7 @@ pub enum Action {
     RemoveZone,
     /// Valeur masquée dans tout le dossier (M, clic sur un surlignage).
     Mask,
-    /// Valeur gardée visible dans tout le dossier (G, clic sur un surlignage).
+    /// Valeur laissée visible dans tout le dossier (V, clic sur un surlignage).
     Keep,
     /// Texte sélectionné, masqué partout.
     MaskEverywhere,
@@ -49,7 +49,7 @@ impl Action {
             Action::AddZone => "zone ajoutée",
             Action::RemoveZone => "zone retirée",
             Action::Mask => "valeur masquée",
-            Action::Keep => "valeur gardée",
+            Action::Keep => "valeur laissée visible",
             Action::MaskEverywhere => "texte masqué partout",
             Action::AlwaysMask => "texte toujours masqué",
             Action::Fix => "correction appliquée",

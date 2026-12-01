@@ -1,5 +1,5 @@
 //! Texte du document à vérifier : chaque occurrence d'une valeur est surlignée
-//! (« masqué » neutre, « à décider » jaune, valeur gardée sans surlignage).
+//! (« masqué » neutre, « à décider » jaune, valeur laissée visible sans surlignage).
 //!
 //! - Mise en page virtualisée : seuls les blocs visibles (plus celui du curseur
 //!   et celui à montrer) sont mis en page ; les autres gardent leur hauteur
@@ -14,7 +14,7 @@
 //!   soulignements sont peints à part, dans la hauteur du texte centrée dans
 //!   sa ligne (comme [`marked_label`](crate::ui::widgets::field::marked_label)).
 
-use crate::ui::state::review::{Occurrence, TextRange};
+use crate::ui::state::review::{Occurrence, TextRange, preview_block};
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{Weight, font, palette, radius, with_alpha};
 use crate::ui::widgets::field::{char_index, mark_rects, paint_mark, range_rects, text_band};
@@ -25,6 +25,7 @@ use egui::{
     Align, Color32, CornerRadius, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Sense,
     Stroke, StrokeKind, Ui, pos2, vec2,
 };
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -88,7 +89,7 @@ pub fn look(span: &Span, info: Option<&ValueInfo>) -> Look {
 }
 
 /// Couleurs d'une occurrence : fond, texte, soulignement (`None` : valeur
-/// gardée, sans surlignage).
+/// laissée visible, sans surlignage).
 pub fn look_style(look: Look) -> Option<(Color32, Color32, Stroke)> {
     let p = palette();
     match look {
@@ -121,7 +122,7 @@ pub fn announce(span: &Span, info: &ValueInfo) -> String {
         (Look::Pending, true) => "à décider, masqué pour l'instant",
         (Look::Pending, false) => "à décider, visible pour l'instant",
         (_, true) => "masqué",
-        (_, false) => "gardé visible",
+        (_, false) => "laissé visible",
     };
     format!(
         "{}, {}, {state}, {}",
@@ -137,10 +138,10 @@ pub fn tooltip(span: &Span, info: &ValueInfo) -> String {
     let times = count_label(info.occurrences, "fois", "fois");
     let head = match (&info.replacement, span.masked) {
         (Some(r), true) => format!("{r} · {} · {times}", info.kind.label()),
-        _ => format!("Gardé visible · {} · {times}", info.kind.label()),
+        _ => format!("Laissé visible · {} · {times}", info.kind.label()),
     };
     let click = if span.masked {
-        "Clic : garder partout"
+        "Clic : laisser visible partout"
     } else {
         "Clic : masquer partout"
     };
@@ -255,11 +256,38 @@ pub struct DocEvents {
     pub first_visible: usize,
 }
 
-/// Bloc mis en page à cette image.
-struct Placed {
+/// Bloc mis en page à cette image, avec le texte qu'il montre (celui du
+/// document, ou celui de l'aperçu).
+struct Placed<'a> {
     block: usize,
     pos: Pos2,
     galley: Arc<egui::Galley>,
+    shown: Cow<'a, DocBlock>,
+}
+
+/// Bloc tel qu'il partira (aperçu « Ce que l'IA verra ») : chaque valeur
+/// masquée est remplacée par sa balise ou sa forme moins précise, et ne reste
+/// à surligner que ce remplacement ; les valeurs laissées visibles sont du
+/// texte ordinaire.
+pub fn preview_doc_block(b: &DocBlock, values: &HashMap<usize, ValueInfo>) -> DocBlock {
+    let shown = preview_block(&b.text, &b.spans, |id| {
+        values.get(&id).and_then(|v| v.replacement.clone())
+    });
+    DocBlock {
+        spans: shown
+            .replaced
+            .iter()
+            .map(|(r, candidate)| Span {
+                start: r.start,
+                end: r.end,
+                candidate: *candidate,
+                masked: true,
+            })
+            .collect(),
+        text: shown.text,
+        role: b.role,
+        location: b.location.clone(),
+    }
 }
 
 /// Octet d'un indice de caractère du texte.
@@ -369,6 +397,9 @@ pub struct DocInput<'a> {
     pub cursor: Option<Occurrence>,
     pub selection: Option<TextRange>,
     pub reveal: Option<TextRange>,
+    /// Aperçu « Ce que l'IA verra » : le texte avec ses balises, en lecture
+    /// seule (ni sélection, ni décision au clic ou au clavier).
+    pub preview: bool,
 }
 
 impl std::fmt::Debug for DocInput<'_> {
@@ -377,6 +408,7 @@ impl std::fmt::Debug for DocInput<'_> {
             .field("view", &self.view)
             .field("cursor", &self.cursor)
             .field("selection", &self.selection)
+            .field("preview", &self.preview)
             .finish_non_exhaustive()
     }
 }
@@ -387,12 +419,34 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
     let mut ev = DocEvents::default();
     let view = input.view;
     let doc = view.name.as_str();
-    let heights_id = Id::unique(("hauteurs", doc));
+    let preview = input.preview;
+    let heights_id = Id::unique(("hauteurs", doc, preview));
     let had_focus_id = Id::unique(("texte-focus", doc));
     let anchor_id = Id::unique(("debut-selection", doc));
     let prev_cursor_id = Id::unique(("curseur-precedent", doc));
     let had_focus: bool = ui.data(|d| d.get_temp(had_focus_id).unwrap_or(false));
     let prev_cursor: Option<Occurrence> = ui.data(|d| d.get_temp(prev_cursor_id)).flatten();
+
+    // Aperçu : les valeurs ne sont plus « à décider », tout est du texte parti.
+    let preview_values: HashMap<usize, ValueInfo>;
+    let values: &HashMap<usize, ValueInfo> = if preview {
+        preview_values = input
+            .values
+            .iter()
+            .map(|(id, v)| {
+                (
+                    *id,
+                    ValueInfo {
+                        pending: false,
+                        ..v.clone()
+                    },
+                )
+            })
+            .collect();
+        &preview_values
+    } else {
+        input.values
+    };
 
     let avail_w = ui.available_width();
     let width = (avail_w - 2.0 * PAPER_PAD_X - 12.0).max(120.0);
@@ -433,7 +487,11 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
         let bg = ui.interact(
             content,
             Id::unique(("fond-texte", doc)),
-            Sense::CLICK | Sense::DRAG,
+            if preview {
+                Sense::hover()
+            } else {
+                Sense::CLICK | Sense::DRAG
+            },
         );
 
         // Blocs à mettre en page : visibles, plus curseur et passage à montrer.
@@ -472,7 +530,12 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
                 );
                 top += LABEL_H;
             }
-            let galley = ui.painter().layout_job(job_for(b, input.values, width));
+            let shown = if preview {
+                Cow::Owned(preview_doc_block(b, input.values))
+            } else {
+                Cow::Borrowed(b)
+            };
+            let galley = ui.painter().layout_job(job_for(&shown, values, width));
             let h = galley.size().y + BLOCK_GAP + if has_label.is_some() { LABEL_H } else { 0.0 };
             if let Some(m) = heights.measured.get_mut(bi)
                 && m.is_none_or(|old| (old - h).abs() > 0.5)
@@ -484,16 +547,14 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
                 block: bi,
                 pos: pos2(left, top),
                 galley,
+                shown,
             });
         }
 
         // Surlignages sous le texte, dans la hauteur du texte de chaque ligne.
         let font_height = ui.fonts_mut(|f| f.row_height(&text_font()));
         for pl in &placed {
-            let Some(b) = view.blocks.get(pl.block) else {
-                continue;
-            };
-            for (r, look) in highlight_rects(b, input.values, &pl.galley, font_height) {
+            for (r, look) in highlight_rects(&pl.shown, values, &pl.galley, font_height) {
                 if let Some((fill, _, line)) = look_style(look) {
                     paint_mark(ui.painter(), r.translate(pl.pos.to_vec2()), fill, line);
                 }
@@ -504,6 +565,7 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
         }
         // Sélection, par-dessus le texte (les surlignages ont leur propre fond).
         if let Some(sel) = input.selection
+            && !preview
             && let Some(pl) = placed.iter().find(|pl| pl.block == sel.block)
             && let Some(b) = view.blocks.get(sel.block)
         {
@@ -531,7 +593,8 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
             })
         });
         let mut focused_occ = None;
-        for pl in &placed {
+        // Aperçu : lecture seule, aucune occurrence n'est cliquable.
+        for pl in placed.iter().filter(|_| !preview) {
             let Some(b) = view.blocks.get(pl.block) else {
                 continue;
             };
@@ -627,6 +690,7 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
         // focus suit. S'il est parti par Tab, le curseur n'a pas bougé : on le
         // laisse partir.
         if had_focus
+            && !preview
             && input.cursor != prev_cursor
             && let Some(c) = input.cursor
             && focused_occ != Some(c)
@@ -723,6 +787,10 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
                 .iter()
                 .find(|pl| pl.block == rv.block)
                 .and_then(|pl| {
+                    if preview {
+                        // Le texte a changé de forme : on montre le bloc entier.
+                        return Some(Rect::from_min_size(pl.pos, pl.galley.size()));
+                    }
                     let b = view.blocks.get(rv.block)?;
                     let rs = range_rects(
                         &pl.galley,
@@ -1086,9 +1154,9 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
         for _ in 0..4 {
             times.push(("saut au début", frame(ctx, app, Vec::new())));
         }
-        // File : J, puis des décisions (M, G) et la vue recalculée.
+        // File : S, puis des décisions (M, V) et la vue recalculée.
         assert!(!app.anonymize.queue().is_empty(), "des valeurs à décider");
-        times.push(("J", frame(ctx, app, vec![key(Key::J)])));
+        times.push(("S", frame(ctx, app, vec![key(Key::S)])));
         let decided = app.anonymize.decided.len();
         times.push(("M", frame(ctx, app, vec![key(Key::M)])));
         if first {
@@ -1097,9 +1165,9 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
         for _ in 0..3 {
             times.push(("après M", frame(ctx, app, Vec::new())));
         }
-        times.push(("G", frame(ctx, app, vec![key(Key::G)])));
+        times.push(("V", frame(ctx, app, vec![key(Key::V)])));
         for _ in 0..40 {
-            times.push(("après G", frame(ctx, app, Vec::new())));
+            times.push(("après V", frame(ctx, app, Vec::new())));
         }
         times
     }
@@ -1134,7 +1202,7 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
         );
         assert_eq!(
             tooltip(&span, &info),
-            "[PERSONNE_1] · Personne · 10 fois\nClic : garder partout"
+            "[PERSONNE_1] · Personne · 10 fois\nClic : laisser visible partout"
         );
         let kept = Span {
             masked: false,
@@ -1142,7 +1210,7 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
         };
         assert_eq!(
             announce(&kept, &info),
-            "Jean Dupont, personne, gardé visible, 10 fois"
+            "Jean Dupont, personne, laissé visible, 10 fois"
         );
         assert!(tooltip(&kept, &info).ends_with("Clic : masquer partout"));
         let pending = ValueInfo {

@@ -75,6 +75,39 @@ fn compound_names_and_particles() {
     );
 }
 
+/// Une préposition en minuscules devant un nom (« le NIR de DUPONT Jean ») ne
+/// fait pas partie du nom : sinon « de DUPONT Jean » et « DUPONT Jean » auraient
+/// deux balises différentes pour la même personne.
+#[test]
+fn leading_lowercase_preposition_is_not_part_of_the_name() {
+    assert_eq!(
+        std_found("- NIR de DUPONT Jean : 1 85 03 69 123 045 32"),
+        [(EntityKind::Personne, "DUPONT Jean")]
+    );
+    assert_eq!(
+        std_found("Le dossier de DUPONT Jean est clos."),
+        [(EntityKind::Personne, "DUPONT Jean")]
+    );
+    assert_eq!(
+        std_found("La carte de Jean Dupont est arrivée."),
+        [(EntityKind::Personne, "Jean Dupont")]
+    );
+    assert_eq!(
+        std_found("Dossier du DUPONT Jean"),
+        [(EntityKind::Personne, "DUPONT Jean")]
+    );
+    // Nom seul : même règle.
+    assert_eq!(
+        std_found("Le NIR de Dupont est faux."),
+        [(EntityKind::Nom, "Dupont")]
+    );
+    // Un vrai nom à particule garde sa particule.
+    assert_eq!(
+        std_found("Nous avons reçu Marie de la Fontaine hier."),
+        [(EntityKind::Personne, "Marie de la Fontaine")]
+    );
+}
+
 #[test]
 fn capitalized_surname_after_first_name() {
     assert_eq!(

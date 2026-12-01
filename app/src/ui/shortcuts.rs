@@ -1,5 +1,7 @@
 //! Raccourcis clavier : la liste, leur libellé (Ctrl sous Windows, Cmd sous
-//! macOS) et la lecture des touches au début de chaque image.
+//! macOS) et la lecture des touches au début de chaque image. Aucune touche
+//! n'est dessinée sur un bouton : chaque raccourci est dans l'infobulle de son
+//! bouton, dans le panneau F1 et dans la palette de commandes.
 
 use egui::{Key, KeyboardShortcut, Modifiers};
 
@@ -18,14 +20,10 @@ pub enum Command {
     Undo,
     /// Rétablir la décision annulée.
     Redo,
-    /// Coller la réponse de l'IA et la restaurer.
-    PasteResponse,
-    /// Recherche dans le tableau de vérification.
+    /// Recherche dans le document ou le tableau de vérification.
     Find,
     /// Panneau des raccourcis.
     Help,
-    /// Aller à l'étape `n` du dossier (0 : Vérifier).
-    Step(usize),
 }
 
 /// Raccourci : modificateur « commande » (Ctrl ou Cmd), Maj, et touche.
@@ -103,11 +101,8 @@ fn key_name(key: Key) -> &'static str {
         Key::K => "K",
         Key::O => "O",
         Key::V => "V",
+        Key::Y => "Y",
         Key::Z => "Z",
-        Key::Num1 => "1",
-        Key::Num2 => "2",
-        Key::Num3 => "3",
-        Key::Num4 => "4",
         _ => "?",
     }
 }
@@ -118,70 +113,90 @@ pub const NEXT: Shortcut = Shortcut::cmd(Key::Enter);
 pub const BACK: Shortcut = Shortcut::plain(Key::Escape);
 pub const UNDO: Shortcut = Shortcut::cmd(Key::Z);
 pub const REDO: Shortcut = Shortcut::cmd_shift(Key::Z);
-/// Coller un texte : il devient un document du dossier (événement « coller »
-/// du système, lu par l'application ; affiché seulement).
-pub const PASTE_TEXT: Shortcut = Shortcut::cmd(Key::V);
-pub const PASTE_RESPONSE: Shortcut = Shortcut::cmd_shift(Key::V);
+/// Autre touche pour rétablir (usage de Windows).
+pub const REDO_ALT: Shortcut = Shortcut::cmd(Key::Y);
+/// Coller : un texte devient un document du dossier ; une fois les fichiers
+/// enregistrés, la réponse de l'IA est collée et restaurée. Le système l'envoie
+/// comme un événement « coller », lu par l'application : affiché seulement.
+pub const PASTE: Shortcut = Shortcut::cmd(Key::V);
 pub const FIND: Shortcut = Shortcut::cmd(Key::F);
 pub const HELP: Shortcut = Shortcut::plain(Key::F1);
-/// Étapes du dossier : Vérifier, Bilan, Envoyer, Réponse.
-pub const STEPS: [Shortcut; 4] = [
-    Shortcut::cmd(Key::Num1),
-    Shortcut::cmd(Key::Num2),
-    Shortcut::cmd(Key::Num3),
-    Shortcut::cmd(Key::Num4),
-];
 
-/// Liste affichée dans le panneau « Raccourcis » : (touches, action).
-pub fn help_rows() -> Vec<(String, &'static str)> {
+/// Un groupe du panneau « Raccourcis » : titre et lignes (touches, action).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelpGroup {
+    pub title: &'static str,
+    pub rows: Vec<(String, &'static str)>,
+}
+
+/// Titres des trois groupes du panneau « Raccourcis ».
+pub const GROUP_EVERYWHERE: &str = "Partout";
+pub const GROUP_VERIFY: &str = "Pendant la vérification";
+pub const GROUP_OTHER_APP: &str = "Depuis une autre application";
+
+/// Groupes affichés dans le panneau « Raccourcis ».
+pub fn help_groups() -> Vec<HelpGroup> {
     vec![
-        (PALETTE.label(), "Palette de commandes : toutes les actions"),
-        (OPEN.label(), "Ajouter des fichiers au dossier de travail"),
-        (
-            PASTE_TEXT.label(),
-            "Coller un texte : il devient un document du dossier",
-        ),
-        (NEXT.label(), "Étape suivante"),
-        (
-            BACK.label(),
-            "Annuler le traitement en cours, sinon revenir",
-        ),
-        (
-            format!("{}, {}", UNDO.label(), REDO.label()),
-            "Annuler, rétablir une décision de vérification",
-        ),
-        (
-            format!("{} à {}", STEPS[0].label(), STEPS[3].label()),
-            "Aller à l'étape Vérifier, Bilan, Envoyer ou Réponse",
-        ),
-        (
-            PASTE_RESPONSE.label(),
-            "Coller la réponse de l'IA et la restaurer",
-        ),
-        (
-            format!("{}, /", FIND.label()),
-            "Rechercher dans le document ou le tableau",
-        ),
-        ("J, K".to_owned(), "Valeur à décider suivante, précédente"),
-        ("M, G".to_owned(), "Masquer, garder la valeur à décider"),
-        (
-            "← → ↑ ↓, Espace".to_owned(),
-            "Parcourir les valeurs du texte ou du tableau, les masquer ou les garder",
-        ),
-        (
-            "Maj+← →".to_owned(),
-            "Étendre la sélection d'un mot, pour la masquer partout",
-        ),
-        (
-            super::hotkeys::MASK.label(),
-            "Masquer le texte copié, depuis n'importe quelle application",
-        ),
-        (
-            super::hotkeys::RESTORE.label(),
-            "Restaurer le texte copié, depuis n'importe quelle application",
-        ),
-        (HELP.label(), "Afficher ces raccourcis"),
+        HelpGroup {
+            title: GROUP_EVERYWHERE,
+            rows: vec![
+                (PALETTE.label(), "Palette de commandes : toutes les actions"),
+                (OPEN.label(), "Ajouter des fichiers au dossier de travail"),
+                (
+                    PASTE.label(),
+                    "Coller un texte : il devient un document ; une fois les fichiers enregistrés, la réponse de l'IA est collée et restaurée",
+                ),
+                (UNDO.label(), "Annuler la dernière décision"),
+                (
+                    format!("{} ou {}", REDO_ALT.label(), REDO.label()),
+                    "Rétablir la décision annulée",
+                ),
+                (FIND.label(), "Rechercher dans le document ou le tableau"),
+                (NEXT.label(), "Action principale de l'écran"),
+                (
+                    BACK.label(),
+                    "Arrêter le traitement en cours, sinon revenir",
+                ),
+                (HELP.label(), "Afficher ces raccourcis"),
+            ],
+        },
+        HelpGroup {
+            title: GROUP_VERIFY,
+            rows: vec![
+                (
+                    "M, V".to_owned(),
+                    "Masquer, laisser visible la valeur à décider",
+                ),
+                ("S, P".to_owned(), "Valeur à décider suivante, précédente"),
+                (
+                    "← → ↑ ↓, Espace".to_owned(),
+                    "Parcourir les valeurs du texte ou du tableau, les masquer ou les laisser visibles",
+                ),
+                (
+                    "Maj+← →".to_owned(),
+                    "Étendre la sélection d'un mot, pour la masquer partout",
+                ),
+            ],
+        },
+        HelpGroup {
+            title: GROUP_OTHER_APP,
+            rows: vec![
+                (
+                    super::hotkeys::MASK.label(),
+                    "Masquer le texte copié, depuis n'importe quelle application",
+                ),
+                (
+                    super::hotkeys::RESTORE.label(),
+                    "Restaurer le texte copié, depuis n'importe quelle application",
+                ),
+            ],
+        },
     ]
+}
+
+/// Nombre de lignes du panneau « Raccourcis », titres de groupe compris.
+pub fn help_line_count() -> usize {
+    help_groups().iter().map(|g| 1 + g.rows.len()).sum()
 }
 
 /// Texte d'infobulle avec son raccourci : « Continuer (Ctrl+Entrée) ».
@@ -193,6 +208,8 @@ pub fn with_shortcut(text: &str, s: Shortcut) -> String {
 ///
 /// - Les raccourcis avec Maj sont lus avant leur forme simple : egui accepte
 ///   Ctrl+Maj+Z pour Ctrl+Z.
+/// - Ctrl+V n'est pas lu ici : le système l'envoie comme un événement
+///   « coller », traité par l'application (`take_unrequested_paste`).
 /// - Annuler et rétablir ne sont pas pris quand un champ de saisie a le focus :
 ///   le champ garde son propre historique de saisie.
 /// - Échap n'est pris que si aucun champ n'a le focus et qu'aucun menu n'est
@@ -212,11 +229,8 @@ pub fn read(ctx: &egui::Context) -> Vec<Command> {
         if i.consume_shortcut(&NEXT.egui()) {
             out.push(Command::Next);
         }
-        if i.consume_shortcut(&PASTE_RESPONSE.egui()) {
-            out.push(Command::PasteResponse);
-        }
         if !typing {
-            if i.consume_shortcut(&REDO.egui()) {
+            if i.consume_shortcut(&REDO.egui()) || i.consume_shortcut(&REDO_ALT.egui()) {
                 out.push(Command::Redo);
             }
             if i.consume_shortcut(&UNDO.egui()) {
@@ -225,11 +239,6 @@ pub fn read(ctx: &egui::Context) -> Vec<Command> {
         }
         if i.consume_shortcut(&FIND.egui()) {
             out.push(Command::Find);
-        }
-        for (n, s) in STEPS.iter().enumerate() {
-            if i.consume_shortcut(&s.egui()) {
-                out.push(Command::Step(n));
-            }
         }
         if i.consume_shortcut(&HELP.egui()) {
             out.push(Command::Help);
@@ -245,17 +254,22 @@ pub fn read(ctx: &egui::Context) -> Vec<Command> {
 mod tests {
     use super::*;
 
+    /// Toutes les lignes du panneau, groupes confondus.
+    fn rows() -> Vec<(String, &'static str)> {
+        help_groups().into_iter().flat_map(|g| g.rows).collect()
+    }
+
     #[test]
     fn labels_follow_the_platform() {
         assert_eq!(OPEN.label_for(false), "Ctrl+O");
         assert_eq!(OPEN.label_for(true), "Cmd+O");
         assert_eq!(NEXT.label_for(false), "Ctrl+Entrée");
         assert_eq!(BACK.label_for(true), "Échap");
-        assert_eq!(STEPS[1].label_for(false), "Ctrl+2");
         assert_eq!(HELP.label_for(false), "F1");
         assert_eq!(PALETTE.label_for(false), "Ctrl+K");
         assert_eq!(REDO.label_for(false), "Ctrl+Maj+Z");
-        assert_eq!(PASTE_RESPONSE.label_for(true), "Cmd+Maj+V");
+        assert_eq!(REDO_ALT.label_for(false), "Ctrl+Y");
+        assert_eq!(PASTE.label_for(true), "Cmd+V");
         assert_eq!(
             with_shortcut("Continuer", NEXT),
             format!("Continuer ({})", NEXT.label())
@@ -263,21 +277,55 @@ mod tests {
     }
 
     #[test]
+    fn help_has_three_titled_groups() {
+        let groups = help_groups();
+        let titles: Vec<&str> = groups.iter().map(|g| g.title).collect();
+        assert_eq!(
+            titles,
+            [
+                "Partout",
+                "Pendant la vérification",
+                "Depuis une autre application"
+            ]
+        );
+        assert!(groups.iter().all(|g| !g.rows.is_empty()));
+        assert_eq!(help_line_count(), 3 + rows().len());
+    }
+
+    #[test]
     fn help_lists_every_shortcut() {
-        let rows = help_rows();
-        assert_eq!(rows.len(), 16);
+        let rows = rows();
+        assert_eq!(rows.len(), 15);
         assert!(rows.iter().all(|(k, a)| !k.is_empty() && !a.is_empty()));
         assert!(
             rows.iter().all(|(k, _)| !k.contains('?')),
             "touche sans nom"
         );
-        for s in [PALETTE, UNDO, REDO, PASTE_RESPONSE, NEXT, HELP, OPEN] {
+        for s in [PALETTE, UNDO, REDO, REDO_ALT, PASTE, NEXT, HELP, OPEN, FIND] {
             assert!(
                 rows.iter().any(|(k, _)| k.contains(&s.label())),
                 "{} absent du panneau",
                 s.label()
             );
         }
+        // Touches de la file « À décider » : S, P, M, V ; plus de G, J, K.
+        assert!(
+            rows.iter()
+                .any(|(k, a)| k == "S, P" && a.contains("suivante"))
+        );
+        assert!(
+            rows.iter()
+                .any(|(k, a)| k == "M, V" && a.contains("laisser visible"))
+        );
+        // Plus de Ctrl+Maj+V, de Ctrl+1 à Ctrl+4 ni de « / ».
+        assert!(rows.iter().all(|(k, a)| {
+            !k.contains("J, K")
+                && !k.contains("M, G")
+                && !k.contains("Maj+V")
+                && !k.contains("1 à")
+                && !k.contains('/')
+                && !a.to_lowercase().contains("garder")
+        }));
         for g in super::super::hotkeys::ALL {
             assert!(
                 rows.iter().any(|(k, _)| *k == g.label()),
@@ -320,23 +368,32 @@ mod tests {
     }
 
     #[test]
-    fn shifted_shortcuts_are_not_taken_for_plain_ones() {
+    fn ctrl_y_redoes_like_ctrl_shift_z() {
         let shift = Modifiers::COMMAND | Modifiers::SHIFT;
         assert_eq!(read_events(vec![key(Key::Z, shift)]), vec![Command::Redo]);
+        assert_eq!(
+            read_events(vec![key(Key::Y, Modifiers::COMMAND)]),
+            vec![Command::Redo]
+        );
         assert_eq!(
             read_events(vec![key(Key::Z, Modifiers::COMMAND)]),
             vec![Command::Undo]
         );
+    }
+
+    #[test]
+    fn removed_shortcuts_do_nothing() {
+        // Ctrl+Maj+V (remplacé par Ctrl+V), Ctrl+1 à Ctrl+4 et « / » ne
+        // déclenchent plus rien : les étapes se cliquent, la recherche est Ctrl+F.
+        let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        assert!(read_events(vec![key(Key::V, shift)]).is_empty());
+        for n in [Key::Num1, Key::Num2, Key::Num3, Key::Num4] {
+            assert!(read_events(vec![key(n, Modifiers::COMMAND)]).is_empty());
+        }
+        assert!(read_events(vec![key(Key::Slash, Modifiers::NONE)]).is_empty());
         assert_eq!(
-            read_events(vec![key(Key::V, shift)]),
-            vec![Command::PasteResponse]
-        );
-        assert_eq!(
-            read_events(vec![
-                key(Key::K, Modifiers::COMMAND),
-                key(Key::Num4, Modifiers::COMMAND)
-            ]),
-            vec![Command::Palette, Command::Step(3)]
+            read_events(vec![key(Key::K, Modifiers::COMMAND)]),
+            vec![Command::Palette]
         );
     }
 }

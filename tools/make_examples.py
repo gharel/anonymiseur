@@ -1131,6 +1131,26 @@ def construire_cr_commission(d: Fiche, chemin: Path) -> None:
     normaliser_zip(chemin)
 
 
+def construire_cr_conseil(d: Fiche, chemin: Path) -> None:
+    """Compte rendu où une fonction unique (maire) est liée à son lieu (« maire de
+    Païta » désigne une seule personne), alors qu'un comptable seul ne désigne pas
+    quelqu'un ; « la mairie » n'est pas une fonction."""
+    E = d.e
+    t = f"""{MENTION}
+
+Compte rendu du conseil municipal
+
+Séance du {E('DATE', '12 novembre 2026', 'corps')} à {E('LIEU', 'Païta', 'corps')}.
+
+{E('PERSONNE', AV, 'corps')}, {E('FONCTION', 'maire', 'corps')} de {E('LIEU', 'Païta', 'corps')}, ouvre la séance et rappelle que les maires de la province se réunissent en décembre.
+
+{E('PERSONNE', ON, 'corps')}, {E('FONCTION', 'comptable', 'corps')}, présente le budget : {E('MONTANT', '2 400 000 XPF', 'corps')} pour les travaux de la {d.p('mairie')}.
+
+Pour toute question : {E('EMAIL', EM[AV], 'corps')}.
+"""
+    chemin.write_text(t, encoding="utf-8", newline="\n")
+
+
 def construire_courrier_arret(d: Fiche, chemin: Path) -> None:
     """Courrier qui mentionne l'arrêt maladie d'un salarié (donnée de santé)."""
     E = d.e
@@ -1185,6 +1205,7 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `notes.txt`, `export.csv`, `brief.md` | texte brut, CSV à séparateur `;`, Markdown |
 | `report-en.docx`, `informe-es.txt` | anglais et espagnol, téléphones internationaux |
 | `compte-rendu-commission.docx` | évaluation des textes : une personne reste reconnaissable par sa fonction et sa commune (infirmière du dispensaire de Farino, 62 ans), une fonction dans une société nommée, une appartenance syndicale |
+| `compte-rendu-conseil.txt` | fonction unique liée à son lieu (« maire de Païta » désigne une seule personne ; un comptable seul non), postes laissés visibles par défaut avec « Masquer pour l'IA », mot voisin à ne pas détecter (« la mairie ») |
 | `courrier-arret-maladie.txt` | donnée de santé liée à une personne (arrêt maladie, suivi médical), arrêt de travail, mentions générales à ne pas détecter |
 | `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées et inventée |
 
@@ -1470,6 +1491,8 @@ def main() -> int:
         ("informe-es.txt", "es", construire_es, "Texte espagnol : noms, emails, téléphones ES et MX, IBAN ES."),
         ("compte-rendu-commission.docx", "fr", construire_cr_commission,
          "Compte rendu : personne reconnaissable par sa fonction et sa commune, fonction dans une société nommée, délégué syndical ; mentions générales de santé et de syndicat à ne pas détecter."),
+        ("compte-rendu-conseil.txt", "fr", construire_cr_conseil,
+         "Compte rendu : fonction unique liée à son lieu (maire de Païta), comptable seul ; « la mairie » à ne pas détecter ; « les maires » (pluriel) n'est pas une fonction."),
         ("courrier-arret-maladie.txt", "fr", construire_courrier_arret,
          "Courrier : arrêt maladie et suivi médical d'un salarié (santé), arrêt de travail (événement), matricule ; règle générale et mention technique à ne pas détecter."),
         ("reponse-ia-exemple.md", "fr", construire_reponse_ia,

@@ -3719,6 +3719,88 @@
       ]
     },
     {
+      "fichier": "compte-rendu-conseil.txt",
+      "langue": "fr",
+      "notes": "Compte rendu : fonction unique liée à son lieu (maire de Païta), comptable seul ; « la mairie » à ne pas détecter ; « les maires » (pluriel) n'est pas une fonction.",
+      "entites": [
+        {
+          "type": "DATE",
+          "valeur": "12 novembre 2026",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "LIEU",
+          "valeur": "Païta",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Anaïs Vaitiare",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "maire",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Olivier Nguyen",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "comptable",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "MONTANT",
+          "valeur": "2 400 000 XPF",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "EMAIL",
+          "valeur": "anais.vaitiare@example.com",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": [
+        "mairie"
+      ]
+    },
+    {
       "fichier": "courrier-arret-maladie.txt",
       "langue": "fr",
       "notes": "Courrier : arrêt maladie et suivi médical d'un salarié (santé), arrêt de travail (événement), matricule ; règle générale et mention technique à ne pas détecter.",

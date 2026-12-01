@@ -1,10 +1,12 @@
-//! Étape « Bilan » (maquette C) : le verdict d'abord, puis les trois critères,
-//! un sujet par échec avec sa correction conseillée (« Appliquer », « Autre »),
-//! « Tout corriger », ce que l'IA pourrait deviner, et le contexte de l'envoi
-//! (destinataire et questions facultatives). L'évaluation vient du fil de
-//! travail ; chaque correction s'annule par Ctrl+Z.
+//! Étape « Bilan » (maquette C) : le verdict d'abord, puis les trois
+//! vérifications (le terme du CEPD est dans l'infobulle), un point par
+//! correction avec la correction conseillée (« Appliquer », « Autre »),
+//! « Tout corriger », ce que l'IA pourrait deviner, et les questions de contexte
+//! (repliées, facultatives). Le destinataire se choisit dans la puce de
+//! l'en-tête : le sous-titre le rappelle, avec « Changer ». L'évaluation vient
+//! du fil de travail ; chaque correction s'annule par Ctrl+Z.
 
-use super::{busy_card, card_title, control_row, page_title};
+use super::{busy_card, card_title, control_row};
 use crate::ui::app::Effect;
 use crate::ui::runner::Shared;
 use crate::ui::shortcuts;
@@ -14,34 +16,29 @@ use crate::ui::state::workspace::Workspace;
 use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
 use crate::ui::widgets::nav::segmented;
 use crate::ui::widgets::{
-    Badge, Banner, BannerKind, Card, Icon, PillButton, ProgressBar, Select, TextField, body,
-    caption, muted,
+    Badge, Banner, BannerKind, Card, Icon, PillButton, ProgressBar, TextField, body, caption,
+    heading, muted,
 };
-use anon_core::{AssessSettings, Criterion, Fix, Recipient, Verdict};
+use anon_core::{AssessSettings, Criterion, Fix, Verdict};
 use egui::{RichText, Ui};
 
-/// Largeur du nom d'un critère.
-const CRITERION_W: f32 = 140.0;
-/// Largeur maximale du sélecteur de destinataire.
-const RECIPIENT_W: f32 = 340.0;
+/// Largeur du nom d'une vérification (« Relier à d'autres fichiers »).
+const CRITERION_W: f32 = 200.0;
+/// Sous-titre de l'écran, avant le destinataire.
+const SUBTITLE: &str = "Pour ce destinataire, l'outil vérifie si l'on peut repérer quelqu'un, le relier à d'autres fichiers ou deviner une information sur une personne.";
 /// Largeur de la colonne des questions de contexte.
 const QUESTION_W: f32 = 400.0;
 
 pub fn show(
     ui: &mut Ui,
     st: &mut AnonymizeState,
-    workspace: &mut Workspace,
+    workspace: &Workspace,
     settings: &AssessSettings,
     progress: &Shared,
     fx: &mut Vec<Effect>,
 ) {
     let p = palette();
-    page_title(
-        ui,
-        "Bilan avant envoi",
-        "Trois critères, pour ce destinataire : peut-on isoler une personne, la relier à \
-d'autres données, deviner une information sur elle ?",
-    );
+    title(ui, workspace, fx);
     if st.busy == Some(Busy::Fixing) {
         busy_card(ui, Busy::Fixing.label(), &[], progress, fx);
         return;
@@ -53,7 +50,7 @@ d'autres données, deviner une information sur elle ?",
             ui.add(ProgressBar::new(0.0, "Évaluation du dossier en cours"));
             muted(ui, "Le bilan s'affiche dès que l'évaluation est terminée.");
         });
-        context_card(ui, st, workspace);
+        context_card(ui, st);
         return;
     };
     let a = &assessed.assessment;
@@ -63,8 +60,8 @@ d'autres données, deviner une information sur elle ?",
         Verdict::Inconclusive => BannerKind::Info,
     };
     let line = bilan::verdict_line(a);
-    let note = bilan::verdict_note(workspace.goal, a);
-    Banner::new(kind, note).title(&line).show(ui);
+    let note = bilan::verdict_note(workspace.goal, a, bilan::fixes_left(a));
+    Banner::new(kind, &note).title(&line).show(ui);
     if !current {
         caption(
             ui,
@@ -77,16 +74,45 @@ d'autres données, deviner une information sur elle ?",
         fixes_card(ui, &subjects, current, fx);
     }
     guesses_card(ui, st, &assessed);
-    context_card(ui, st, workspace);
+    context_card(ui, st);
 }
 
-/// Les trois critères, une ligne chacun.
+/// Titre, et sous-titre qui finit par le destinataire (« Changer » ouvre la
+/// puce de l'en-tête, où il se choisit).
+fn title(ui: &mut Ui, workspace: &Workspace, fx: &mut Vec<Effect>) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        heading(ui, "Bilan avant envoi");
+        muted(ui, SUBTITLE);
+        // Le sous-titre finit par le destinataire, avec « Changer » à côté.
+        control_row(ui, CONTROL_SM, |ui| {
+            ui.spacing_mut().item_spacing.x = palette().space(2);
+            muted(
+                ui,
+                &format!("Destinataire : {}", workspace.recipient.label()),
+            );
+            if ui
+                .add(
+                    PillButton::ghost("Changer")
+                        .small()
+                        .accessible_label("Changer le destinataire"),
+                )
+                .on_hover_text("Choisir un autre destinataire")
+                .clicked()
+            {
+                fx.push(Effect::OpenContextPanel);
+            }
+        });
+    });
+}
+
+/// Les trois vérifications, une ligne chacune.
 fn criteria_card(ui: &mut Ui, assessed: &Assessed) {
     let p = palette();
     let a = &assessed.assessment;
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(2);
-        card_title(ui, Icon::ShieldCheck, "Trois critères");
+        card_title(ui, Icon::ShieldCheck, "Trois vérifications");
         for c in Criterion::ALL {
             control_row(ui, CONTROL_SM, |ui| {
                 ui.spacing_mut().item_spacing.x = p.space(3);
@@ -95,10 +121,11 @@ fn criteria_card(ui: &mut Ui, assessed: &Assessed) {
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.label(
-                            RichText::new(c.label())
+                            RichText::new(bilan::criterion_question(c))
                                 .font(font(Weight::Semibold, p.text_sm))
                                 .color(p.heading),
-                        );
+                        )
+                        .on_hover_text(bilan::criterion_hint(c));
                     },
                 );
                 let failing = a.summary(c).1 > 0;
@@ -128,26 +155,15 @@ fn fixes_card(ui: &mut Ui, subjects: &[SubjectView], current: bool, fx: &mut Vec
             subject(ui, i, s, stale, fx);
         }
         ui.separator();
-        control_row(ui, CONTROL_SM, |ui| {
-            ui.spacing_mut().item_spacing.x = p.space(3);
-            let go = super::guarded_button(
-                ui,
-                PillButton::primary("Tout corriger")
-                    .icon(Icon::Sparkles)
-                    .small(),
-                stale,
-            );
-            if go.clicked() {
-                fx.push(Effect::FixAll);
-            }
-            caption(
-                ui,
-                &format!(
-                    "Applique la correction conseillée de chaque point. {} les annule toutes.",
-                    shortcuts::UNDO.label()
-                ),
-            );
-        });
+        // « Tout corriger » est l'action principale de la barre du bas.
+        caption(
+            ui,
+            &format!(
+                "« Tout corriger », en bas de la fenêtre, applique la correction conseillée de \
+chaque point. {} les annule toutes.",
+                shortcuts::UNDO.label()
+            ),
+        );
     });
 }
 
@@ -164,7 +180,7 @@ fn subject(ui: &mut Ui, index: usize, s: &SubjectView, stale: Option<&str>, fx: 
                     .color(p.heading),
             );
             for c in &s.criteria {
-                ui.add(Badge::error(c.label()).small());
+                ui.add(Badge::error(bilan::criterion_badge(*c)).small());
             }
         });
         for r in &s.reasons {
@@ -179,11 +195,7 @@ fn subject(ui: &mut Ui, index: usize, s: &SubjectView, stale: Option<&str>, fx: 
         let Some(((first, first_label), others)) = s.fixes.split_first() else {
             muted(
                 ui,
-                if s.fixed_with_table {
-                    "La correction du tableau, proposée plus haut, corrige aussi ce groupe."
-                } else {
-                    "Aucune correction automatique : revenez à l'étape Vérifier."
-                },
+                "Aucune correction automatique : revenez à l'étape Vérifier.",
             );
             return;
         };
@@ -270,7 +282,8 @@ fn guesses_card(ui: &mut Ui, st: &mut AnonymizeState, assessed: &Assessed) {
         if guesses.is_empty() {
             muted(
                 ui,
-                "Rien à signaler : aucune personne isolable, aucune donnée sensible liée.",
+                "Rien à signaler : aucune personne repérable, aucune donnée sensible liée à une \
+personne.",
             );
             return;
         }
@@ -285,28 +298,32 @@ moins précis à l'étape Vérifier.",
     });
 }
 
-/// Destinataire et questions facultatives de l'approche contextuelle.
-fn context_card(ui: &mut Ui, st: &mut AnonymizeState, workspace: &mut Workspace) {
+/// Questions facultatives de l'approche contextuelle, repliées sous « Préciser
+/// le contexte (facultatif) ».
+fn context_card(ui: &mut Ui, st: &mut AnonymizeState) {
     let p = palette();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
-        card_title(ui, Icon::Settings, "Contexte de l'envoi");
-        let recipients: Vec<(Recipient, &str)> =
-            Recipient::ALL.iter().map(|r| (*r, r.label())).collect();
-        control_row(ui, CONTROL_SM, |ui| {
-            ui.spacing_mut().item_spacing.x = p.space(3);
-            body(ui, "Destinataire");
-            let w = ui.available_width().min(RECIPIENT_W);
-            Select::new(
-                "destinataire",
-                "Destinataire",
-                &mut workspace.recipient,
-                &recipients,
+        let open = st.bilan.context_open;
+        let icon = if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        if ui
+            .add(
+                PillButton::ghost("Préciser le contexte (facultatif)")
+                    .icon(icon)
+                    .small(),
             )
-            .width(w)
-            .control_height(CONTROL_SM)
-            .show(ui);
-        });
+            .on_hover_text("Questions facultatives, reportées dans la fiche d'évaluation")
+            .clicked()
+        {
+            st.bilan.context_open = !open;
+        }
+        if !open {
+            return;
+        }
         muted(
             ui,
             "Questions facultatives, reportées dans la fiche d'évaluation.",

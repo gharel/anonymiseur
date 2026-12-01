@@ -118,7 +118,7 @@ const COMMON_FRENCH: &[&str] = &[
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum VaultError {
     #[error(
-        "Mot de passe incorrect, ou fichier altéré : les deux cas sont indiscernables par construction."
+        "Mot de passe incorrect. Vérifiez les majuscules et les tirets. Si le mot de passe est juste, le fichier de clé est abîmé."
     )]
     WrongPassword,
     #[error("Ce fichier n'est pas une table de correspondance Anonymiseur.")]
@@ -631,8 +631,15 @@ mod tests {
     }
 
     #[test]
-    fn wrong_password_message_mentions_tampering() {
-        assert!(VaultError::WrongPassword.to_string().contains("altéré"));
+    fn wrong_password_message_says_what_to_check() {
+        // Un seul message pour un mauvais mot de passe et un fichier abîmé
+        // (indiscernables par construction), mais en termes d'usage.
+        let m = VaultError::WrongPassword.to_string();
+        assert_eq!(
+            m,
+            "Mot de passe incorrect. Vérifiez les majuscules et les tirets. Si le mot de passe est juste, le fichier de clé est abîmé."
+        );
+        assert!(!m.contains("indiscernables"), "{m}");
     }
 
     #[test]

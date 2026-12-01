@@ -46,7 +46,7 @@ Le texte final des lignes directrices 02/2026 peut encore changer. Le moteur gar
 |---|---|---|
 | Terme juridique | Pseudonymisation | Anonymisation |
 | Retour aux vraies valeurs | Oui, avec la clé | Non, aucune clé créée |
-| Indices (dates, lieux, âges, fonctions, montants) | Masqués ou rendus moins précis au choix | Rendus moins précis ou supprimés jusqu'à réussir l'évaluation |
+| Indices (dates, lieux, âges, fonctions, montants) | Masqués ou rendus moins précis au choix ; les postes restent visibles par défaut (décision du 1er décembre 2026) | Rendus moins précis ou supprimés jusqu'à réussir l'évaluation |
 | Évaluation des trois critères | Calculée pour le destinataire, à titre d'information | Requise avant d'écrire le mot « anonyme » |
 | Libellé des fichiers produits | `_masque` | `_anonyme` si l'évaluation réussit, sinon `_masque_sans_cle` |
 | Usage type | Faire travailler une IA puis restaurer sa réponse | Partager, publier, archiver, entraîner un modèle |

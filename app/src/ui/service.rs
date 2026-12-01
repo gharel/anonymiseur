@@ -52,6 +52,7 @@ pub const EXAMPLES: &[ExampleFile] = &[
     example!("brief.md", true),
     example!("carte-visite.png", true),
     example!("compte-rendu-commission.docx", true),
+    example!("compte-rendu-conseil.txt", true),
     example!("compte-rendu.odt", true),
     example!("contrat-prestation.docx", true),
     example!("courrier-arret-maladie.txt", true),
@@ -852,7 +853,7 @@ pub fn unused_tags(report: &RestoreReport) -> Vec<String> {
     report.unused.iter().map(|t| t.to_string()).collect()
 }
 
-/// Texte masqué des documents livrés, précédé de la consigne pour l'IA :
+/// Texte masqué des documents livrés, précédé de l'explication pour l'IA :
 /// prêt à coller dans une conversation. Les documents sont numérotés, sans
 /// leur nom (il peut désigner une personne). Chaque texte passe la
 /// vérification finale (`Engine::export_text`) ; un document sans texte ou

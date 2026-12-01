@@ -15,12 +15,13 @@
 //! texte copié.
 
 use super::anonymize::needs_confirmation;
+use super::review::{PreviewBlock, preview_block};
 use super::toasts::{ToastKind, count_label};
-use anon_core::{EntityKind, Goal, Session, Tag};
+use anon_core::{EntityKind, Goal, Session, Tag, Treatment};
 use anon_engine::{Analysis, AnalyzeOptions, Candidate, DocumentView, Engine};
 use anon_replace::Replacer;
 use anon_replace::session_ext::match_key;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Texte copié le plus long accepté (octets) : au-delà, il se colle dans
@@ -115,9 +116,9 @@ pub fn usable_text(read: ClipboardRead) -> Result<String, (ToastKind, &'static s
 }
 
 /// Décisions reprises du dossier pour le texte copié, par type et forme
-/// comparable (`match_key`) : masquer (`true`) ou garder visible.
+/// comparable (`match_key`) : masquer (`true`) ou laisser visible.
 ///
-/// Masquer : toute valeur cochée, sûre ou tranchée par l'utilisateur. Garder :
+/// Masquer : toute valeur cochée, sûre ou tranchée par l'utilisateur. Laisser visible :
 /// seulement une valeur que l'utilisateur a tranchée (une valeur de tableau
 /// ajoutée décochée pour l'évaluation n'est pas une décision).
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -446,6 +447,10 @@ pub struct ExpressReview {
     pub focus: bool,
     /// Faire défiler le texte jusqu'à la valeur courante à la prochaine image.
     pub reveal: bool,
+    /// Aperçu « Ce que l'IA verra » : le texte copié avec ses balises.
+    pub preview: bool,
+    /// Balise de chaque valeur cochée (celle que l'enregistrement produira).
+    tags: HashMap<usize, Tag>,
     /// Choix fait dans la fenêtre, à traiter par l'application.
     pub outcome: ReviewOutcome,
 }
@@ -470,11 +475,13 @@ impl ExpressReview {
             .collect();
         let mut r = Self {
             view: prepared.view(),
+            tags: preview_tags(&prepared),
             prepared,
             current: None,
             queued,
             focus: true,
             reveal: true,
+            preview: false,
             outcome: ReviewOutcome::None,
         };
         r.current = r.queue().into_iter().find(|id| r.prepared.is_pending(*id));
@@ -484,6 +491,28 @@ impl ExpressReview {
     /// Texte surligné (sélection courante).
     pub fn view(&self) -> Option<&DocumentView> {
         self.view.as_ref()
+    }
+
+    /// Ce que le texte masqué contiendra à la place de la valeur `id` : sa
+    /// forme moins précise, sinon sa balise (celle de `Analysis::preview_tags`,
+    /// que `finish` enregistre dans la clé).
+    pub fn replacement_for(&self, id: usize) -> Option<String> {
+        match &self.prepared.candidate(id)?.treatment {
+            Treatment::Generalize(g) => Some(g.clone()),
+            Treatment::Tag => self.tags.get(&id).map(ToString::to_string),
+        }
+    }
+
+    /// Texte copié tel qu'il partira, ligne par ligne, selon la sélection courante.
+    pub fn preview_blocks(&self) -> Vec<PreviewBlock> {
+        self.view()
+            .map(|v| {
+                v.blocks
+                    .iter()
+                    .map(|b| preview_block(&b.text, &b.spans, |id| self.replacement_for(id)))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// File « À décider », dans l'ordre du texte : valeurs ambiguës ou
@@ -529,13 +558,14 @@ impl ExpressReview {
         self.current
     }
 
-    /// M (masquer) ou G (garder) la valeur courante ; la file passe à la
+    /// M (masquer) ou V (laisser visible) la valeur courante ; la file passe à la
     /// suivante qui attend une décision.
     pub fn decide(&mut self, mask: bool) -> Option<usize> {
         let id = self.current?;
         self.prepared.analysis.set_selected(id, mask);
         self.prepared.decided.insert(id);
         self.view = self.prepared.view();
+        self.tags = preview_tags(&self.prepared);
         let q = self.queue();
         let start = q.iter().position(|x| *x == id).map_or(0, |p| p + 1);
         let len = q.len().max(1);
@@ -545,6 +575,15 @@ impl ExpressReview {
         self.reveal = true;
         Some(id)
     }
+}
+
+/// Balise de chaque valeur cochée du texte copié, avec la session de départ.
+fn preview_tags(prepared: &Prepared) -> HashMap<usize, Tag> {
+    prepared
+        .analysis
+        .preview_tags(&prepared.base)
+        .into_iter()
+        .collect()
 }
 
 /// Vérification partagée avec sa fenêtre : la fenêtre (viewport egui différé)
@@ -689,7 +728,7 @@ mod tests {
                 .flat_map(|b| &b.spans)
                 .any(|s| s.candidate == leo)
         );
-        // J et K restent sur la seule valeur ; G la garde visible.
+        // S et P restent sur la seule valeur ; V la laisse visible.
         assert_eq!(review.step(true), Some(leo));
         assert_eq!(review.step(false), Some(leo));
         assert_eq!(review.decide(false), Some(leo));
@@ -831,6 +870,53 @@ mod tests {
         ] {
             assert!(!dbg.contains("Dupont") && !dbg.contains("Lilas"), "{dbg}");
         }
+    }
+
+    #[test]
+    fn the_preview_is_the_masked_text_the_clipboard_receives() {
+        // « Léo » est à décider : l'aperçu suit chaque décision, et à tout moment
+        // il est identique au texte que `finish` remet dans le presse-papiers.
+        let text = "Léo a rappelé Jean Dupont.
+Écrire à claire.martin@example.com ou à Léo.";
+        let always = [("Léo", EntityKind::Personne)];
+        let p = prepare(engine(), request(text, folder_key(), &always));
+        let mut review = ExpressReview::new(p);
+        let preview = |r: &ExpressReview| -> String {
+            r.preview_blocks()
+                .into_iter()
+                .map(|b| b.text)
+                .collect::<Vec<_>>()
+                .join(
+                    "
+",
+                )
+        };
+        let delivered = |r: &ExpressReview| {
+            finish(engine(), &r.prepared)
+                .unwrap_or_else(|e| panic!("{e:?}"))
+                .text
+        };
+        assert!(!review.preview, "fermé à l'ouverture");
+        assert_eq!(preview(&review), delivered(&review));
+        assert!(!preview(&review).contains("example.com"));
+        // Masquée d'office : la balise ; laissée visible : le texte d'origine.
+        assert!(!preview(&review).contains("Léo"));
+        assert_eq!(
+            review.decide(false),
+            review.prepared.decided.iter().next().copied()
+        );
+        assert!(preview(&review).contains("Léo"));
+        assert_eq!(preview(&review), delivered(&review));
+        // Chaque occurrence remplacée est marquée, et seulement elle.
+        for b in review.preview_blocks() {
+            for (range, id) in &b.replaced {
+                let shown = &b.text[range.clone()];
+                assert_eq!(Some(shown.to_owned()), review.replacement_for(*id));
+            }
+        }
+        // Rien du texte copié dans le Debug de l'aperçu.
+        let dbg = format!("{:?}", review.preview_blocks());
+        assert!(!dbg.contains("Dupont") && !dbg.contains("Léo"), "{dbg}");
     }
 
     #[test]

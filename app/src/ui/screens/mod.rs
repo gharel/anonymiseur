@@ -214,6 +214,18 @@ pub fn guarded_button(ui: &mut Ui, button: PillButton<'_>, blocker: Option<&str>
     }
 }
 
+/// Comme [`guarded_button`], avec `tip` en infobulle quand le bouton est actif
+/// (le libellé et sa touche : « Voir le bilan (Ctrl+Entrée) »).
+pub fn guarded_button_tip(
+    ui: &mut Ui,
+    button: PillButton<'_>,
+    blocker: Option<&str>,
+    tip: &str,
+) -> Response {
+    let r = ui.add(button.enabled(blocker.is_none()));
+    r.on_hover_text(blocker.unwrap_or(tip))
+}
+
 /// Durée pendant laquelle un bouton Copier affiche « Copié », en secondes.
 const COPIED_SECONDS: f64 = 1.5;
 

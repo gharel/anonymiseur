@@ -16,18 +16,30 @@ use egui::{RichText, Ui};
 
 /// Largeur maximale de l'accueil.
 const HOME_MAX_W: f32 = 960.0;
-/// Hauteur approximative du contenu, pour le centrer verticalement.
-const HOME_H: f32 = 508.0;
+/// Hauteur approximative du contenu avec la zone de dépôt à sa hauteur pleine,
+/// pour le centrer verticalement et pour savoir de combien la réduire quand la
+/// fenêtre est basse.
+const HOME_H: f32 = 580.0;
 /// Taille du titre de l'accueil.
 const TITLE_SIZE: f32 = 32.0;
 /// Hauteur de la zone de dépôt et de la bande de ses boutons.
 const DROP_H: f32 = 208.0;
 const DROP_FOOTER_H: f32 = 64.0;
+/// Hauteur minimale de la zone de dépôt (fenêtre basse) : le titre, son
+/// sous-titre et la bande des boutons ; l'icône disparaît avant.
+const DROP_MIN_H: f32 = 132.0;
 /// Marge sous la bande des boutons : avec des boutons de 32 points centrés
 /// dans le reste de la bande, ils restent à 24 points du bord en pointillés.
 const DROP_FOOTER_PAD: f32 = 16.0;
 /// Largeur à partir de laquelle les deux objectifs sont côte à côte.
 const TWO_COLUMNS: f32 = 640.0;
+
+/// La boucle en trois temps : numéro et phrase, sans étape technique.
+pub const LOOP: [(&str, &str); 3] = [
+    ("1.", "Déposez ou collez votre document."),
+    ("2.", "Copiez la version masquée dans votre IA."),
+    ("3.", "Collez sa réponse ici : les vrais noms reviennent."),
+];
 
 /// Ce que l'accueil affiche du dossier en cours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,8 +94,11 @@ pub fn show(
                     );
                 });
             });
-            ui.add_space(p.space(4));
-            drop_zone(ui, info, fx);
+            ui.add_space(p.space(3));
+            loop_steps(ui, width);
+            ui.add_space(p.space(3));
+            let drop_h = (DROP_H - (HOME_H - view_h).max(0.0)).clamp(DROP_MIN_H, DROP_H);
+            drop_zone(ui, info, drop_h, fx);
             if rejected_banner(ui, &st.rejected) {
                 st.dismiss_rejected();
             }
@@ -96,9 +111,69 @@ pub fn show(
     });
 }
 
-fn drop_zone(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
+/// La boucle : trois blocs numérotés côte à côte (l'un sous l'autre dans une
+/// fenêtre étroite), texte centré.
+fn loop_steps(ui: &mut Ui, width: f32) {
     let p = palette();
-    let paste = shortcuts::PASTE_TEXT.label();
+    let gap = p.space(4);
+    let side_by_side = width >= TWO_COLUMNS;
+    let w = if side_by_side {
+        (width - 2.0 * gap) / 3.0
+    } else {
+        width
+    };
+    let step = |ui: &mut Ui, (n, text): (&str, &str)| {
+        let mut job = egui::text::LayoutJob {
+            halign: egui::Align::Center,
+            ..Default::default()
+        };
+        job.wrap.max_width = w;
+        job.append(
+            n,
+            0.0,
+            egui::text::TextFormat {
+                font_id: font(Weight::Bold, p.text_sm),
+                color: p.accent,
+                ..Default::default()
+            },
+        );
+        job.append(
+            &format!(" {text}"),
+            0.0,
+            egui::text::TextFormat {
+                font_id: font(Weight::Regular, p.text_sm),
+                color: p.text_secondary,
+                ..Default::default()
+            },
+        );
+        ui.add(egui::Label::new(job).wrap());
+    };
+    if side_by_side {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for item in LOOP {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(w, 0.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(w);
+                        step(ui, item);
+                    },
+                );
+            }
+        });
+    } else {
+        ui.vertical_centered(|ui| {
+            for item in LOOP {
+                step(ui, item);
+            }
+        });
+    }
+}
+
+fn drop_zone(ui: &mut Ui, info: HomeInfo, height: f32, fx: &mut Vec<Effect>) {
+    let p = palette();
+    let paste = shortcuts::PASTE.label();
     let title = format!("Déposez des fichiers, ou collez un texte ({paste})");
     let zone = ui
         .add(
@@ -106,22 +181,19 @@ fn drop_zone(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
                 &title,
                 "Word, Excel, PowerPoint, PDF, OpenDocument, images, texte",
             )
-            .height(DROP_H)
+            .height(height)
             .footer(DROP_FOOTER_H),
         )
         .on_hover_text(with_shortcut("Choisir des fichiers", shortcuts::OPEN));
-    let open = shortcuts::OPEN.label();
     let band = DropZone::footer_rect(zone.rect, DROP_FOOTER_H);
     let band = band.with_max_y(band.max.y - DROP_FOOTER_PAD);
     let pick = PillButton::primary("Choisir des fichiers")
         .icon(Icon::FolderOpen)
         .small()
-        .kbd(&open)
         .enabled(!info.busy);
     let paste_btn = PillButton::secondary("Coller un texte")
         .icon(Icon::ClipboardPaste)
         .small()
-        .kbd(&paste)
         .enabled(!info.busy);
     // Les deux boutons, centrés dans la bande du bas de la zone. Un Ui enfant
     // qui ne déplace pas le curseur du parent : la suite reste sous la zone
@@ -135,15 +207,16 @@ fn drop_zone(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
     row.spacing_mut().item_spacing.x = gap;
     let w = pick.natural_width(&row) + gap + paste_btn.natural_width(&row);
     row.add_space(((band.width() - w) / 2.0).max(0.0));
-    let pick_r = row.add(pick);
-    let paste_r = row.add(paste_btn);
+    let pick_r = row
+        .add(pick)
+        .on_hover_text(with_shortcut("Choisir des fichiers", shortcuts::OPEN));
+    let paste_r = row
+        .add(paste_btn)
+        .on_hover_text(with_shortcut("Coller un texte", shortcuts::PASTE));
     if (zone.clicked() || pick_r.clicked()) && !info.busy {
         fx.push(Effect::PickDocuments);
     }
-    if paste_r
-        .on_hover_text("Le texte du presse-papiers devient un document du dossier")
-        .clicked()
-    {
+    if paste_r.clicked() {
         fx.push(Effect::PasteDocument);
     }
 }

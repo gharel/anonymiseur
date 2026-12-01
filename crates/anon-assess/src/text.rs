@@ -45,6 +45,13 @@
 //! - une fonction visible et une organisation nommée visible rattachées à la
 //!   même personne (« responsable technique de Nautilus Pacifique SARL »)
 //!   désignent [`NAMED_ROLE_GROUP`] personne.
+//! - une fonction unique visible (`anon_dict::is_unique_role` : maire,
+//!   préfet, procureur…) et un lieu visible rattachés à la même
+//!   personne (« maire de Païta ») désignent aussi [`NAMED_ROLE_GROUP`]
+//!   personne : une seule personne tient cette fonction dans ce lieu, quelle
+//!   que soit la part de la fonction dans la population. Un lieu ou une
+//!   fonction rendus moins précis, ou masqués, lèvent la règle ; « maire » seul
+//!   ou « comptable à Païta » n'y entrent pas.
 //!
 //! Le résultat, arrondi et au moins 1, est `SubjectReport::group_estimate`.
 //! Le sexe n'est pas pris en compte. Échec `SmallGroup` sous `k_min`.
@@ -60,7 +67,9 @@
 //!   exhaustive sur au plus [`MAX_FIX_DIMENSIONS`] indices), en
 //!   `Fix::Generalize` pour un seul indice, `Fix::GeneralizeMany` sinon ;
 //! - le masquage de l'organisation (règle fonction et organisation) ;
-//! - le masquage de chaque indice qui agrandit le groupe.
+//! - le masquage de chaque indice qui agrandit le groupe (pour la règle
+//!   fonction unique et lieu : masquer le lieu, ou rendre la fonction ou le lieu
+//!   moins précis par la généralisation).
 //!
 //! Dernier recours, si aucun candidat n'agrandit le groupe (indices redondants :
 //! masquer l'un laisse les autres isoler, alors que la recherche, bornée à
@@ -632,12 +641,20 @@ fn group_size(dims: &[Dimension<'_>], state: &[usize], org_visible: bool) -> u64
         dims.get(i)
             .and_then(|d| d.levels.get(state.get(i).copied().unwrap_or(0)))
     };
-    let named_role = org_visible
-        && dims
-            .iter()
-            .enumerate()
-            .any(|(i, d)| d.role == Role::Occupation && d.visible && state.get(i) == Some(&0));
-    if named_role {
+    // Indice affiché tel quel (niveau 0, forme d'origine visible) d'un rôle.
+    let shown_as_is = |role: Role, unique: bool| {
+        dims.iter().enumerate().any(|(i, d)| {
+            d.role == role
+                && d.visible
+                && state.get(i) == Some(&0)
+                && (!unique || anon_dict::is_unique_role(&d.mention.value))
+        })
+    };
+    let named_role = org_visible && shown_as_is(Role::Occupation, false);
+    // Fonction unique et lieu visibles : une seule personne (« maire de Païta »).
+    let unique_role_at_place =
+        shown_as_is(Role::Occupation, true) && shown_as_is(Role::Place, false);
+    if named_role || unique_role_at_place {
         return NAMED_ROLE_GROUP;
     }
     let measure = |i: usize| at(i).map_or(Measure::Nothing, |l| l.measure);
@@ -800,7 +817,8 @@ fn isolation_fixes(dims: &[Dimension<'_>], orgs: &[&Mention], now: u64, k_min: u
     if let Some(c) = best_generalization(dims, org_visible, k_min) {
         candidates.push(c);
     }
-    if group_size(dims, &base, org_visible) == NAMED_ROLE_GROUP
+    if org_visible
+        && group_size(dims, &base, org_visible) == NAMED_ROLE_GROUP
         && group_size(dims, &base, false) > NAMED_ROLE_GROUP
     {
         // Masquer une organisation : la règle tient tant qu'une autre reste.

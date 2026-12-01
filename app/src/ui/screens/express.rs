@@ -4,13 +4,14 @@
 //!   droite de l'écran, qui ne prend pas le focus : nombres et balises
 //!   seulement, jamais le texte copié.
 //! - Vérification : texte copié surligné (« masqué » en gris, « à décider » en
-//!   jaune) et file des valeurs à décider ; M masque, G garde, J et K passent
+//!   jaune) et file des valeurs à décider ; M masque, V laisse visible, S et P passent
 //!   à la suivante ou à la précédente, Entrée remplace le presse-papiers,
 //!   Échap annule.
 //!
 //! Le contenu est dessiné ici ; `AnonApp` le place dans ses fenêtres (viewports
 //! egui secondaires).
 
+use crate::ui::screens::review::{PREVIEW_HINT, PREVIEW_LABEL};
 use crate::ui::state::anonymize::needs_confirmation;
 pub use crate::ui::state::express::ReviewOutcome;
 use crate::ui::state::express::{ExpressReview, Notice};
@@ -113,14 +114,14 @@ pub fn notification(ui: &mut Ui, notice: &Notice) {
     live.widget_info(|| egui::WidgetInfo::labeled(role, true, &notice.text));
 }
 
-/// Raccourcis de la vérification : M, G, J, K, Entrée, Échap.
+/// Raccourcis de la vérification : M, V, S, P, Entrée, Échap.
 fn handle_keys(ui: &Ui, r: &mut ExpressReview) -> ReviewOutcome {
-    let (m, g, j, k, enter, escape) = ui.input_mut(|i| {
+    let (m, v, s, p, enter, escape) = ui.input_mut(|i| {
         (
             i.consume_key(Modifiers::NONE, Key::M),
-            i.consume_key(Modifiers::NONE, Key::G),
-            i.consume_key(Modifiers::NONE, Key::J),
-            i.consume_key(Modifiers::NONE, Key::K),
+            i.consume_key(Modifiers::NONE, Key::V),
+            i.consume_key(Modifiers::NONE, Key::S),
+            i.consume_key(Modifiers::NONE, Key::P),
             i.consume_key(Modifiers::NONE, Key::Enter),
             i.consume_key(Modifiers::NONE, Key::Escape),
         )
@@ -128,16 +129,16 @@ fn handle_keys(ui: &Ui, r: &mut ExpressReview) -> ReviewOutcome {
     if m {
         r.decide(true);
     }
-    if g {
+    if v {
         r.decide(false);
     }
-    if j {
+    if s {
         r.step(true);
     }
-    if k {
+    if p {
         r.step(false);
     }
-    if m || g || j || k {
+    if m || v || s || p {
         ui.ctx().request_repaint();
     }
     if escape {
@@ -239,37 +240,66 @@ fn text_panel(ui: &mut Ui, r: &mut ExpressReview) {
                 line_height: Some(LINE_HEIGHT),
                 ..Default::default()
             };
+            preview_toggle(ui, r);
             let current = r.current;
             let reveal = std::mem::take(&mut r.reveal);
             let Some(view) = r.view() else {
                 return;
             };
-            let blocks: Vec<MarkedBlock> = view
-                .blocks
-                .iter()
-                .map(|b| {
-                    let mut has_current = false;
-                    let marks = b
-                        .spans
-                        .iter()
-                        .filter_map(|s| {
-                            let pending = r.prepared.is_pending(s.candidate);
-                            let mark = if Some(s.candidate) == current {
-                                has_current = true;
-                                Mark::Current
-                            } else if pending {
-                                Mark::Pending
-                            } else if s.masked {
-                                Mark::Masked
-                            } else {
-                                return None;
-                            };
-                            Some((s.start..s.end, mark))
-                        })
-                        .collect();
-                    (b.text.clone(), marks, has_current)
-                })
-                .collect();
+            let previews = if r.preview {
+                r.preview_blocks()
+            } else {
+                Vec::new()
+            };
+            let blocks: Vec<MarkedBlock> = if r.preview {
+                // Le texte tel qu'il partira : seules les balises sont surlignées.
+                previews
+                    .into_iter()
+                    .map(|b| {
+                        let mut has_current = false;
+                        let marks = b
+                            .replaced
+                            .iter()
+                            .map(|(range, id)| {
+                                let mark = if Some(*id) == current {
+                                    has_current = true;
+                                    Mark::Current
+                                } else {
+                                    Mark::Masked
+                                };
+                                (range.clone(), mark)
+                            })
+                            .collect();
+                        (b.text, marks, has_current)
+                    })
+                    .collect()
+            } else {
+                view.blocks
+                    .iter()
+                    .map(|b| {
+                        let mut has_current = false;
+                        let marks = b
+                            .spans
+                            .iter()
+                            .filter_map(|s| {
+                                let pending = r.prepared.is_pending(s.candidate);
+                                let mark = if Some(s.candidate) == current {
+                                    has_current = true;
+                                    Mark::Current
+                                } else if pending {
+                                    Mark::Pending
+                                } else if s.masked {
+                                    Mark::Masked
+                                } else {
+                                    return None;
+                                };
+                                Some((s.start..s.end, mark))
+                            })
+                            .collect();
+                        (b.text.clone(), marks, has_current)
+                    })
+                    .collect()
+            };
             egui::ScrollArea::vertical()
                 .id_salt("texte-presse-papiers")
                 .auto_shrink([false, false])
@@ -283,6 +313,17 @@ fn text_panel(ui: &mut Ui, r: &mut ExpressReview) {
                     }
                 });
         });
+}
+
+/// Interrupteur « Ce que l'IA verra », au-dessus du texte copié.
+fn preview_toggle(ui: &mut Ui, r: &mut ExpressReview) {
+    let mut on = r.preview;
+    let resp = crate::ui::widgets::checkbox::toggle(ui, &mut on, PREVIEW_LABEL)
+        .on_hover_text(PREVIEW_HINT);
+    if resp.changed() {
+        r.preview = on;
+        r.reveal = true;
+    }
 }
 
 /// Pourquoi la valeur demande une décision.
@@ -333,7 +374,7 @@ fn queue_panel(ui: &mut Ui, r: &mut ExpressReview) {
                 });
                 caption(
                     ui,
-                    "Entrée remplace le presse-papiers par le texte masqué. J et K reviennent sur une valeur.",
+                    "Entrée remplace le presse-papiers par le texte masqué. S et P reviennent sur une valeur.",
                 );
             });
         return;
@@ -363,7 +404,7 @@ fn queue_panel(ui: &mut Ui, r: &mut ExpressReview) {
             );
             let state = match (decided, c.selected) {
                 (true, true) => "décidé : masquée",
-                (true, false) => "décidé : gardée visible",
+                (true, false) => "décidé : laissée visible",
                 (false, true) => "masquée pour l'instant",
                 (false, false) => "visible pour l'instant",
             };
@@ -389,36 +430,32 @@ fn queue_panel(ui: &mut Ui, r: &mut ExpressReview) {
                 ui.add(
                     PillButton::primary("Masquer")
                         .icon(Icon::EyeOff)
-                        .kbd("M")
                         .small()
                         .full_width(true),
                 )
                 .on_hover_text("Masquer cette valeur (M)")
                 .clicked(),
                 ui.add(
-                    PillButton::secondary("Garder")
+                    PillButton::secondary("Laisser visible")
                         .icon(Icon::Eye)
-                        .kbd("G")
                         .small()
                         .full_width(true),
                 )
-                .on_hover_text("Garder cette valeur visible (G)")
+                .on_hover_text("Laisser cette valeur visible (V)")
                 .clicked(),
                 ui.add(
                     PillButton::ghost("Suivante")
                         .icon(Icon::ChevronRight)
-                        .kbd("J")
                         .small(),
                 )
-                .on_hover_text("Valeur à décider suivante (J)")
+                .on_hover_text("Valeur à décider suivante (S)")
                 .clicked(),
                 ui.add(
                     PillButton::ghost("Précédente")
                         .icon(Icon::ChevronUp)
-                        .kbd("K")
                         .small(),
                 )
-                .on_hover_text("Valeur à décider précédente (K)")
+                .on_hover_text("Valeur à décider précédente (P)")
                 .clicked(),
             ];
         });
@@ -446,7 +483,7 @@ fn action_bar(ui: &mut Ui, rect: egui::Rect, r: &ExpressReview) -> ReviewOutcome
     let hint = if pending == 0 {
         "Tout est décidé : Entrée remplace le presse-papiers.".to_owned()
     } else {
-        format!("{pending} à décider : M masque, G garde.")
+        format!("{pending} à décider : M masque, V laisse visible.")
     };
     let mut outcome = ReviewOutcome::None;
     ui.scope_builder(
@@ -456,19 +493,14 @@ fn action_bar(ui: &mut Ui, rect: egui::Rect, r: &ExpressReview) -> ReviewOutcome
         |ui| {
             ui.spacing_mut().item_spacing.x = p.space(3);
             if ui
-                .add(
-                    PillButton::primary(REPLACE)
-                        .icon(Icon::Check)
-                        .kbd("Entrée")
-                        .small(),
-                )
+                .add(PillButton::primary(REPLACE).icon(Icon::Check).small())
                 .on_hover_text("Remplacer le presse-papiers par le texte masqué (Entrée)")
                 .clicked()
             {
                 outcome = ReviewOutcome::Replace;
             }
             if ui
-                .add(PillButton::ghost("Annuler").kbd("Échap").small())
+                .add(PillButton::ghost("Annuler").small())
                 .on_hover_text("Laisser le presse-papiers tel quel (Échap)")
                 .clicked()
             {

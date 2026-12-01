@@ -92,6 +92,48 @@
       "echecs": { "isolement": 0, "recoupement": 0, "deduction": 0 }
     },
     {
+      "fichier": "compte-rendu-conseil.txt",
+      "profil": "standard",
+      "objectif": "masquer",
+      "verdict": "reidentifiable",
+      "sujets_en_echec": 1,
+      "echecs": { "isolement": 1, "recoupement": 0, "deduction": 0 },
+      "apres_tout_corriger": {
+        "verdict": "anonyme",
+        "sujets_en_echec": 0,
+        "echecs": { "isolement": 0, "recoupement": 0, "deduction": 0 }
+      }
+    },
+    {
+      "fichier": "compte-rendu-conseil.txt",
+      "profil": "standard",
+      "objectif": "anonymiser",
+      "verdict": "reidentifiable",
+      "sujets_en_echec": 1,
+      "echecs": { "isolement": 1, "recoupement": 0, "deduction": 0 },
+      "apres_tout_corriger": {
+        "verdict": "anonyme",
+        "sujets_en_echec": 0,
+        "echecs": { "isolement": 0, "recoupement": 0, "deduction": 0 }
+      }
+    },
+    {
+      "fichier": "compte-rendu-conseil.txt",
+      "profil": "renforce",
+      "objectif": "masquer",
+      "verdict": "anonyme",
+      "sujets_en_echec": 0,
+      "echecs": { "isolement": 0, "recoupement": 0, "deduction": 0 }
+    },
+    {
+      "fichier": "compte-rendu-conseil.txt",
+      "profil": "renforce",
+      "objectif": "anonymiser",
+      "verdict": "anonyme",
+      "sujets_en_echec": 0,
+      "echecs": { "isolement": 0, "recoupement": 0, "deduction": 0 }
+    },
+    {
       "fichier": "courrier-arret-maladie.txt",
       "profil": "standard",
       "objectif": "masquer",

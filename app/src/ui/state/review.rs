@@ -5,10 +5,12 @@
 
 use super::anonymize::{AnonymizeState, needs_confirmation};
 use super::history::Action;
+use super::toasts::count_label;
 use anon_core::{EntityKind, Session};
-use anon_engine::{Candidate, DocumentView};
+use anon_engine::{Candidate, DocumentView, Span};
 use anon_replace::{fold, key};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 /// Caractères gardés de part et d'autre de la valeur dans l'extrait de la file.
 pub const EXCERPT_CHARS: usize = 60;
@@ -16,6 +18,33 @@ pub const EXCERPT_CHARS: usize = 60;
 /// document, le recalcul exact des blocs touchés se répartit sur plusieurs
 /// images pour que chacune reste sous 16 ms.
 pub const REFRESH_BYTES_PER_FRAME: usize = 8 * 1024;
+
+/// Où se trouve la valeur dans le dossier, pour la carte de décision et le
+/// tableau : « 3 fois dans le dossier » ; pour une valeur trouvée seulement
+/// dans une image (aucune occurrence dans le texte), le nom du fichier :
+/// « dans carte-visite.png ». Les noms de fichiers sont ceux du dossier, jamais
+/// le contenu d'un document.
+pub fn presence(c: &Candidate) -> String {
+    presence_in(c.occurrences, &c.files)
+}
+
+/// [`presence`] à partir du nombre d'occurrences et des fichiers de la valeur.
+pub fn presence_in(occurrences: usize, files: &[String]) -> String {
+    if occurrences > 0 {
+        return format!(
+            "{} dans le dossier",
+            count_label(occurrences, "fois", "fois")
+        );
+    }
+    match files {
+        [] => "dans le dossier".to_owned(),
+        [only] => format!("dans {only}"),
+        [first, rest @ ..] => format!(
+            "dans {first} et {}",
+            count_label(rest.len(), "autre fichier", "autres fichiers")
+        ),
+    }
+}
 
 /// Vue de l'étape Vérifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -25,6 +54,57 @@ pub enum VerifyMode {
     Document,
     /// Tableau de la V1 : tri, filtres, traitements en masse.
     Table,
+}
+
+/// Bloc de texte tel qu'il partira : chaque valeur masquée remplacée par sa
+/// balise (ou sa forme moins précise), les valeurs laissées visibles telles quelles.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PreviewBlock {
+    pub text: String,
+    /// Plages (octets) des remplacements dans `text`, avec le candidat remplacé.
+    pub replaced: Vec<(Range<usize>, usize)>,
+}
+
+impl std::fmt::Debug for PreviewBlock {
+    /// Ni le texte ni les balises : sa longueur et le nombre de remplacements.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreviewBlock")
+            .field("len", &self.text.len())
+            .field("replaced", &self.replaced.len())
+            .finish()
+    }
+}
+
+/// Texte d'un bloc tel qu'il partira : les occurrences masquées (`Span::masked`,
+/// celles que le `Replacer` remplace) prennent le texte de `replacement`
+/// (balise ou forme moins précise de la valeur) ; une occurrence sans
+/// remplacement connu, ou gardée visible, reste telle quelle.
+pub fn preview_block(
+    text: &str,
+    spans: &[Span],
+    replacement: impl Fn(usize) -> Option<String>,
+) -> PreviewBlock {
+    let mut out = String::with_capacity(text.len());
+    let mut replaced = Vec::new();
+    let mut pos = 0usize;
+    for s in spans.iter().filter(|s| s.masked) {
+        let (Some(before), Some(_)) = (text.get(pos..s.start), text.get(s.start..s.end)) else {
+            continue;
+        };
+        let Some(with) = replacement(s.candidate) else {
+            continue;
+        };
+        out.push_str(before);
+        let start = out.len();
+        out.push_str(&with);
+        replaced.push((start..out.len(), s.candidate));
+        pos = s.end;
+    }
+    out.push_str(text.get(pos..).unwrap_or(""));
+    PreviewBlock {
+        text: out,
+        replaced,
+    }
 }
 
 /// Intervalle de texte d'un bloc du document affiché (octets, sur des
@@ -67,6 +147,8 @@ pub struct Review {
     pub show_images: Option<bool>,
     /// Recherche dans le document.
     pub search: String,
+    /// Aperçu « Ce que l'IA verra » : le texte avec ses balises, en lecture seule.
+    pub preview: bool,
     /// Vue du document `doc`, et ce qu'une décision y a rendu périmé.
     view: Option<(usize, DocumentView)>,
     dirty: Dirty,
@@ -92,6 +174,7 @@ impl Default for Review {
             queue_open: false,
             show_images: None,
             search: String::new(),
+            preview: false,
             view: None,
             dirty: Dirty::Clean,
             pending_blocks: Vec::new(),
@@ -211,6 +294,40 @@ impl AnonymizeState {
     pub fn review_document_name(&self) -> Option<String> {
         let a = self.analysis.as_ref()?;
         a.files.get(self.review.doc).map(|f| f.name.clone())
+    }
+
+    /// Ce que le fichier contiendra à la place de la valeur `id` si elle est
+    /// masquée : sa forme moins précise, sinon sa balise (la même que
+    /// l'enregistrement produira, voir `tag_preview`).
+    pub fn replacement_for(&self, id: usize) -> Option<String> {
+        self.generalized(id)
+            .map(str::to_owned)
+            .or_else(|| self.tag_preview.get(&id).map(|t| t.to_string()))
+    }
+
+    /// Texte du document affiché tel qu'il partira, bloc par bloc.
+    pub fn preview_blocks(&self) -> Vec<PreviewBlock> {
+        self.document_view()
+            .map(|v| {
+                v.blocks
+                    .iter()
+                    .map(|b| preview_block(&b.text, &b.spans, |id| self.replacement_for(id)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Active ou coupe l'aperçu « Ce que l'IA verra ». Pendant l'aperçu le
+    /// texte est en lecture seule : la sélection et le curseur sont lâchés.
+    pub fn set_preview(&mut self, on: bool) {
+        if self.review.preview == on {
+            return;
+        }
+        self.review.preview = on;
+        if on {
+            self.select_text(None);
+            self.review.cursor = None;
+        }
     }
 
     /// Vue du document affiché, telle que calculée à la dernière synchronisation.
@@ -411,6 +528,29 @@ impl AnonymizeState {
             .copied()
             .filter(|id| map.get(id).is_some_and(|c| needs_confirmation(c)))
             .collect()
+    }
+
+    /// Compteur unique de l'en-tête « À décider » : « 2 dans ce document ·
+    /// 5 en tout » (un seul document : « 2 restantes »).
+    pub fn queue_counter(&self) -> String {
+        let all = self.undecided_count();
+        let docs = self.review_documents();
+        if docs.len() <= 1 {
+            return if all == 1 {
+                "1 restante".to_owned()
+            } else {
+                format!("{all} restantes")
+            };
+        }
+        let here = self
+            .review_document_name()
+            .map_or(0, |name| self.remaining_in(&name));
+        format!("{here} dans ce document · {all} en tout")
+    }
+
+    /// Compteur de la file en panneau étroit : « 5 à décider » (tout le dossier).
+    pub fn queue_counter_short(&self) -> String {
+        format!("{} à décider", self.undecided_count())
     }
 
     /// Avancement de la file du document : (décidées, total).
@@ -796,6 +936,30 @@ impl AnonymizeState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presence_says_where_the_value_is() {
+        let files = |n: &[&str]| n.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            presence_in(10, &files(&["a.docx"])),
+            "10 fois dans le dossier"
+        );
+        assert_eq!(presence_in(1, &[]), "1 fois dans le dossier");
+        // Valeur lue seulement dans une image : le fichier, jamais « 0 fois ».
+        assert_eq!(
+            presence_in(0, &files(&["carte-visite.png"])),
+            "dans carte-visite.png"
+        );
+        assert_eq!(
+            presence_in(0, &files(&["a.png", "b.png"])),
+            "dans a.png et 1 autre fichier"
+        );
+        assert_eq!(
+            presence_in(0, &files(&["a.png", "b.png", "c.pdf"])),
+            "dans a.png et 2 autres fichiers"
+        );
+        assert_eq!(presence_in(0, &[]), "dans le dossier");
+    }
     use crate::ui::state::anonymize::tests::engine;
     use crate::ui::state::files::FileEntry;
     use anon_engine::{Engine, InputFile, NoProgress};
@@ -879,7 +1043,7 @@ mod tests {
         );
         assert_eq!(s.sure_masked_count(), 3);
         assert!(
-            s.review_summary().ends_with("· 2 à décider"),
+            s.review_summary().starts_with("2 valeurs à vérifier · "),
             "{}",
             s.review_summary()
         );
@@ -899,7 +1063,7 @@ mod tests {
         let r = s.review.reveal.unwrap();
         let text = &s.document_view().unwrap().blocks[r.block].text;
         assert_eq!(&text[r.start..r.end], "gérant");
-        // G : gardée visible, plus rien à décider.
+        // V : laissée visible, plus rien à décider.
         assert_eq!(s.decide_current(false, false, &session), Some(gerant));
         s.sync_review(&session);
         assert!(!masked(&s, "gérant"));
@@ -1119,5 +1283,195 @@ mod tests {
         assert_eq!(s.review.mode, VerifyMode::Table);
         assert!(s.review.current.is_none() && s.document_view().is_none());
         assert!(!format!("{:?}", s.review).contains("Rose"));
+    }
+    fn tag_of(s: &AnonymizeState, v: &str) -> String {
+        s.replacement_for(id(s, v)).unwrap_or_default()
+    }
+
+    /// Plage de la première occurrence de `needle` dans `text`.
+    fn span_of(text: &str, needle: &str, candidate: usize, masked: bool) -> Span {
+        let start = text.find(needle).unwrap_or(0);
+        Span {
+            start,
+            end: start + needle.len(),
+            candidate,
+            masked,
+        }
+    }
+
+    #[test]
+    fn preview_block_replaces_only_masked_values() {
+        let text = "Rose voit le gérant à Nouméa.";
+        let spans = [
+            span_of(text, "Rose", 1, true),
+            span_of(text, "gérant", 2, false),
+            span_of(text, "Nouméa", 3, true),
+        ];
+        let tag = |id: usize| match id {
+            1 => Some("[PRENOM_1]".to_owned()),
+            3 => Some("[LIEU_1]".to_owned()),
+            _ => None,
+        };
+        let b = preview_block(text, &spans, tag);
+        assert_eq!(b.text, "[PRENOM_1] voit le gérant à [LIEU_1].");
+        // Les plages couvrent exactement les balises, dans le texte produit.
+        let marked: Vec<&str> = b.replaced.iter().map(|(r, _)| &b.text[r.clone()]).collect();
+        assert_eq!(marked, ["[PRENOM_1]", "[LIEU_1]"]);
+        assert_eq!(
+            b.replaced.iter().map(|(_, c)| *c).collect::<Vec<_>>(),
+            [1, 3]
+        );
+        // Aucun remplacement connu : le texte reste tel quel, sans panique.
+        let none = preview_block(text, &spans, |_| None);
+        assert_eq!(none.text, text);
+        assert!(none.replaced.is_empty());
+        // Plages hors du texte ou qui se chevauchent : ignorées.
+        let bad = [
+            Span {
+                start: 40,
+                end: 50,
+                candidate: 1,
+                masked: true,
+            },
+            span_of(text, "Rose", 1, true),
+            Span {
+                start: 2,
+                end: 6,
+                candidate: 3,
+                masked: true,
+            },
+        ];
+        let b = preview_block(text, &bad, |_| Some("[X]".to_owned()));
+        assert!(b.text.starts_with("[X]"), "{}", b.text);
+        // Ni le texte ni les balises dans le Debug (invariant 3).
+        let dbg = format!("{b:?}");
+        assert!(!dbg.contains("Rose") && !dbg.contains("[X]"), "{dbg}");
+    }
+
+    /// Dossier analysé par le vrai moteur, pour l'objectif donné.
+    fn analyzed_for(goal: anon_core::Goal, text: &str) -> (AnonymizeState, Session) {
+        let mut s = AnonymizeState::default();
+        s.add_files(
+            [FileEntry::new(
+                PathBuf::from("C:/d").join("compte-rendu.txt"),
+                Some(1),
+            )],
+            &["txt"],
+        );
+        let _ = s.begin_analysis();
+        let inputs = vec![InputFile::new("compte-rendu.txt", text.as_bytes().to_vec())];
+        let mut session = Session::new();
+        session.goal = goal;
+        let a = engine().analyze(&inputs, &s.analyze_options(), &session, &NoProgress);
+        assert!(s.analysis_done(inputs, Vec::new(), a, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        (s, session)
+    }
+
+    const GERANT: &str = "Pierre Garnier, gérant de Nautilus Pacifique SARL, a signé.";
+
+    /// Objectif « Masquer pour l'IA » : le poste n'est plus à décider, l'aperçu
+    /// le montre en clair et la société masquée ; « Anonymiser définitivement »
+    /// ne change rien (poste masqué, à confirmer comme avant).
+    #[test]
+    fn roles_are_not_in_the_queue_when_masking_for_the_ai() {
+        use anon_core::Goal;
+        let (s, _) = analyzed_for(Goal::Mask, GERANT);
+        let gerant = id(&s, "gérant");
+        assert_ne!(gerant, usize::MAX, "poste détecté");
+        assert!(!s.queue().contains(&gerant), "{:?}", s.queue());
+        assert!(!masked(&s, "gérant"));
+        let company = tag_of(&s, "Nautilus Pacifique SARL");
+        assert!(company.starts_with('['), "{company}");
+        let preview: Vec<String> = s.preview_blocks().into_iter().map(|b| b.text).collect();
+        assert_eq!(preview.len(), 1);
+        assert!(preview[0].contains("gérant"), "{}", preview[0]);
+        assert!(preview[0].contains(&company), "{}", preview[0]);
+        assert!(!preview[0].contains("Nautilus"), "{}", preview[0]);
+
+        let (s, _) = analyzed_for(Goal::Anonymize, GERANT);
+        assert!(masked(&s, "gérant"));
+        assert!(s.queue().contains(&id(&s, "gérant")), "{:?}", s.queue());
+    }
+
+    /// Le changement d'objectif après l'analyse met à jour les postes laissés
+    /// par défaut, dans les deux sens, sans effacer une décision.
+    #[test]
+    fn switching_the_goal_after_the_analysis_updates_the_queue() {
+        use anon_core::Goal;
+        let (mut s, session) = analyzed_for(Goal::Mask, GERANT);
+        let gerant = id(&s, "gérant");
+        s.apply_goal_to_analysis(Goal::Anonymize, &session);
+        assert!(masked(&s, "gérant"));
+        assert!(s.queue().contains(&gerant), "{:?}", s.queue());
+        s.apply_goal_to_analysis(Goal::Mask, &session);
+        assert!(!masked(&s, "gérant"));
+        assert!(!s.queue().contains(&gerant), "{:?}", s.queue());
+        // Décision explicite : masquer le poste, puis changer d'objectif.
+        assert!(s.decide(gerant, true, &session));
+        s.apply_goal_to_analysis(Goal::Anonymize, &session);
+        s.apply_goal_to_analysis(Goal::Mask, &session);
+        assert!(masked(&s, "gérant"), "décision gardée");
+    }
+
+    #[test]
+    fn the_preview_shows_the_tags_and_follows_every_decision() {
+        let (mut s, session) = folder(&[("courrier.txt", COURRIER)]);
+        let (rose, garnier) = (tag_of(&s, "Rose"), tag_of(&s, "Pierre Garnier"));
+        let (lieu, mail) = (
+            tag_of(&s, "Nouméa"),
+            tag_of(&s, "pierre.garnier@example.com"),
+        );
+        assert!(rose.starts_with('[') && garnier.starts_with('['));
+        let texts = |s: &AnonymizeState| -> Vec<String> {
+            s.preview_blocks().into_iter().map(|b| b.text).collect()
+        };
+        // « gérant » est laissé visible d'office : il reste tel quel.
+        assert_eq!(
+            texts(&s),
+            [
+                format!("{rose} rencontre {garnier} à {lieu}."),
+                format!("Le gérant, {garnier}, signe avec {rose}."),
+                format!("Contact : {mail}, Projet Corail."),
+                "Le gérant repart.".to_owned(),
+            ]
+        );
+        // Une décision se lit tout de suite dans l'aperçu.
+        let gerant = id(&s, "gérant");
+        assert!(s.decide(gerant, true, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        let tag = tag_of(&s, "gérant");
+        assert!(tag.starts_with('['), "{tag}");
+        assert_eq!(texts(&s)[3], format!("Le {tag} repart."));
+        // Laissée visible de nouveau : le texte d'origine revient.
+        assert!(s.decide(gerant, false, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        assert_eq!(texts(&s)[3], "Le gérant repart.");
+    }
+
+    #[test]
+    fn the_preview_is_read_only_and_drops_the_selection() {
+        let (mut s, _) = folder(&[("courrier.txt", COURRIER)]);
+        s.find_next("Corail", None);
+        assert!(s.selected_text().is_some());
+        assert!(!s.review.preview);
+        s.set_preview(true);
+        assert!(s.review.preview);
+        assert!(s.selected_text().is_none() && s.review.cursor.is_none());
+        s.set_preview(false);
+        assert!(!s.review.preview);
+        // Une nouvelle analyse referme l'aperçu.
+        s.set_preview(true);
+        s.review.reset();
+        assert!(!s.review.preview);
     }
 }

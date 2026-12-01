@@ -20,11 +20,21 @@
     clippy::print_stdout
 )]
 
-use anon_core::{DetectOptions, EntityKind, Profile, Session};
+use anon_core::{DetectOptions, EntityKind, Goal, Profile, Session};
 use anon_engine::{AnalyzeOptions, AnonymizeOptions, Candidate, Engine, InputFile, NoProgress};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+/// Session des analyses de mesure. La détection se mesure sur la sélection de
+/// « Anonymiser définitivement », qui masque tout ce qui est repéré, postes
+/// compris : avec « Masquer pour l'IA », les postes sont repérés mais laissés
+/// visibles par défaut.
+fn measure_session() -> Session {
+    let mut session = Session::new();
+    session.goal = Goal::Anonymize;
+    session
+}
 
 /// Baisse tolérée d'un rappel ou d'une précision, en points de pourcentage.
 const TOLERANCE_POINTS: f64 = 1.0;
@@ -181,7 +191,7 @@ fn control(engine: &Engine, scores: &mut Scores, fps: &mut Vec<String>) {
                 )
             })
             .collect();
-        let analysis = engine.analyze_text(text, &renforce(), &Session::new());
+        let analysis = engine.analyze_text(text, &renforce(), &measure_session());
         let selected: Vec<&Candidate> = analysis.candidates.iter().filter(|c| c.selected).collect();
         for fam in ["personnes", "societes", "lieux"] {
             let n = counts.entry((lang.clone(), fam)).or_default();
@@ -266,7 +276,7 @@ fn inputs(list: &[Example]) -> Vec<InputFile> {
 fn example_detection(engine: &Engine, scores: &mut Scores, fps: &mut Vec<String>) {
     let list = examples(engine);
     let files = inputs(&list);
-    let analysis = engine.analyze(&files, &renforce(), &Session::new(), &NoProgress);
+    let analysis = engine.analyze(&files, &renforce(), &measure_session(), &NoProgress);
     let mut counts: BTreeMap<&str, Count> = BTreeMap::new();
     let mut traps = 0usize;
     for (i, ex) in list.iter().enumerate() {
@@ -331,7 +341,7 @@ fn leftovers(engine: &Engine, profile: Profile, report: &mut Vec<String>) -> (us
         },
         ..Default::default()
     };
-    let analysis = engine.analyze(&files, &opts, &session, &NoProgress);
+    let analysis = engine.analyze(&files, &opts, &measure_session(), &NoProgress);
     engine.apply_selection(&analysis, &mut session);
     let probe = lite();
     let (mut total, mut left) = (0usize, 0usize);

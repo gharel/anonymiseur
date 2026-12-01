@@ -14,7 +14,7 @@
 
 mod common;
 
-use anon_core::{EntityKind, Profile, Session};
+use anon_core::{EntityKind, Goal, Profile, Session};
 use anon_engine::Engine;
 use anon_replace::{Replacer, SessionExt};
 use common::*;
@@ -68,7 +68,10 @@ struct Outcome {
 }
 
 fn measure(engine: &Engine, file: &ExampleFile, profile: Profile) -> Outcome {
-    let analysis = analyze(engine, &[input(&file.name)], profile);
+    // La détection se mesure sur la sélection de « Anonymiser définitivement »,
+    // qui masque tout ce qui est repéré, postes compris : avec « Masquer pour
+    // l'IA », les postes sont repérés mais laissés visibles par défaut.
+    let analysis = analyze_for(engine, &[input(&file.name)], profile, Goal::Anonymize);
     assert!(
         analysis.files[0].error.is_none(),
         "{} : {:?}",

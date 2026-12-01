@@ -1,7 +1,9 @@
 //! Bilan avant envoi (écran C) : l'évaluation des trois critères du CEPD
-//! (isolement, recoupement, déduction) pour le destinataire, dite en phrases :
-//! verdict, une ligne par critère, un sujet par échec (indices visibles,
-//! groupe estimé, corrections), ce que l'IA pourrait deviner. Réponses aux
+//! pour le destinataire, dite avec les mots de l'utilisateur (repérer
+//! quelqu'un, relier à d'autres fichiers, deviner une information ; le terme
+//! du CEPD reste dans l'infobulle) : verdict, une ligne par critère, un point
+//! à corriger par correction (indices lisibles, personnes ou lignes
+//! concernées), ce que l'IA pourrait deviner. Réponses aux
 //! questions de contexte et champs saisis de la fiche d'évaluation. Sans egui.
 //!
 //! L'évaluation est calculée sur le fil de travail, sur une copie de
@@ -62,6 +64,10 @@ pub struct BilanState {
     pub k_min: u32,
     /// « Ce que l'IA pourrait deviner » déplié.
     pub guesses_open: bool,
+    /// « Préciser le contexte (facultatif) » déplié (questions de contexte).
+    pub context_open: bool,
+    /// « Fiche d'évaluation (facultatif) » dépliée, à l'écran Envoyé.
+    pub fiche_open: bool,
     pub fiche: FicheFields,
 }
 
@@ -74,6 +80,8 @@ impl Default for BilanState {
             answers_justification: String::new(),
             k_min: K_MIN_DEFAULT,
             guesses_open: false,
+            context_open: false,
+            fiche_open: false,
             fiche: FicheFields::default(),
         }
     }
@@ -160,15 +168,20 @@ fn faces_unchecked(a: &Assessment) -> bool {
         .any(|f| f.reason == FailureReason::FacesNotChecked)
 }
 
-/// Le verdict en une phrase (vocabulaire du plan de la V2, § 7.4).
+/// Au moins une correction automatique reste à appliquer (« Tout corriger »).
+pub fn fixes_left(a: &Assessment) -> bool {
+    a.failures.iter().any(|f| !f.fixes.is_empty())
+}
+
+/// Le verdict en une phrase (vocabulaire du plan de la V2, § 7.4). Un constat,
+/// sans consigne : ce qu'il faut faire est dit par `verdict_note` et par
+/// l'action principale de l'étape.
 pub fn verdict_line(a: &Assessment) -> String {
     match a.verdict {
         Verdict::Anonymous => "Aucune personne reconnaissable pour ce destinataire.".to_owned(),
-        Verdict::Reidentifiable { subjects: 1 } => {
-            "1 personne reste reconnaissable. Corrigez-la avant l'envoi.".to_owned()
-        }
+        Verdict::Reidentifiable { subjects: 1 } => "1 personne reste reconnaissable.".to_owned(),
         Verdict::Reidentifiable { subjects } => {
-            format!("{subjects} personnes restent reconnaissables. Corrigez-les avant l'envoi.")
+            format!("{subjects} personnes restent reconnaissables.")
         }
         Verdict::Inconclusive if faces_unchecked(a) => {
             "Évaluation non concluante : visages non vérifiés (édition Lite).".to_owned()
@@ -179,8 +192,40 @@ pub fn verdict_line(a: &Assessment) -> String {
     }
 }
 
-/// Ce que le verdict veut dire pour l'envoi, selon l'objectif.
-pub fn verdict_note(goal: Goal, a: &Assessment) -> &'static str {
+/// Le verdict en peu de mots, pour la barre d'action d'une fenêtre étroite :
+/// « 3 personnes reconnaissables. » au lieu de « 3 personnes restent
+/// reconnaissables. ».
+pub fn verdict_short(a: &Assessment) -> String {
+    match a.verdict {
+        Verdict::Anonymous => "Aucune personne reconnaissable.".to_owned(),
+        Verdict::Reidentifiable { subjects: 1 } => "1 personne reconnaissable.".to_owned(),
+        Verdict::Reidentifiable { subjects } => {
+            format!("{subjects} personnes reconnaissables.")
+        }
+        Verdict::Inconclusive => "Évaluation non concluante.".to_owned(),
+    }
+}
+
+/// Ce que le verdict veut dire pour l'envoi, selon l'objectif. `fixes_left` :
+/// des corrections automatiques restent à appliquer ; un seul message alors,
+/// celui de l'action principale « Tout corriger », sans « vous pouvez envoyer ».
+pub fn verdict_note(goal: Goal, a: &Assessment, fixes_left: bool) -> String {
+    if fixes_left && matches!(a.verdict, Verdict::Reidentifiable { .. }) {
+        let undo = crate::ui::shortcuts::UNDO.label();
+        let plural = !matches!(a.verdict, Verdict::Reidentifiable { subjects: 1 });
+        let fix = if plural {
+            format!("Tout corriger les rend moins précises ; vous pourrez annuler ({undo}).")
+        } else {
+            format!("Tout corriger la rend moins précise ; vous pourrez annuler ({undo}).")
+        };
+        return match goal {
+            Goal::Mask => fix,
+            Goal::Anonymize => format!(
+                "{fix} Sans correction, les fichiers seront enregistrés masqués, sans clé, sous \
+le suffixe « _masque_sans_cle »."
+            ),
+        };
+    }
     match (goal, a.is_anonymous()) {
         (Goal::Mask, true) => {
             "Le masquage protège cet envoi, et la clé de restauration vous permet de retrouver \
@@ -199,59 +244,74 @@ dossier."
 « _masque_sans_cle » : l'étape Envoyer vous demandera de confirmer."
         }
     }
+    .to_owned()
 }
 
-/// Ligne de la barre d'action de l'étape Vérifier (maquette B).
-pub fn short_line(a: Option<&Assessment>) -> String {
-    match a.map(|a| a.verdict) {
-        None => "Bilan : évaluation en cours…".to_owned(),
-        Some(Verdict::Anonymous) => "Bilan : aucune personne reconnaissable".to_owned(),
-        Some(Verdict::Reidentifiable { subjects: 1 }) => {
-            "Bilan : 1 personne reste reconnaissable".to_owned()
-        }
-        Some(Verdict::Reidentifiable { subjects }) => {
-            format!("Bilan : {subjects} personnes restent reconnaissables")
-        }
-        Some(Verdict::Inconclusive) => {
-            "Bilan : évaluation non concluante (visages non vérifiés)".to_owned()
-        }
+/// Le critère dit comme une question de l'utilisateur (le terme du CEPD est
+/// dans [`criterion_hint`]).
+pub fn criterion_question(c: Criterion) -> &'static str {
+    match c {
+        Criterion::Isolation => "Repérer quelqu'un",
+        Criterion::Linkage => "Relier à d'autres fichiers",
+        Criterion::Inference => "Deviner une information",
+    }
+}
+
+/// Infobulle d'un critère : le terme et la source du CEPD.
+pub fn criterion_hint(c: Criterion) -> String {
+    let term = match c {
+        Criterion::Isolation => "d'isolement",
+        Criterion::Linkage => "de recoupement",
+        Criterion::Inference => "de déduction",
+    };
+    format!("Critère {term} (lignes directrices 02/2026 du CEPD)")
+}
+
+/// Pastille d'un point à corriger : le critère en échec, en un mot.
+pub fn criterion_badge(c: Criterion) -> &'static str {
+    match c {
+        Criterion::Isolation => "Repérable",
+        Criterion::Linkage => "Reliable",
+        Criterion::Inference => "Donnée sensible",
     }
 }
 
 /// Résultat d'un critère en une ligne (`Assessment::summary`).
 pub fn criterion_line(a: &Assessment, c: Criterion) -> String {
     let (ok, ko) = a.summary(c);
+    let total = ok + ko;
+    let plural = ko > 1;
     match c {
         Criterion::Isolation => {
-            let protected = count_label(ok, "personne protégée", "personnes protégées");
-            if ok + ko == 0 {
+            if total == 0 {
                 "Aucune personne à évaluer".to_owned()
+            } else if ko == 0 && total == 1 {
+                "La personne ne se distingue pas".to_owned()
             } else if ko == 0 {
-                format!("{protected} · aucune isolable")
-            } else if ko == 1 {
-                format!("{protected} · 1 isolable")
+                format!("Aucune des {total} personnes ne se distingue")
+            } else if plural {
+                format!("{ko} personnes sur {total} se distinguent encore")
             } else {
-                format!("{protected} · {ko} isolables")
+                format!("1 personne sur {total} se distingue encore")
             }
         }
         Criterion::Linkage => {
             if ko == 0 {
-                "Aucun identifiant stable".to_owned()
+                "Aucun numéro ni identifiant ne reste visible".to_owned()
+            } else if plural {
+                format!("{ko} personnes restent reliables par un numéro ou un identifiant")
             } else {
-                format!(
-                    "{} par un identifiant stable",
-                    count_label(ko, "personne reliable", "personnes reliables")
-                )
+                "1 personne reste reliable par un numéro ou un identifiant".to_owned()
             }
         }
         Criterion::Inference => {
             if ko == 0 {
-                "Aucune donnée sensible liée à une personne isolable".to_owned()
+                "Aucune donnée sensible (santé, opinions, religion…) liée à une personne repérable"
+                    .to_owned()
+            } else if plural {
+                format!("{ko} personnes repérables sont liées à une donnée sensible")
             } else {
-                format!(
-                    "{} à une donnée sensible",
-                    count_label(ko, "personne isolable liée", "personnes isolables liées")
-                )
+                "1 personne repérable est liée à une donnée sensible".to_owned()
             }
         }
     }
@@ -268,8 +328,14 @@ fn readable(st: &AnonymizeState, id: usize) -> Option<String> {
 }
 
 /// Nom d'un sujet : balise de la personne (ou sa valeur si elle reste
-/// visible), tableau et groupe, image.
-pub fn subject_label(st: &AnonymizeState, assessed: &Assessed, subject: &SubjectRef) -> String {
+/// visible), tableau et nombre de lignes concernées, image. `rows` : lignes du
+/// tableau concernées, si on les connaît.
+pub fn subject_label(
+    st: &AnonymizeState,
+    assessed: &Assessed,
+    subject: &SubjectRef,
+    rows: Option<u64>,
+) -> String {
     match subject {
         SubjectRef::Person { value_id } => match st.tag_preview.get(value_id) {
             Some(tag) => tag.to_string(),
@@ -277,19 +343,25 @@ pub fn subject_label(st: &AnonymizeState, assessed: &Assessed, subject: &Subject
                 .map(|v| format!("« {v} »"))
                 .unwrap_or_else(|| "Personne".to_owned()),
         },
-        SubjectRef::TableGroup { table, group } => {
-            let name = assessed.tables.get(*table).map(|t| {
-                if t.sheet.trim().is_empty() || t.sheet == t.file {
-                    t.file.clone()
-                } else {
-                    format!("{} · {}", t.file, t.sheet)
+        SubjectRef::TableGroup { table, .. } => {
+            let name = assessed
+                .tables
+                .get(*table)
+                .map(|t| {
+                    if t.sheet.trim().is_empty() || t.sheet == t.file {
+                        t.file.clone()
+                    } else {
+                        format!("{} · {}", t.file, t.sheet)
+                    }
+                })
+                .unwrap_or_else(|| format!("Tableau {}", table.saturating_add(1)));
+            match rows {
+                Some(n) => {
+                    let n = usize::try_from(n).unwrap_or(usize::MAX);
+                    format!("{name} ({})", count_label(n, "ligne", "lignes"))
                 }
-            });
-            format!(
-                "{} · groupe {}",
-                name.unwrap_or_else(|| format!("Tableau {}", table.saturating_add(1))),
-                group.saturating_add(1)
-            )
+                None => name,
+            }
         }
         SubjectRef::Image { file, media } => {
             let name = st
@@ -307,30 +379,54 @@ pub fn subject_label(st: &AnonymizeState, assessed: &Assessed, subject: &Subject
     }
 }
 
-/// Raison d'un échec en une phrase.
-fn reason_line(
-    assessed: &Assessed,
-    subject: &SubjectRef,
-    reason: &FailureReason,
-    k_min: u32,
-) -> String {
+/// Pourquoi un petit groupe échoue : `estimates` donne la taille de chaque
+/// groupe de tableau (plusieurs quand une même correction les corrige tous)
+/// ou, pour une personne, le nombre estimé de personnes qui correspondent aux
+/// indices.
+fn small_group_line(table: bool, estimates: &[u64], k_min: u32) -> String {
+    let total: u64 = estimates.iter().sum();
+    let n = usize::try_from(total).unwrap_or(usize::MAX);
+    if table {
+        return match estimates {
+            [_, _, ..] => format!(
+                "Ces {n} lignes ont une combinaison d'indices trop rare : il en faut au moins \
+{k_min} pareilles."
+            ),
+            _ if n == 1 => format!(
+                "1 ligne seule avec cette combinaison d'indices ; il en faut au moins {k_min} \
+pareilles."
+            ),
+            _ => format!(
+                "Seulement {n} lignes partagent cette combinaison d'indices ; il en faut au moins \
+{k_min} pareilles."
+            ),
+        };
+    }
+    let n = estimates
+        .first()
+        .map_or(0, |e| usize::try_from(*e).unwrap_or(usize::MAX));
+    if n == 1 {
+        format!(
+            "Environ 1 personne correspond à ces indices ; il en faut au moins {k_min} pour \
+qu'on ne puisse pas la repérer."
+        )
+    } else {
+        format!(
+            "Environ {n} personnes correspondent à ces indices ; il en faut au moins {k_min} \
+pour qu'on ne puisse pas les repérer."
+        )
+    }
+}
+
+/// Raison d'un échec en une phrase (les petits groupes sont dits par
+/// [`small_group_line`]).
+fn reason_line(assessed: &Assessed, subject: &SubjectRef, reason: &FailureReason) -> String {
     match reason {
         FailureReason::DirectIdentifier { kind } => {
             format!("Identifiant direct visible : {}.", kind_word(*kind))
         }
-        FailureReason::SmallGroup { estimate } => {
-            let n = usize::try_from(*estimate).unwrap_or(usize::MAX);
-            match subject {
-                SubjectRef::TableGroup { .. } => format!(
-                    "Groupe de {}, moins de {k_min}.",
-                    count_label(n, "ligne", "lignes")
-                ),
-                _ => format!(
-                    "Groupe estimé : {}, moins de {k_min}.",
-                    count_label(n, "personne", "personnes")
-                ),
-            }
-        }
+        // Dit à part, avec les autres petits groupes du même tableau.
+        FailureReason::SmallGroup { .. } => String::new(),
         FailureReason::StableIdentifier { kind } => {
             format!("Identifiant stable visible : {}.", kind_word(*kind))
         }
@@ -347,8 +443,12 @@ fn reason_line(
                 _ => None,
             };
             match header {
-                Some(h) => format!("Tout le groupe partage la même valeur de « {h} »."),
-                None => "Tout le groupe partage la même donnée sensible.".to_owned(),
+                Some(h) => format!(
+                    "Toutes ces lignes ont la même valeur de « {h} » : on la devine pour chacune."
+                ),
+                None => "Toutes ces lignes ont la même donnée sensible : on la devine pour \
+chacune."
+                    .to_owned(),
             }
         }
         FailureReason::FaceVisible => "Un visage reste visible.".to_owned(),
@@ -356,6 +456,23 @@ fn reason_line(
             "Visages non vérifiés : cette édition ne les détecte pas.".to_owned()
         }
     }
+}
+
+/// Types des valeurs que rend moins précises une correction (« lieu, âge »),
+/// triés et sans doublon ; aucun pour une correction qui masque.
+fn fix_kinds(st: &AnonymizeState, fix: &Fix) -> Vec<String> {
+    let ids: Vec<usize> = match fix {
+        Fix::GeneralizeMany { items } => items.iter().map(|(id, _)| *id).collect(),
+        Fix::Generalize { value_id, .. } => vec![*value_id],
+        _ => Vec::new(),
+    };
+    let mut kinds: Vec<String> = ids
+        .iter()
+        .filter_map(|id| st.candidate(*id).map(|c| kind_word(c.kind)))
+        .collect();
+    kinds.sort();
+    kinds.dedup();
+    kinds
 }
 
 /// Correction en clair (valeurs affichées à l'écran seulement).
@@ -371,12 +488,7 @@ pub fn fix_label(st: &AnonymizeState, fix: &Fix) -> String {
             value(*value_id)
         ),
         Fix::GeneralizeMany { items } => {
-            let mut kinds: Vec<String> = items
-                .iter()
-                .filter_map(|(id, _)| st.candidate(*id).map(|c| kind_word(c.kind)))
-                .collect();
-            kinds.sort();
-            kinds.dedup();
+            let kinds = fix_kinds(st, fix);
             let what = if items.len() == 1 {
                 "Rendre moins précise 1 valeur".to_owned()
             } else {
@@ -396,7 +508,7 @@ pub fn fix_label(st: &AnonymizeState, fix: &Fix) -> String {
     }
 }
 
-/// Un sujet en échec, tel que l'écran le montre.
+/// Un point à corriger, tel que l'écran le montre.
 #[derive(Clone, PartialEq)]
 pub struct SubjectView {
     pub subject: SubjectRef,
@@ -405,15 +517,13 @@ pub struct SubjectView {
     pub criteria: Vec<Criterion>,
     /// Une phrase par échec.
     pub reasons: Vec<String>,
-    /// « 3 indices visibles : fonction, société, âge. »
+    /// « Indices encore lisibles : fonction, société, âge. »
     pub clues: Option<String>,
-    /// « Groupe estimé : 1 personne. » (si aucune raison ne le dit déjà).
+    /// « Environ 1 personne correspond à ces indices. » (si aucune raison ne
+    /// le dit déjà).
     pub group: Option<String>,
     /// Corrections, la conseillée d'abord, avec leur libellé.
     pub fixes: Vec<(Fix, String)>,
-    /// Groupe d'un tableau sans correction propre : celle d'un autre groupe
-    /// du même tableau (rendre une colonne moins précise) le corrige aussi.
-    pub fixed_with_table: bool,
 }
 
 impl fmt::Debug for SubjectView {
@@ -427,37 +537,68 @@ impl fmt::Debug for SubjectView {
     }
 }
 
-/// Un sujet par échec, dans l'ordre des échecs.
+/// Un point par correction. Un tableau reçoit une seule correction pour tous
+/// ses petits groupes, portée par le premier ; les autres petits groupes du
+/// même tableau n'en font qu'un avec lui (« patients.xlsx · Patients
+/// (7 lignes) »).
 pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
     let a = &assessed.assessment;
     let k_min = a.settings.k_min;
-    let mut out: Vec<SubjectView> = Vec::new();
+    // Tableau et petit groupe qui porte sa correction.
+    let mut carriers: Vec<(usize, &SubjectRef)> = Vec::new();
     for f in &a.failures {
-        let i = match out.iter().position(|s| s.subject == f.subject) {
+        if let (FailureReason::SmallGroup { .. }, SubjectRef::TableGroup { table, .. }) =
+            (&f.reason, &f.subject)
+            && !f.fixes.is_empty()
+            && !carriers.iter().any(|(t, _)| t == table)
+        {
+            carriers.push((*table, &f.subject));
+        }
+    }
+    let mut out: Vec<SubjectView> = Vec::new();
+    // Taille des petits groupes de chaque point, dans le même ordre que `out`.
+    let mut small: Vec<Vec<u64>> = Vec::new();
+    for f in &a.failures {
+        let subject = match (&f.reason, &f.subject) {
+            (FailureReason::SmallGroup { .. }, SubjectRef::TableGroup { table, .. })
+                if f.fixes.is_empty() =>
+            {
+                carriers
+                    .iter()
+                    .find(|(t, _)| t == table)
+                    .map_or(&f.subject, |(_, s)| *s)
+            }
+            _ => &f.subject,
+        };
+        let i = match out.iter().position(|s| s.subject == *subject) {
             Some(i) => i,
             None => {
                 out.push(SubjectView {
-                    subject: f.subject.clone(),
-                    label: subject_label(st, assessed, &f.subject),
+                    subject: subject.clone(),
+                    label: String::new(),
                     criteria: Vec::new(),
                     reasons: Vec::new(),
                     clues: None,
                     group: None,
                     fixes: Vec::new(),
-                    fixed_with_table: false,
                 });
+                small.push(Vec::new());
                 out.len().saturating_sub(1)
             }
         };
-        let Some(view) = out.get_mut(i) else {
+        let (Some(view), Some(sizes)) = (out.get_mut(i), small.get_mut(i)) else {
             continue;
         };
         if !view.criteria.contains(&f.criterion) {
             view.criteria.push(f.criterion);
         }
-        let reason = reason_line(assessed, &f.subject, &f.reason, k_min);
-        if !view.reasons.contains(&reason) {
-            view.reasons.push(reason);
+        if let FailureReason::SmallGroup { estimate } = f.reason {
+            sizes.push(estimate);
+        } else {
+            let reason = reason_line(assessed, &f.subject, &f.reason);
+            if !view.reasons.contains(&reason) {
+                view.reasons.push(reason);
+            }
         }
         for fix in &f.fixes {
             if !view.fixes.iter().any(|(x, _)| x == fix) {
@@ -465,53 +606,81 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
             }
         }
     }
-    for view in &mut out {
+    for (view, sizes) in out.iter_mut().zip(&small) {
         view.criteria.sort();
-        let Some(report) = a.subjects.iter().find(|s| s.subject == view.subject) else {
+        let is_table = matches!(view.subject, SubjectRef::TableGroup { .. });
+        if !sizes.is_empty() {
+            view.reasons
+                .insert(0, small_group_line(is_table, sizes, k_min));
+        }
+        let report = a.subjects.iter().find(|s| s.subject == view.subject);
+        let rows = if sizes.is_empty() {
+            report.and_then(|r| r.group_estimate)
+        } else {
+            Some(sizes.iter().sum())
+        };
+        let rows = if is_table { rows } else { None };
+        view.label = subject_label(st, assessed, &view.subject, rows);
+        let Some(report) = report else {
             continue;
         };
-        // Types des indices, sans « autre » (colonne sans type connu).
-        let mut kinds: Vec<EntityKind> = Vec::new();
-        for (k, _) in &report.clues {
-            if !kinds.contains(k) && *k != EntityKind::Autre {
-                kinds.push(*k);
+        // Types des indices, sans « autre ». Une colonne de tableau sans type
+        // connu (« autre ») prend le type de la valeur détectée dans ses cellules :
+        // c'est lui que dit aussi la correction (« lieu, âge »).
+        let mut names: Vec<String> = Vec::new();
+        for (k, id) in &report.clues {
+            let kind = if *k == EntityKind::Autre {
+                st.candidate(*id).map(|c| c.kind)
+            } else {
+                Some(*k)
+            };
+            if let Some(kind) = kind.filter(|k| *k != EntityKind::Autre) {
+                let name = kind_word(kind);
+                if !names.contains(&name) {
+                    names.push(name);
+                }
             }
         }
-        let count = count_label(report.clues.len(), "indice visible", "indices visibles");
-        if !kinds.is_empty() {
-            let names: Vec<String> = kinds.iter().map(|k| kind_word(*k)).collect();
-            view.clues = Some(format!("{count} : {}.", names.join(", ")));
-        } else if !report.clues.is_empty() {
-            view.clues = Some(format!("{count}."));
+        // Aucun type lisible dans les indices (colonnes de tableau sans type, dont
+        // les valeurs sont déjà masquées par des balises) : ceux que la
+        // correction rend moins précis, les mêmes mots que le libellé de la
+        // correction.
+        if names.is_empty() {
+            names = view
+                .fixes
+                .iter()
+                .flat_map(|(fix, _)| fix_kinds(st, fix))
+                .collect();
+            names.sort();
+            names.dedup();
         }
-        let said = view.reasons.iter().any(|r| r.starts_with("Groupe"));
-        if let (Some(n), false) = (report.group_estimate, said) {
-            let n = usize::try_from(n).unwrap_or(usize::MAX);
-            view.group = Some(format!(
-                "Groupe estimé : {}.",
-                count_label(n, "personne", "personnes")
+        if let [one] = names.as_slice() {
+            view.clues = Some(format!("Indice encore lisible : {one}."));
+        } else if !names.is_empty() {
+            view.clues = Some(format!("Indices encore lisibles : {}.", names.join(", ")));
+        } else if !report.clues.is_empty() {
+            view.clues = Some(format!(
+                "{}.",
+                count_label(
+                    report.clues.len(),
+                    "indice encore lisible",
+                    "indices encore lisibles"
+                )
             ));
         }
-    }
-    // Un tableau reçoit une seule correction de colonne, portée par l'un de
-    // ses groupes : elle corrige aussi les autres.
-    let tables_with_fix: Vec<usize> = out
-        .iter()
-        .filter(|v| !v.fixes.is_empty())
-        .filter_map(|v| match v.subject {
-            SubjectRef::TableGroup { table, .. } => Some(table),
-            _ => None,
-        })
-        .collect();
-    for view in &mut out {
-        if let SubjectRef::TableGroup { table, .. } = view.subject {
-            view.fixed_with_table = view.fixes.is_empty() && tables_with_fix.contains(&table);
+        if let (Some(n), false, true) = (report.group_estimate, is_table, sizes.is_empty()) {
+            let n = usize::try_from(n).unwrap_or(usize::MAX);
+            view.group = Some(if n == 1 {
+                "Environ 1 personne correspond à ces indices.".to_owned()
+            } else {
+                format!("Environ {n} personnes correspondent à ces indices.")
+            });
         }
     }
     out
 }
 
-/// « Ce que l'IA pourrait deviner » : pour chaque personne isolable ou liée à
+/// « Ce que l'IA pourrait deviner » : pour chaque personne repérable ou liée à
 /// une donnée sensible, les indices restés lisibles, en une phrase.
 pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
     let a = &assessed.assessment;
@@ -534,14 +703,21 @@ pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
                 }
             }
         }
-        let label = subject_label(st, assessed, &s.subject);
-        out.push(match items.as_slice() {
-            [] => format!("{label} : aucun indice lisible, mais la personne reste isolable."),
+        let rows = match s.subject {
+            SubjectRef::TableGroup { .. } => s.group_estimate,
+            _ => None,
+        };
+        let label = subject_label(st, assessed, &s.subject, rows);
+        let line = match items.as_slice() {
+            [] => format!("{label} : aucun indice lisible, mais la personne reste repérable."),
             [one] => format!("{label} : {one} reste lisible."),
             [rest @ .., last] => {
                 format!("{label} : {} et {last} restent lisibles.", rest.join(", "))
             }
-        });
+        };
+        if !out.contains(&line) {
+            out.push(line);
+        }
     }
     out
 }
@@ -599,6 +775,7 @@ pub fn says_anonymous(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::service::TableName;
     use crate::ui::state::anonymize::tests::{assess_now, engine};
     use crate::ui::state::files::FileEntry;
     use anon_core::{Approach, Failure, Session, SubjectReport};
@@ -628,15 +805,9 @@ mod tests {
     #[test]
     fn verdict_lines_follow_the_vocabulary() {
         let one = assessment(Verdict::Reidentifiable { subjects: 1 }, Vec::new());
-        assert_eq!(
-            verdict_line(&one),
-            "1 personne reste reconnaissable. Corrigez-la avant l'envoi."
-        );
+        assert_eq!(verdict_line(&one), "1 personne reste reconnaissable.");
         let three = assessment(Verdict::Reidentifiable { subjects: 3 }, Vec::new());
-        assert_eq!(
-            verdict_line(&three),
-            "3 personnes restent reconnaissables. Corrigez-les avant l'envoi."
-        );
+        assert_eq!(verdict_line(&three), "3 personnes restent reconnaissables.");
         let ok = assessment(Verdict::Anonymous, Vec::new());
         assert_eq!(
             verdict_line(&ok),
@@ -650,15 +821,37 @@ mod tests {
             verdict_line(&lite),
             "Évaluation non concluante : visages non vérifiés (édition Lite)."
         );
-        assert_eq!(
-            short_line(Some(&one)),
-            "Bilan : 1 personne reste reconnaissable"
-        );
-        assert_eq!(short_line(None), "Bilan : évaluation en cours…");
-        // « Masquer pour l'IA » : le verdict n'empêche pas d'envoyer.
-        let note = verdict_note(Goal::Mask, &one);
+        // « Masquer pour l'IA », rien à corriger automatiquement : le verdict
+        // n'empêche pas d'envoyer.
+        let note = verdict_note(Goal::Mask, &one, false);
         assert!(note.contains("Vous pouvez envoyer") && note.contains("clé de restauration"));
-        assert!(verdict_note(Goal::Anonymize, &one).contains("_masque_sans_cle"));
+        assert!(verdict_note(Goal::Anonymize, &one, false).contains("_masque_sans_cle"));
+        // Des corrections restent à appliquer : un seul message, celui de
+        // « Tout corriger » ; jamais « corrigez » et « vous pouvez envoyer » ensemble.
+        let undo = crate::ui::shortcuts::UNDO.label();
+        assert_eq!(
+            verdict_note(Goal::Mask, &three, true),
+            format!("Tout corriger les rend moins précises ; vous pourrez annuler ({undo}).")
+        );
+        assert_eq!(
+            verdict_note(Goal::Mask, &one, true),
+            format!("Tout corriger la rend moins précise ; vous pourrez annuler ({undo}).")
+        );
+        assert!(verdict_note(Goal::Anonymize, &three, true).contains("Tout corriger"));
+        for goal in Goal::ALL {
+            for a in [&one, &three] {
+                let both = format!("{} {}", verdict_line(a), verdict_note(*goal, a, true));
+                assert!(!both.contains("Corrigez") && !both.contains("Vous pouvez envoyer"));
+            }
+        }
+        // Les corrections automatiques restantes se lisent dans l'évaluation.
+        let mut fixable = failure(FailureReason::FacesNotChecked);
+        assert!(!fixes_left(&one));
+        fixable.fixes = vec![anon_core::Fix::Mask { value_id: 1 }];
+        assert!(fixes_left(&assessment(
+            Verdict::Reidentifiable { subjects: 1 },
+            vec![fixable]
+        )));
     }
 
     #[test]
@@ -690,8 +883,8 @@ mod tests {
             for goal in Goal::ALL {
                 for text in [
                     verdict_line(a),
-                    verdict_note(*goal, a).to_owned(),
-                    short_line(Some(a)),
+                    verdict_note(*goal, a, false),
+                    verdict_note(*goal, a, true),
                 ] {
                     assert!(!says_anonymous(&text), "{text}");
                 }
@@ -703,7 +896,33 @@ mod tests {
         // Avec un verdict d'anonymat, l'objectif « Anonymiser définitivement »
         // annonce le suffixe `_anonyme`.
         let ok = assessment(Verdict::Anonymous, Vec::new());
-        assert!(says_anonymous(verdict_note(Goal::Anonymize, &ok)));
+        assert!(says_anonymous(&verdict_note(Goal::Anonymize, &ok, false)));
+    }
+
+    #[test]
+    fn the_verdict_has_a_short_form_that_says_the_same_thing() {
+        let line = |v| verdict_short(&assessment(v, Vec::new()));
+        assert_eq!(
+            line(Verdict::Reidentifiable { subjects: 3 }),
+            "3 personnes reconnaissables."
+        );
+        assert_eq!(
+            line(Verdict::Reidentifiable { subjects: 1 }),
+            "1 personne reconnaissable."
+        );
+        assert_eq!(line(Verdict::Anonymous), "Aucune personne reconnaissable.");
+        assert_eq!(line(Verdict::Inconclusive), "Évaluation non concluante.");
+        // Jamais plus long que la forme complète, et le mot « anonyme » reste
+        // réservé à un verdict qui le conclut.
+        for v in [
+            Verdict::Reidentifiable { subjects: 12 },
+            Verdict::Inconclusive,
+            Verdict::Anonymous,
+        ] {
+            let a = assessment(v, Vec::new());
+            assert!(verdict_short(&a).chars().count() <= verdict_line(&a).chars().count());
+            assert!(!says_anonymous(&verdict_short(&a)));
+        }
     }
 
     #[test]
@@ -718,25 +937,252 @@ mod tests {
         a.subjects = vec![report([true; 3]), report([false, true, false])];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "1 personne protégée · 1 isolable"
+            "1 personne sur 2 se distingue encore"
         );
         assert_eq!(
             criterion_line(&a, Criterion::Linkage),
-            "Aucun identifiant stable"
+            "Aucun numéro ni identifiant ne reste visible"
         );
         assert_eq!(
             criterion_line(&a, Criterion::Inference),
-            "1 personne isolable liée à une donnée sensible"
+            "1 personne repérable est liée à une donnée sensible"
         );
-        a.subjects = vec![report([true; 3]); 22];
+        a.subjects = vec![report([true; 3]); 7];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "22 personnes protégées · aucune isolable"
+            "Aucune des 7 personnes ne se distingue"
+        );
+        assert_eq!(
+            criterion_line(&a, Criterion::Inference),
+            "Aucune donnée sensible (santé, opinions, religion…) liée à une personne repérable"
+        );
+        a.subjects = vec![report([true; 3])];
+        assert_eq!(
+            criterion_line(&a, Criterion::Isolation),
+            "La personne ne se distingue pas"
+        );
+        // Échecs au pluriel, sur 12 personnes.
+        let mut failing = vec![report([false, false, false]); 3];
+        failing.extend(vec![report([true; 3]); 9]);
+        a.subjects = failing;
+        assert_eq!(
+            criterion_line(&a, Criterion::Isolation),
+            "3 personnes sur 12 se distinguent encore"
+        );
+        assert_eq!(
+            criterion_line(&a, Criterion::Linkage),
+            "3 personnes restent reliables par un numéro ou un identifiant"
+        );
+        assert_eq!(
+            criterion_line(&a, Criterion::Inference),
+            "3 personnes repérables sont liées à une donnée sensible"
+        );
+        a.subjects = vec![report([true, false, true]), report([true; 3])];
+        assert_eq!(
+            criterion_line(&a, Criterion::Linkage),
+            "1 personne reste reliable par un numéro ou un identifiant"
         );
         a.subjects.clear();
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
             "Aucune personne à évaluer"
+        );
+    }
+
+    #[test]
+    fn criteria_speak_the_users_words_and_keep_the_cepd_term_in_the_hint() {
+        let words = [
+            (Criterion::Isolation, "Repérer quelqu'un", "isolement"),
+            (
+                Criterion::Linkage,
+                "Relier à d'autres fichiers",
+                "recoupement",
+            ),
+            (Criterion::Inference, "Deviner une information", "déduction"),
+        ];
+        for (c, question, term) in words {
+            assert_eq!(criterion_question(c), question);
+            let hint = criterion_hint(c);
+            assert!(hint.contains(term) && hint.contains("lignes directrices 02/2026 du CEPD"));
+            assert!(!criterion_question(c).to_lowercase().contains(term));
+            assert!(!criterion_badge(c).to_lowercase().contains(term));
+        }
+        assert_eq!(criterion_badge(Criterion::Isolation), "Repérable");
+        assert_eq!(criterion_badge(Criterion::Linkage), "Reliable");
+        assert_eq!(criterion_badge(Criterion::Inference), "Donnée sensible");
+    }
+
+    /// Tableau « patients.xlsx · Patients », avec une colonne « Diagnostic ».
+    fn patients() -> Assessed {
+        Assessed {
+            revision: 0,
+            assessment: assessment(Verdict::Reidentifiable { subjects: 3 }, Vec::new()),
+            tables: vec![TableName {
+                file: "patients.xlsx".into(),
+                sheet: "Patients".into(),
+                headers: vec!["Sexe".into(), "Diagnostic".into()],
+            }],
+        }
+    }
+
+    fn group(group: usize) -> SubjectRef {
+        SubjectRef::TableGroup { table: 0, group }
+    }
+
+    fn small(group_of: usize, size: u64, fixes: Vec<Fix>) -> Failure {
+        Failure {
+            criterion: Criterion::Isolation,
+            subject: group(group_of),
+            reason: FailureReason::SmallGroup { estimate: size },
+            fixes,
+        }
+    }
+
+    fn table_report(group_of: usize, size: u64) -> SubjectReport {
+        SubjectReport {
+            subject: group(group_of),
+            clues: vec![(EntityKind::Age, 1), (EntityKind::Autre, 2)],
+            group_estimate: Some(size),
+            passed: [false, true, true],
+        }
+    }
+
+    #[test]
+    fn table_groups_with_the_same_fix_make_one_point() {
+        let st = AnonymizeState::default();
+        let fix = Fix::GeneralizeMany {
+            items: vec![(1, "50 à 59 ans".into())],
+        };
+        let mut assessed = patients();
+        assessed.assessment.failures = vec![
+            small(2, 1, vec![fix.clone()]),
+            small(4, 2, Vec::new()),
+            small(6, 3, Vec::new()),
+        ];
+        assessed.assessment.subjects =
+            vec![table_report(2, 1), table_report(4, 2), table_report(6, 3)];
+        let views = subjects(&st, &assessed);
+        assert_eq!(views.len(), 1, "une seule correction : un seul point");
+        let v = &views[0];
+        assert_eq!(v.label, "patients.xlsx · Patients (6 lignes)");
+        assert_eq!(v.fixes.len(), 1);
+        assert_eq!(
+            v.reasons,
+            [
+                "Ces 6 lignes ont une combinaison d'indices trop rare : il en faut au moins 5 \
+pareilles."
+            ]
+        );
+        assert_eq!(v.criteria, [Criterion::Isolation]);
+        assert_eq!(v.clues.as_deref(), Some("Indice encore lisible : âge."));
+        assert_eq!(v.group, None, "les lignes sont dans le nom du tableau");
+        // Aucun libellé ne dit « groupe » ni le rang d'un groupe.
+        let said = format!("{} {:?} {:?}", v.label, v.reasons, v.clues);
+        assert!(!said.to_lowercase().contains("groupe"), "{said}");
+    }
+
+    #[test]
+    fn a_lone_table_group_says_how_many_rows_share_the_clues() {
+        let st = AnonymizeState::default();
+        let mut assessed = patients();
+        assessed.assessment.failures = vec![small(0, 1, vec![Fix::Mask { value_id: 9 }])];
+        assessed.assessment.subjects = vec![table_report(0, 1)];
+        let v = &subjects(&st, &assessed)[0];
+        assert_eq!(v.label, "patients.xlsx · Patients (1 ligne)");
+        assert_eq!(
+            v.reasons,
+            ["1 ligne seule avec cette combinaison d'indices ; il en faut au moins 5 pareilles."]
+        );
+        assessed.assessment.failures = vec![small(0, 3, vec![Fix::Mask { value_id: 9 }])];
+        assessed.assessment.subjects = vec![table_report(0, 3)];
+        let v = &subjects(&st, &assessed)[0];
+        assert_eq!(v.label, "patients.xlsx · Patients (3 lignes)");
+        assert_eq!(
+            v.reasons,
+            [
+                "Seulement 3 lignes partagent cette combinaison d'indices ; il en faut au moins \
+5 pareilles."
+            ]
+        );
+    }
+
+    #[test]
+    fn groups_without_a_shared_fix_stay_separate_and_a_homogeneous_one_names_its_column() {
+        let st = AnonymizeState::default();
+        let mut assessed = patients();
+        // Aucune correction pour les petits groupes : rien à regrouper.
+        let homogeneous = Failure {
+            criterion: Criterion::Inference,
+            subject: group(4),
+            reason: FailureReason::HomogeneousGroup { column: 1 },
+            fixes: Vec::new(),
+        };
+        assessed.assessment.failures = vec![
+            small(2, 2, Vec::new()),
+            small(3, 4, Vec::new()),
+            homogeneous,
+        ];
+        assessed.assessment.subjects = vec![
+            table_report(2, 2),
+            table_report(3, 4),
+            SubjectReport {
+                passed: [true, true, false],
+                ..table_report(4, 6)
+            },
+        ];
+        let views = subjects(&st, &assessed);
+        assert_eq!(views.len(), 3);
+        assert_eq!(views[0].label, "patients.xlsx · Patients (2 lignes)");
+        assert_eq!(views[1].label, "patients.xlsx · Patients (4 lignes)");
+        assert_eq!(views[2].label, "patients.xlsx · Patients (6 lignes)");
+        assert_eq!(
+            views[2].reasons,
+            ["Toutes ces lignes ont la même valeur de « Diagnostic » : on la devine pour chacune."]
+        );
+        assert_eq!(views[2].criteria, [Criterion::Inference]);
+        // Sans nombre de lignes connu : le nom du tableau seul.
+        assessed.assessment.subjects.clear();
+        let views = subjects(&st, &assessed);
+        assert_eq!(views[2].label, "patients.xlsx · Patients");
+    }
+
+    #[test]
+    fn a_small_group_of_people_is_said_in_people() {
+        let reason = |n| small_group_line(false, &[n], 5);
+        assert_eq!(
+            reason(2),
+            "Environ 2 personnes correspondent à ces indices ; il en faut au moins 5 pour \
+qu'on ne puisse pas les repérer."
+        );
+        assert_eq!(
+            reason(1),
+            "Environ 1 personne correspond à ces indices ; il en faut au moins 5 pour \
+qu'on ne puisse pas la repérer."
+        );
+    }
+
+    #[test]
+    fn what_the_ai_could_guess_names_tables_without_a_group_number() {
+        let st = AnonymizeState::default();
+        let mut assessed = patients();
+        assessed.assessment.subjects = vec![
+            SubjectReport {
+                clues: Vec::new(),
+                ..table_report(2, 3)
+            },
+            SubjectReport {
+                clues: Vec::new(),
+                ..table_report(4, 3)
+            },
+        ];
+        let lines = guesses(&st, &assessed);
+        assert_eq!(
+            lines,
+            [
+                "patients.xlsx · Patients (3 lignes) : aucun indice lisible, mais la personne reste \
+repérable."
+            ],
+            "deux sujets au même libellé ne font qu'une ligne"
         );
     }
 
@@ -779,6 +1225,78 @@ mod tests {
         (s, session)
     }
 
+    /// Identifiant d'une valeur détectée de ce type dans le dossier fictif.
+    fn candidate_of(s: &AnonymizeState, kind: EntityKind) -> usize {
+        s.analysis
+            .as_ref()
+            .and_then(|a| a.candidates.iter().find(|c| c.kind == kind))
+            .map(|c| c.id)
+            .unwrap_or_else(|| panic!("aucune valeur de type {kind:?}"))
+    }
+
+    #[test]
+    fn a_table_point_names_its_clues_like_the_fix_does() {
+        // Les colonnes d'un tableau n'ont pas de type connu (« autre ») : le
+        // point nomme les types des valeurs détectées dans leurs cellules, comme
+        // la correction (« lieu, âge »), et non « 1 indice encore lisible ».
+        let (s, _) = folder();
+        let place = candidate_of(&s, EntityKind::Lieu);
+        let age = candidate_of(&s, EntityKind::Age);
+        let mut assessed = patients();
+        let report = |clues: Vec<(EntityKind, usize)>| SubjectReport {
+            clues,
+            ..table_report(2, 3)
+        };
+        assessed.assessment.failures = vec![small(2, 3, vec![Fix::Mask { value_id: 9 }])];
+        assessed.assessment.subjects = vec![report(vec![
+            (EntityKind::Autre, place),
+            (EntityKind::Autre, age),
+        ])];
+        let v = &subjects(&s, &assessed)[0];
+        assert_eq!(
+            v.clues.as_deref(),
+            Some("Indices encore lisibles : lieu, âge.")
+        );
+        // Un seul type, même sur plusieurs cellules : le singulier.
+        assessed.assessment.subjects = vec![report(vec![
+            (EntityKind::Autre, place),
+            (EntityKind::Autre, place),
+        ])];
+        let v = &subjects(&s, &assessed)[0];
+        assert_eq!(v.clues.as_deref(), Some("Indice encore lisible : lieu."));
+        // Type connu de la colonne : il est dit tel quel.
+        assessed.assessment.subjects = vec![report(vec![(EntityKind::Age, 1)])];
+        let v = &subjects(&s, &assessed)[0];
+        assert_eq!(v.clues.as_deref(), Some("Indice encore lisible : âge."));
+        // Aucun type dans les indices (une colonne sans type, ses valeurs déjà
+        // masquées) : ceux que la correction rend moins précis, comme son libellé.
+        let unknown = vec![(EntityKind::Autre, usize::MAX)];
+        let generalize = Fix::GeneralizeMany {
+            items: vec![
+                (place, "la province Nord".into()),
+                (age, "60 à 69 ans".into()),
+            ],
+        };
+        assessed.assessment.failures = vec![small(2, 3, vec![generalize])];
+        assessed.assessment.subjects = vec![report(unknown.clone())];
+        let v = &subjects(&s, &assessed)[0];
+        assert_eq!(
+            v.clues.as_deref(),
+            Some("Indices encore lisibles : lieu, âge.")
+        );
+        assert!(v.fixes[0].1.ends_with("(lieu, âge)"), "{}", v.fixes[0].1);
+        // Aucun type connu nulle part : seulement le nombre.
+        assessed.assessment.failures = vec![small(2, 3, vec![Fix::Mask { value_id: 9 }])];
+        assessed.assessment.subjects = vec![report(unknown)];
+        let v = &subjects(&s, &assessed)[0];
+        assert_eq!(v.clues.as_deref(), Some("1 indice encore lisible."));
+        // Les valeurs ne sont jamais dites, seulement leurs types.
+        assert!(
+            !format!("{:?}", v.clues).contains("Farino"),
+            "types seulement"
+        );
+    }
+
     #[test]
     fn a_subject_per_failure_with_clues_and_fixes() {
         let (mut s, _) = folder();
@@ -796,7 +1314,7 @@ mod tests {
         assert!(person.label.starts_with("[PERSONNE_"), "{}", person.label);
         assert!(!person.criteria.is_empty() && !person.reasons.is_empty());
         let clues = person.clues.as_deref().unwrap_or_default();
-        assert!(clues.contains("indices visibles"), "{clues}");
+        assert!(clues.starts_with("Indices encore lisibles : "), "{clues}");
         assert!(
             !clues.contains("Farino"),
             "types et nombre, pas les valeurs"

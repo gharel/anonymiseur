@@ -1,8 +1,8 @@
-//! Navigation : étapes du dossier, palette de commandes, sélecteur segmenté,
-//! menus en pilule, filtres, thème.
+//! Navigation : étapes du dossier, puce du dossier, sélecteur segmenté, menus
+//! en pilule, filtres, thème.
 
-use super::{Icon, keycap_size, paint_keycap};
-use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette, radius};
+use super::Icon;
+use crate::ui::theme::{CONTROL_SM, Weight, font, palette, radius};
 use egui::{
     Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
@@ -15,8 +15,6 @@ pub struct StepItem<'a> {
     pub current: bool,
     /// Étape inaccessible : la raison, en infobulle.
     pub blocked: Option<&'a str>,
-    /// Raccourci rappelé en infobulle.
-    pub shortcut: Option<&'a str>,
 }
 
 /// Écart entre deux étapes (chevron compris).
@@ -111,10 +109,9 @@ impl<'a> StepBar<'a> {
                         StrokeKind::Outside,
                     );
                 }
-                let tip = match (s.blocked, s.shortcut) {
-                    (Some(why), _) => why.to_owned(),
-                    (None, Some(k)) => format!("Aller à l'étape {} ({k})", s.label),
-                    (None, None) => format!("Aller à l'étape {}", s.label),
+                let tip = match s.blocked {
+                    Some(why) => why.to_owned(),
+                    None => format!("Aller à l'étape {}", s.label),
                 };
                 let response = if enabled {
                     response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -139,63 +136,160 @@ impl<'a> StepBar<'a> {
     }
 }
 
-/// Largeur minimale du bouton de la palette, avec son libellé.
-const COMMAND_MIN_W: f32 = 220.0;
+/// Identifiant de la puce du dossier.
+fn chip_id() -> egui::Id {
+    egui::Id::unique("puce-dossier")
+}
 
-/// Bouton de l'en-tête qui ouvre la palette de commandes : loupe,
-/// « Commandes » et la touche. `compact` : sans le mot, pour les fenêtres étroites.
-pub fn command_button(ui: &mut Ui, shortcut: &str, compact: bool) -> Response {
+/// Identifiant du panneau de la puce, pour l'ouvrir sans clic sur la puce (le
+/// Bilan le fait avec « Changer »).
+pub fn chip_popup_id() -> egui::Id {
+    chip_id().with("popup")
+}
+
+/// Marges de la puce, chevron compris.
+const CHIP_PAD: f32 = 14.0;
+const CHIP_CHEVRON: f32 = 16.0;
+
+/// Largeur d'une puce portant `text`.
+pub fn chip_width(ui: &Ui, text: &str) -> f32 {
     let p = palette();
-    let galley = ui.painter().layout_no_wrap(
-        "Commandes".to_owned(),
-        font(Weight::Regular, p.text_sm),
-        p.text_secondary,
+    let g = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        font(Weight::Semibold, p.text_sm),
+        p.heading,
     );
-    let kbd = keycap_size(ui, shortcut);
-    let pad = 12.0;
-    let icon = 18.0;
-    let width = if compact {
-        pad + icon + 8.0 + kbd.x + 8.0
-    } else {
-        (pad + icon + 8.0 + galley.size().x + 16.0 + kbd.x + 8.0).max(COMMAND_MIN_W)
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, CONTROL_MD), Sense::click());
-    let name = format!("Palette de commandes ({shortcut})");
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+    CHIP_PAD + g.size().x + 6.0 + CHIP_CHEVRON + CHIP_PAD
+}
+
+/// Puce « texte ▾ » de l'en-tête : une pilule qui ouvre un panneau. `name` est
+/// son nom pour les lecteurs d'écran. Le panneau se construit avec
+/// `egui::Popup::menu(&réponse)`.
+pub fn chip(ui: &mut Ui, text: &str, name: &str) -> Response {
+    let p = palette();
+    let width = chip_width(ui, text);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_SM), Sense::hover());
+    let response = ui.interact(rect, chip_id(), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, name));
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         ui.painter().rect(
             rect,
-            radius(p.radius_md),
+            radius(p.radius_full),
             if hovered { p.hover } else { p.surface },
             Stroke::new(1.0, if hovered { p.accent } else { p.border_input }),
             StrokeKind::Inside,
         );
-        let mut x = rect.min.x + pad;
-        Icon::Search.paint(
+        let g = ui.painter().layout_no_wrap(
+            text.to_owned(),
+            font(Weight::Semibold, p.text_sm),
+            p.heading,
+        );
+        let cy = rect.center().y;
+        let x = rect.min.x + CHIP_PAD;
+        let gw = g.size().x;
+        ui.painter()
+            .galley(pos2(x, cy - g.size().y / 2.0), g, p.heading);
+        Icon::ChevronDown.paint(
             ui,
-            Rect::from_center_size(pos2(x + icon / 2.0, rect.center().y), Vec2::splat(icon)),
+            Rect::from_center_size(
+                pos2(x + gw + 6.0 + CHIP_CHEVRON / 2.0, cy),
+                Vec2::splat(CHIP_CHEVRON),
+            ),
             p.text_secondary,
         );
-        x += icon + 8.0;
-        if !compact {
-            let gy = rect.center().y - galley.size().y / 2.0;
-            ui.painter().galley(pos2(x, gy), galley, p.text_secondary);
-        }
-        let k = Rect::from_center_size(pos2(rect.max.x - 8.0 - kbd.x / 2.0, rect.center().y), kbd);
-        paint_keycap(ui, k, shortcut, false, true);
         if response.has_focus() {
             ui.painter().rect_stroke(
                 rect.expand(2.0),
-                radius(p.radius_md + 2.0),
+                radius(p.radius_full),
                 Stroke::new(2.0, p.border_focus),
                 StrokeKind::Outside,
             );
         }
     }
-    response
-        .on_hover_text(format!("Toutes les actions, par recherche ({shortcut})"))
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Titre d'un groupe de choix d'un panneau.
+pub fn menu_heading(ui: &mut Ui, text: &str) {
+    let p = palette();
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        ui.label(super::spaced_job(
+            &text.to_uppercase(),
+            font(Weight::Semibold, p.text_xs),
+            p.text_secondary,
+            0.08,
+        ));
+    });
+}
+
+/// Ligne d'un menu : un choix exclusif (coche si `selected`), ou une action
+/// (`icon`, sans coche). Renvoie la réponse de la ligne.
+pub fn menu_row(
+    ui: &mut Ui,
+    label: &str,
+    selected: bool,
+    icon: Option<Icon>,
+    enabled: bool,
+) -> Response {
+    let p = palette();
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), sense);
+    let name = label.to_owned();
+    if icon.is_some() {
+        row.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &name));
+    } else {
+        row.widget_info(|| WidgetInfo::selected(Role::MenuItemRadio, enabled, selected, &name));
+    }
+    if enabled && (row.hovered() || row.has_focus()) {
+        ui.painter().rect_filled(rect, radius(p.radius_sm), p.hover);
+    }
+    let ink = if !enabled {
+        p.text_secondary
+    } else if selected {
+        p.accent
+    } else {
+        p.text
+    };
+    let weight = if selected {
+        Weight::Semibold
+    } else {
+        Weight::Regular
+    };
+    let mut x = rect.min.x + 12.0;
+    if let Some(icon) = icon {
+        icon.paint(
+            ui,
+            Rect::from_center_size(pos2(x + 8.0, rect.center().y), Vec2::splat(16.0)),
+            ink,
+        );
+        x += 24.0;
+    }
+    ui.painter().text(
+        pos2(x, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font(weight, p.text_sm),
+        ink,
+    );
+    if selected {
+        Icon::Check.paint(
+            ui,
+            Rect::from_center_size(pos2(rect.max.x - 16.0, rect.center().y), Vec2::splat(16.0)),
+            p.accent,
+        );
+    }
+    if enabled {
+        row.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        row
+    }
 }
 
 /// Pilule « Libellé : valeur ▾ » qui ouvre un menu de choix exclusifs.

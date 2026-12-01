@@ -83,6 +83,14 @@ const TITLES_SOLO: &[&str] = &[
     r"(?:vice[- ])?pr[ée]sident(?:e|\(e\))?",
     r"(?:pdg|dg|daf|drh|dsi)\b",
     r"comptable",
+    // Fonctions uniques dans un lieu (voir `anon_dict::is_unique_role`).
+    r"maire",
+    r"pr[ée]f(?:et|[èe]te)",
+    r"haut[- ]commissaire",
+    r"proviseur(?:e)?",
+    r"procureur(?:e)?",
+    r"b[âa]tonni(?:er|[èe]re)",
+    r"recteur|rectrice",
     r"notaire",
     r"m[ée]decin",
     r"avocat(?:e|\(e\))?",
@@ -820,6 +828,9 @@ mod tests {
         let k = EntityKind::Fonction;
         assert_found("Le gérant a signé.", k, "gérant");
         assert_found("gérante", k, "gérante");
+        assert_found("le maire de Païta", k, "maire");
+        assert_found("La préfète a signé.", k, "préfète");
+        assert_found("le haut-commissaire", k, "haut-commissaire");
         assert_found("responsable technique", k, "responsable technique");
         assert_found(
             "la directrice des ressources humaines.",
@@ -867,6 +878,9 @@ mod tests {
             "responsable a signé",
             "directeur de Nautilus",
             "gérants",
+            "les maires",
+            "la mairie",
+            "Marie Lemaire",
             "dgfip",
             "le chef est là",
             "cheffe",

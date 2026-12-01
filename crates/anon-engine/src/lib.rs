@@ -26,7 +26,7 @@ mod structure;
 
 pub use analysis::{
     Analysis, AnalyzeOptions, AnalyzedImage, CONTEXT_CHARS, Candidate, FileAnalysis, ImageMask,
-    SELECT_MIN_CONFIDENCE, is_ambiguous,
+    SELECT_MIN_CONFIDENCE, is_ambiguous, leaves_visible_by_default,
 };
 pub use document::{DocBlock, DocumentView, Span};
 pub use engine::{

@@ -1,7 +1,7 @@
 //! Outils partagés des tests d'intégration du moteur.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use anon_core::{BlockRole, EntityKind, Handler, Profile, Session, TextBlock};
+use anon_core::{BlockRole, EntityKind, Goal, Handler, Profile, Session, TextBlock};
 use anon_engine::{Analysis, AnalyzeOptions, Engine, InputFile, NoProgress};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -98,6 +98,14 @@ pub fn opts(profile: Profile) -> AnalyzeOptions {
 
 pub fn analyze(engine: &Engine, files: &[InputFile], profile: Profile) -> Analysis {
     engine.analyze(files, &opts(profile), &Session::new(), &NoProgress)
+}
+
+/// Analyse pour un objectif : il décide de la sélection par défaut des postes
+/// (visibles avec « Masquer pour l'IA », masqués avec « Anonymiser »).
+pub fn analyze_for(engine: &Engine, files: &[InputFile], profile: Profile, goal: Goal) -> Analysis {
+    let mut session = Session::new();
+    session.goal = goal;
+    engine.analyze(files, &opts(profile), &session, &NoProgress)
 }
 
 /// Clé « écrasée » : pliée, lettres et chiffres seulement.

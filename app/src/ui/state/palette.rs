@@ -30,7 +30,8 @@ pub enum Action {
     CopyInstruction,
     Find,
     Shortcuts,
-    NewSession,
+    /// Fermer le dossier (après confirmation) : l'accueil, sans décision ni clé.
+    CloseDossier,
     /// Bilan : appliquer toutes les corrections proposées.
     FixAll,
     /// Presse-papiers express : masquer ou restaurer le texte copié.
@@ -101,6 +102,8 @@ const NOTHING_TO_UNDO: &str = "Aucune décision à annuler.";
 const NOTHING_TO_REDO: &str = "Aucune décision à rétablir.";
 const FIND_ONLY_IN_VERIFY: &str = "La recherche porte sur le tableau de l'étape Vérifier.";
 const ALREADY_HOME: &str = "Vous êtes déjà à l'accueil.";
+/// Raison : aucun dossier à fermer.
+pub const NO_DOSSIER: &str = "Aucun dossier ouvert.";
 /// Raison : le bilan ne propose aucune correction.
 pub const NOTHING_TO_FIX: &str = "Le bilan ne propose aucune correction.";
 /// Raison : aucune clé ouverte pour restaurer le presse-papiers.
@@ -111,17 +114,15 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     let f = &c.facts;
     let busy = f.busy.then_some(super::workspace::BUSY);
     let mut v = Vec::new();
-    for (i, step) in Step::ALL.iter().enumerate() {
-        let mut e = Entry::new(
-            Action::GoTo(*step),
-            format!("Aller à l'étape {}", step.label()),
-            "étape aller dossier",
-        )
-        .blocked(blocker(*step, c.goal, f));
-        if let Some(s) = shortcuts::STEPS.get(i) {
-            e = e.key(*s);
-        }
-        v.push(e);
+    for step in Step::ALL {
+        v.push(
+            Entry::new(
+                Action::GoTo(step),
+                format!("Aller à l'étape {}", step.label()),
+                "étape aller dossier",
+            )
+            .blocked(blocker(step, c.goal, f)),
+        );
     }
     let next = match c.screen {
         Screen::Folder => c
@@ -162,7 +163,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
             "Coller un texte comme document",
             "presse-papiers texte libre coller",
         )
-        .key(shortcuts::PASTE_TEXT)
+        .key(shortcuts::PASTE)
         .blocked(busy),
     );
     v.push(
@@ -229,7 +230,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
             "Rétablir la décision annulée",
             "rétablir refaire",
         )
-        .key(shortcuts::REDO)
+        .key(shortcuts::REDO_ALT)
         .blocked((!c.can_redo).then_some(NOTHING_TO_REDO).or(busy)),
     );
     v.push(
@@ -246,13 +247,13 @@ pub fn entries(c: &Context) -> Vec<Entry> {
             "Coller la réponse de l'IA et la restaurer",
             "réponse restaurer coller presse-papiers",
         )
-        .key(shortcuts::PASTE_RESPONSE)
+        .key(shortcuts::PASTE)
         .blocked(blocker(Step::Response, c.goal, f)),
     );
     v.push(Entry::new(
         Action::CopyInstruction,
-        "Copier la consigne pour l'IA",
-        "consigne prompt instructions balises",
+        "Copier l'explication pour l'IA",
+        "explication consigne prompt instructions balises",
     ));
     let find = (c.screen != Screen::Folder || c.step != Step::Verify || !f.analyzed)
         .then_some(FIND_ONLY_IN_VERIFY);
@@ -275,11 +276,11 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     );
     v.push(
         Entry::new(
-            Action::NewSession,
-            "Nouvelle session",
-            "recommencer vider oublier dossier clé mémoire",
+            Action::CloseDossier,
+            "Fermer le dossier",
+            "recommencer vider oublier effacer nouveau dossier clé mémoire",
         )
-        .blocked(busy),
+        .blocked(busy.or((f.documents == 0 && !f.key).then_some(NO_DOSSIER))),
     );
     for a in express::Action::ALL {
         let mut e = Entry::new(
@@ -478,7 +479,7 @@ mod tests {
             Action::CopyInstruction,
             Action::Find,
             Action::Shortcuts,
-            Action::NewSession,
+            Action::CloseDossier,
             Action::FixAll,
             Action::Clipboard(express::Action::Mask),
             Action::Clipboard(express::Action::Restore),
@@ -490,10 +491,23 @@ mod tests {
             find(Action::Undo).and_then(|e| e.shortcut.clone()),
             Some(shortcuts::UNDO.label())
         );
-        assert_eq!(
-            find(Action::GoTo(Step::Send)).and_then(|e| e.shortcut.clone()),
-            Some(shortcuts::STEPS[2].label())
+        // Plus de raccourci pour aller à une étape : les étapes se cliquent.
+        assert!(
+            Step::ALL
+                .iter()
+                .all(|s| find(Action::GoTo(*s)).is_some_and(|e| e.shortcut.is_none()))
         );
+        assert_eq!(
+            find(Action::Redo).and_then(|e| e.shortcut.clone()),
+            Some(shortcuts::REDO_ALT.label())
+        );
+        // Ctrl+V : un texte devient un document, ou la réponse de l'IA.
+        for a in [Action::PasteText, Action::PasteResponse] {
+            assert_eq!(
+                find(a).and_then(|e| e.shortcut.clone()),
+                Some(shortcuts::PASTE.label())
+            );
+        }
         assert!(list.iter().all(|e| !e.label.contains("anonyme")));
         assert_eq!(
             find(Action::Clipboard(express::Action::Mask)).and_then(|e| e.shortcut.clone()),
@@ -551,6 +565,27 @@ mod tests {
         );
         assert!(get(Action::SetGoal(Goal::Mask)).is_some_and(|e| !e.enabled()));
         assert!(get(Action::SetGoal(Goal::Anonymize)).is_some_and(|e| e.enabled()));
+    }
+
+    #[test]
+    fn close_dossier_needs_an_open_dossier() {
+        let get = |c: &Context| {
+            entries(c)
+                .into_iter()
+                .find(|e| e.action == Action::CloseDossier)
+                .unwrap()
+        };
+        let open = get(&ctx());
+        assert_eq!(open.label, "Fermer le dossier");
+        assert!(open.enabled());
+        let mut empty = ctx();
+        empty.facts = FolderFacts::default();
+        assert_eq!(get(&empty).blocker, Some(NO_DOSSIER));
+        let mut busy = ctx();
+        busy.facts.busy = true;
+        assert_eq!(get(&busy).blocker, Some(super::super::workspace::BUSY));
+        // L'ancien libellé a disparu de la palette.
+        assert!(entries(&ctx()).iter().all(|e| !e.label.contains("session")));
     }
 
     #[test]

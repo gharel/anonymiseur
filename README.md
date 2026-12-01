@@ -13,11 +13,11 @@ Il s'adresse aux apprenants et aux formateurs qui veulent utiliser une IA sur de
 
 ## Le parcours
 
-1. **Déposer.** Glissez vos fichiers dans la fenêtre, ou collez un texte (Ctrl+V) : il devient un document du dossier de travail.
-2. **Vérifier.** Le texte du document s'affiche, chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. La file « À décider » présente les cas douteux un par un (M masque, G garde, J et K passent au suivant ou au précédent). Sélectionnez un passage pour le masquer partout. Le tableau de la version 1 reste accessible par « Vue tableau ».
-3. **Bilan.** Pour le destinataire choisi (assistant IA grand public, IA de votre organisation, partage externe, publication), l'outil évalue l'isolement, le recoupement et la déduction, personne par personne. Chaque échec vient avec sa correction : masquer, rendre moins précis (une commune devient un département, un âge une tranche), supprimer quelques lignes d'un tableau, masquer un visage. « Tout corriger » applique les corrections conseillées ; Ctrl+Z les annule.
-4. **Envoyer.** L'outil produit les fichiers, vérifie qu'aucune valeur masquée n'y subsiste (sinon il ne les crée pas), puis propose de copier le texte avec la consigne pour l'IA. La clé de restauration est enregistrée dans `Documents\Anonymiseur\Clés`, protégée par une phrase de passe générée ou la vôtre. La fiche d'évaluation (Markdown ou PDF) garde la trace de ce qui a été fait.
-5. **Réponse.** Collez la réponse de l'IA (Ctrl+Maj+V) : elle s'affiche à côté de sa version restaurée. Les balises que l'IA a légèrement abîmées (`[Personne 1]`, `[personne_2]`) sont reconnues ; une balise inconnue est signalée et laissée intacte. Copiez le résultat ou enregistrez-le en `.md` ou `.docx`.
+1. **Déposer.** Glissez vos fichiers dans la fenêtre, ou collez un texte (Ctrl+V) : il devient un document du dossier de travail. Une fois le dossier ouvert, la puce de l'en-tête (« Masquer pour l'IA · Assistant IA grand public ») donne accès à l'objectif, au destinataire et à « Fermer le dossier » ; les étapes, « Annuler » (Ctrl+Z) et la recherche de commandes (Ctrl+K) sont dans le même en-tête.
+2. **Vérifier.** Le texte du document s'affiche, chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. La file « À décider » présente les cas douteux un par un (M masque, V laisse visible, S et P passent à la suivante ou à la précédente). Sélectionnez un passage pour le masquer partout. Le tableau de la version 1 reste accessible par « Vue tableau ».
+3. **Bilan.** Pour le destinataire choisi dans la puce de l'en-tête (assistant IA grand public, IA de votre organisation, partage externe, publication ; « Changer » le rouvre), l'outil évalue l'isolement, le recoupement et la déduction, personne par personne. Chaque échec vient avec sa correction : masquer, rendre moins précis (une commune devient un département, un âge une tranche), supprimer quelques lignes d'un tableau, masquer un visage. « Tout corriger » applique les corrections conseillées ; Ctrl+Z les annule.
+4. **Envoyer.** L'écran d'enregistrement tient en deux blocs : la clé de restauration (« Retenir sur cet ordinateur » ou « Noter la phrase de passe », puis une ligne « Enregistrée dans Documents/Anonymiseur/Clés · conservée 12 mois » dont « Modifier » déplie nouvelle clé ou clé reprise, durée de conservation et dossier de la clé) et une ligne « Fichiers masqués » avec « Changer ». L'outil produit les fichiers, vérifie qu'aucune valeur masquée n'y subsiste (sinon il ne les crée pas), puis propose de copier le texte pour l'IA, avec une phrase d'explication. La fiche d'évaluation (Markdown ou PDF), qui garde la trace de ce qui a été fait, est proposée une fois les fichiers enregistrés, repliée en bas de l'écran (« Pour votre délégué à la protection des données : fiche d'évaluation (facultatif) »).
+5. **Réponse.** Collez la réponse de l'IA (Ctrl+V : une fois les fichiers enregistrés, un texte collé est la réponse de l'IA, et non un nouveau document) : elle s'affiche à côté de sa version restaurée. Les balises que l'IA a légèrement abîmées (`[Personne 1]`, `[personne_2]`) sont reconnues ; une balise inconnue est signalée et laissée intacte. Copiez le résultat ou enregistrez-le en `.md` ou `.docx`.
 
 Un fichier déjà produit par l'outil (`_masque`, `_anonyme`, `_restaure`, `.anonmap`) n'est jamais traité une seconde fois.
 
@@ -25,7 +25,7 @@ Un fichier déjà produit par l'outil (`_masque`, `_anonyme`, `_restaure`, `.ano
 
 Pour un échange rapide avec une IA, sans passer par les étapes, l'application garde deux raccourcis actifs même quand sa fenêtre est en arrière-plan :
 
-- **Ctrl+Alt+M** masque le texte copié, avec les mêmes balises que le dossier ouvert, et le remet dans le presse-papiers : il ne reste qu'à le coller dans l'IA. S'il reste des valeurs à décider, une petite fenêtre de vérification s'ouvre d'abord (M masque, G garde, Entrée remplace le presse-papiers, Échap annule).
+- **Ctrl+Alt+M** masque le texte copié, avec les mêmes balises que le dossier ouvert, et le remet dans le presse-papiers : il ne reste qu'à le coller dans l'IA. S'il reste des valeurs à décider, une petite fenêtre de vérification s'ouvre d'abord (M masque, V laisse visible, Entrée remplace le presse-papiers, Échap annule).
 - **Ctrl+Alt+R** restaure le texte copié, par exemple la réponse de l'IA, avec la clé ouverte.
 
 Une notification en bas à droite de l'écran donne le résultat (« 12 valeurs masquées, presse-papiers prêt »), sans jamais afficher le texte copié. Sans dossier ouvert, le texte masqué devient le document « presse-papiers.txt » d'un dossier gardé en mémoire jusqu'à la fermeture, pour pouvoir restaurer ensuite. Si une autre application utilise déjà l'un de ces raccourcis, l'application le signale ; les actions « Masquer le presse-papiers » et « Restaurer le presse-papiers » restent disponibles dans la palette (Ctrl+K), où les raccourcis globaux se désactivent aussi.
@@ -56,7 +56,7 @@ Sur macOS avec processeur Intel, seule l'édition Lite est prévue.
 ## Données reconnues
 
 - **Identifiants directs** : personnes (noms et prénoms), sociétés, adresses, emails, téléphones, IBAN, numéros de sécurité sociale, SIRET et SIREN, RIDET, cartes bancaires, adresses IP, liens, plaques d'immatriculation, matricules et identifiants.
-- **Indices** : dates, âges, fonctions, lieux, codes postaux, montants, événements personnels (licenciement, divorce, arrêt de travail). Pris ensemble, ils peuvent suffire à reconnaître quelqu'un ; le bilan estime combien de personnes partagent ces indices, d'après les chiffres de population de l'Insee et de l'ISEE (France et Nouvelle-Calédonie).
+- **Indices** : dates, âges, fonctions, lieux, codes postaux, montants, événements personnels (licenciement, divorce, arrêt de travail). Pris ensemble, ils peuvent suffire à reconnaître quelqu'un ; le bilan estime combien de personnes partagent ces indices, d'après les chiffres de population de l'Insee et de l'ISEE (France et Nouvelle-Calédonie). Avec « Masquer pour l'IA », les postes (gérant, comptable, directrice financière) sont repérés mais laissés visibles par défaut : seuls, ils identifient rarement quelqu'un, et les masquer retire à l'IA un contexte utile ; on les masque d'un clic dans le document. Ce qui identifie, c'est le poste avec une société nommée ou, pour une fonction unique (maire, préfet, président…), avec son lieu : le bilan le signale et propose de masquer la société ou le lieu. Avec « Anonymiser définitivement », les postes sont masqués par défaut.
 - **Données sensibles** (RGPD, articles 9 et 10) : santé, opinion politique ou philosophique, religion, appartenance syndicale, orientation sexuelle, origine, données génétiques et biométriques, condamnations. Elles ne sont retenues que rattachées à une personne (« suivi pour une dépression », « déléguée syndicale »).
 - **Colonnes de tableur** : le type de donnée est déduit de l'en-tête (« Nom », « Diagnostic », « Code postal », « N° dossier »…).
 
@@ -89,20 +89,21 @@ Le bouton « Essayer avec des exemples » charge en un clic de faux fichiers, en
 |---|---|
 | Ctrl+K | Palette de commandes : toutes les actions, par recherche |
 | Ctrl+O | Ajouter des fichiers au dossier de travail |
-| Ctrl+V | Coller un texte : il devient un document du dossier |
-| Ctrl+Entrée | Étape suivante |
-| Échap | Annuler le traitement en cours, sinon revenir |
-| Ctrl+Z, Ctrl+Maj+Z | Annuler, rétablir une décision ou une correction |
-| Ctrl+1 à Ctrl+4 | Aller à l'étape Vérifier, Bilan, Envoyer ou Réponse |
-| Ctrl+Maj+V | Coller la réponse de l'IA et la restaurer |
+| Ctrl+V | Coller : un texte devient un document du dossier ; une fois les fichiers enregistrés, la réponse de l'IA est collée et restaurée |
+| Ctrl+Entrée | Action principale de l'écran |
+| Échap | Arrêter le traitement en cours, sinon revenir |
+| Ctrl+Z | Annuler une décision ou une correction |
+| Ctrl+Y ou Ctrl+Maj+Z | Rétablir |
+| Ctrl+F | Rechercher dans le document ou le tableau |
+| M, V | Masquer, laisser visible la valeur à décider |
+| S, P | Valeur à décider suivante, précédente |
+| ← → ↑ ↓, Espace | Parcourir les valeurs du texte ou du tableau, les masquer ou les laisser visibles |
+| Maj+← → | Étendre la sélection d'un mot, pour la masquer partout |
 | Ctrl+Alt+M | Masquer le texte copié, même application en arrière-plan |
 | Ctrl+Alt+R | Restaurer le texte copié, même application en arrière-plan |
-| Ctrl+F, / | Rechercher dans le document ou le tableau |
-| J, K | Valeur à décider suivante, précédente |
-| M, G | Masquer, garder la valeur à décider |
-| ← → ↑ ↓, Espace | Parcourir les valeurs du texte ou du tableau, les masquer ou les garder |
-| Maj+← → | Étendre la sélection d'un mot, pour la masquer partout |
-| F1 | Afficher les raccourcis (aussi en pied de page) |
+| F1 | Afficher les raccourcis, en trois groupes : « Partout », « Pendant la vérification », « Depuis une autre application » (aussi en pied de page) |
+
+Aucune touche n'est dessinée sur les boutons : le raccourci d'un bouton est dans son infobulle (« Voir le bilan (Ctrl+Entrée) »). Les étapes se cliquent dans l'en-tête.
 
 Sous macOS, Cmd remplace Ctrl, et Option remplace Alt.
 

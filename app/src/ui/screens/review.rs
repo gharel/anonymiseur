@@ -1,12 +1,12 @@
 //! Étape Vérifier, dans le document (maquette B) : à gauche les documents du
-//! dossier (décisions restantes) et les catégories ; au centre le texte
+//! dossier (décisions restantes) et « Vue tableau » ; au centre le texte
 //! surligné ; à droite la file « À décider » et les valeurs masquées d'office.
 //! En dessous de 1280 px, la file devient un panneau repliable au-dessus du
 //! texte ; en dessous de 900 px, tout tient dans une colonne.
 //!
-//! Clavier (hors champ de saisie) : J et K parcourent la file, M masque, G
-//! garde, / ouvre la recherche dans le document. Dans le texte : flèches,
-//! Espace, Maj+flèches (sélection), Échap.
+//! Clavier (hors champ de saisie) : S et P parcourent la file, M masque, V
+//! laisse visible ; Ctrl+F ouvre la recherche dans le document. Dans le texte :
+//! flèches, Espace, Maj+flèches (sélection), Échap.
 
 use super::document::{self, DocInput, Look, ValueInfo};
 use super::images::document_images;
@@ -15,12 +15,11 @@ use super::{format_style, truncated_text};
 use crate::ui::app::SEARCH_FIELD;
 use crate::ui::state::anonymize::AnonymizeState;
 use crate::ui::state::files::FileFormat;
-use crate::ui::state::review::VerifyMode;
+use crate::ui::state::review::{VerifyMode, presence};
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{CONTROL_SM, Weight, font, palette, radius};
-use crate::ui::widgets::badge::{FAMILIES, family_label, family_tint};
-use crate::ui::widgets::button::icon_button;
-use crate::ui::widgets::field::{Mark, field_id, marked_label};
+use crate::ui::widgets::button::{icon_button, more_button};
+use crate::ui::widgets::field::{Mark, marked_label};
 use crate::ui::widgets::nav::{pill_menu, segmented};
 use crate::ui::widgets::{Badge, Icon, PillButton, TextField, caption, muted, overline};
 use anon_core::Session;
@@ -37,21 +36,33 @@ use std::path::Path;
 pub const THREE_COLUMNS_MIN_W: f32 = 1280.0;
 /// Largeur de fenêtre sous laquelle tout tient dans une colonne.
 pub const TWO_COLUMNS_MIN_W: f32 = 900.0;
-/// Colonne des documents et des catégories.
+/// Colonne des documents.
 const LEFT_W: f32 = 264.0;
 const LEFT_W_NARROW: f32 = 224.0;
 /// Colonne de la file « À décider ».
 const RIGHT_W: f32 = 344.0;
 const DOC_ROW_H: f32 = 40.0;
-const CAT_ROW_H: f32 = 30.0;
 /// Valeurs suivantes de la file montrées sous la valeur courante.
 const NEXT_SHOWN: usize = 3;
 /// Ligne de légende (ou de sélection) sous le texte.
 const LEGEND_H: f32 = 48.0;
 /// Hauteur maximale de la liste « Masquées » dans le panneau replié.
 const MASKED_LIST_MAX_H: f32 = 220.0;
+/// Hauteur minimale de la liste « Masquées » dépliée (colonne de droite).
+const MASKED_LIST_MIN_H: f32 = 96.0;
+/// Hauteur minimale de la file « À décider » quand la liste est dépliée : la
+/// carte de la valeur courante, jusqu'à ses deux boutons.
+const QUEUE_MIN_H: f32 = 340.0;
 /// Largeur du champ de recherche dans le document.
 const SEARCH_W: f32 = 260.0;
+/// Largeur minimale du champ de recherche, et de la place gardée au nom du
+/// document quand l'interrupteur « Ce que l'IA verra » prend la sienne.
+const SEARCH_MIN_W: f32 = 150.0;
+const TITLE_MIN_W: f32 = 240.0;
+/// Libellé de l'interrupteur de l'aperçu (vérification et presse-papiers).
+pub const PREVIEW_LABEL: &str = "Ce que l'IA verra";
+/// Infobulle de l'interrupteur : ce qu'il montre, et ce qu'il verrouille.
+pub const PREVIEW_HINT: &str = "Montre le texte tel qu'il partira, avec les balises à la place des valeurs masquées. Le texte est alors en lecture seule.";
 /// Interligne de l'extrait autour de la valeur à décider.
 const EXCERPT_LINE_HEIGHT: f32 = 22.0;
 
@@ -60,8 +71,8 @@ pub fn active(st: &AnonymizeState) -> bool {
     st.analysis.is_some() && st.busy.is_none() && st.review.mode == VerifyMode::Document
 }
 
-/// Raccourcis de la file : J, K, M, G, /. Ignorés pendant une saisie, un
-/// menu ou une fenêtre ouverte.
+/// Raccourcis de la file : S, P, M, V. Ignorés pendant une saisie, un menu ou
+/// une fenêtre ouverte.
 fn handle_keys(ui: &Ui, st: &mut AnonymizeState, session: &Session) {
     let ctx = ui.ctx();
     if ctx.text_edit_focused()
@@ -72,31 +83,26 @@ fn handle_keys(ui: &Ui, st: &mut AnonymizeState, session: &Session) {
     }
     let doc = st.review_document_name().unwrap_or_default();
     let in_text = document::has_focus(ctx, &doc);
-    let (j, k, m, g, slash) = ctx.input_mut(|i| {
+    let (next, previous, mask, keep) = ctx.input_mut(|i| {
         (
-            i.consume_key(Modifiers::NONE, Key::J),
-            i.consume_key(Modifiers::NONE, Key::K),
+            i.consume_key(Modifiers::NONE, Key::S),
+            i.consume_key(Modifiers::NONE, Key::P),
             i.consume_key(Modifiers::NONE, Key::M),
-            i.consume_key(Modifiers::NONE, Key::G),
-            i.consume_key(Modifiers::NONE, Key::Slash),
+            i.consume_key(Modifiers::NONE, Key::V),
         )
     });
     let mut changed = false;
-    if j {
+    if next {
         changed |= st.queue_step(true).is_some();
     }
-    if k {
+    if previous {
         changed |= st.queue_step(false).is_some();
     }
-    if m {
+    if mask {
         changed |= st.decide_current(true, in_text, session).is_some();
     }
-    if g {
+    if keep {
         changed |= st.decide_current(false, in_text, session).is_some();
-    }
-    if slash {
-        ctx.memory_mut(|mem| mem.request_focus(field_id(SEARCH_FIELD)));
-        changed = true;
     }
     if changed {
         ctx.request_repaint();
@@ -205,14 +211,6 @@ fn left_column(ui: &mut Ui, st: &mut AnonymizeState) {
                 }
                 if let Some(i) = chosen {
                     st.select_document(i);
-                }
-                ui.add_space(p.space(4));
-                ui_overline(ui, "Catégories");
-                for fam in FAMILIES {
-                    let n = st.count_by_family(fam);
-                    if n > 0 {
-                        category_row(ui, fam, n);
-                    }
                 }
             });
         ui.add_space(p.space(3));
@@ -323,35 +321,6 @@ fn doc_row(ui: &mut Ui, name: &str, remaining: usize, selected: bool) -> egui::R
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Ligne d'une catégorie : pastille de couleur, nom, nombre de valeurs.
-fn category_row(ui: &mut Ui, fam: anon_core::Family, n: usize) {
-    let p = palette();
-    let w = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(w, CAT_ROW_H), Sense::hover());
-    let label = format!("{} : {n}", family_label(fam));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
-    let painter = ui.painter();
-    painter.circle_filled(
-        pos2(rect.min.x + 15.0, rect.center().y),
-        5.0,
-        family_tint(fam).edge,
-    );
-    painter.text(
-        pos2(rect.min.x + 30.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        family_label(fam),
-        font(Weight::Regular, p.text_sm),
-        p.text,
-    );
-    painter.text(
-        pos2(rect.max.x - 10.0, rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        n.to_string(),
-        font(Weight::Medium, p.text_sm),
-        p.text_secondary,
-    );
-}
-
 // --- Colonne centrale ---------------------------------------------------------
 
 /// Ce que le texte doit savoir de chaque valeur du document affiché.
@@ -361,10 +330,7 @@ fn value_infos(st: &AnonymizeState) -> HashMap<usize, ValueInfo> {
         .into_iter()
         .filter_map(|id| {
             let c = st.candidate(id)?;
-            let replacement = st
-                .generalized(id)
-                .map(str::to_owned)
-                .or_else(|| st.tag_preview.get(&id).map(|t| t.to_string()));
+            let replacement = st.replacement_for(id);
             Some((
                 id,
                 ValueInfo {
@@ -456,10 +422,30 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
     let top = ui.available_rect_before_wrap();
     let row = Rect::from_min_size(top.min, vec2(top.width(), 56.0));
     let inner = row.shrink2(vec2(document::PAPER_PAD_X - 8.0, 8.0));
-    let search_w = SEARCH_W.min((inner.width() * 0.45).max(140.0));
-    // Recherche à droite, nom du document à gauche.
-    let search = Rect::from_min_max(pos2(inner.max.x - search_w, inner.min.y), inner.max);
-    let title = Rect::from_min_max(inner.min, pos2(search.min.x - p.space(4), inner.max.y));
+    // Texte du document seulement : une image montre déjà ses zones masquées.
+    let text_shown = text_view_shown(st);
+    let preview = st.review.preview;
+    let toggle_w = if text_shown {
+        preview_toggle_width(ui)
+    } else {
+        0.0
+    };
+    // Pendant l'aperçu la recherche (qui porte sur le texte d'origine) s'efface.
+    let search_w = if text_shown && !preview {
+        SEARCH_W.min((inner.width() - toggle_w - TITLE_MIN_W).max(SEARCH_MIN_W))
+    } else {
+        0.0
+    };
+    // Interrupteur et recherche à droite, nom du document à gauche.
+    let right_w = search_w
+        + toggle_w
+        + if search_w > 0.0 && toggle_w > 0.0 {
+            p.space(3)
+        } else {
+            0.0
+        };
+    let controls = Rect::from_min_max(pos2(inner.max.x - right_w, inner.min.y), inner.max);
+    let title = Rect::from_min_max(inner.min, pos2(controls.min.x - p.space(4), inner.max.y));
     ui.scope_builder(
         UiBuilder::new()
             .max_rect(title)
@@ -479,13 +465,33 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
             );
         },
     );
-    // Rien à chercher dans une image seule.
-    if has_text(st) {
+    // Rien à chercher ni à prévisualiser dans une image seule.
+    if text_shown {
+        // Chaque contrôle dans sa propre place : la recherche à l'extrême
+        // droite, l'interrupteur à sa gauche.
+        let search = Rect::from_min_max(pos2(inner.max.x - search_w, inner.min.y), inner.max);
+        let switch_right = if search_w > 0.0 {
+            search.min.x - p.space(3)
+        } else {
+            inner.max.x
+        };
+        let switch = Rect::from_min_max(
+            pos2(switch_right - toggle_w, inner.min.y),
+            pos2(switch_right, inner.max.y),
+        );
+        if !preview {
+            ui.scope_builder(
+                UiBuilder::new()
+                    .max_rect(search)
+                    .layout(Layout::right_to_left(Align::Center)),
+                |ui| search_field(ui, st, search_w),
+            );
+        }
         ui.scope_builder(
             UiBuilder::new()
-                .max_rect(search)
-                .layout(Layout::right_to_left(Align::Center)),
-            |ui| search_field(ui, st, search_w),
+                .max_rect(switch)
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| preview_toggle(ui, st),
         );
     }
     ui.advance_cursor_after_rect(row);
@@ -498,16 +504,63 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
     );
 }
 
+/// Largeur de l'interrupteur « Ce que l'IA verra » : case, espace, libellé.
+fn preview_toggle_width(ui: &Ui) -> f32 {
+    let p = palette();
+    let text = ui.fonts_mut(|f| {
+        f.layout_no_wrap(
+            PREVIEW_LABEL.to_owned(),
+            font(Weight::Regular, p.text_sm),
+            p.text,
+        )
+        .size()
+        .x
+    });
+    18.0 + 8.0 + text.ceil() + 2.0
+}
+
+/// Interrupteur « Ce que l'IA verra » : le texte tel qu'il partira, balises
+/// comprises. L'aperçu se met à jour après chaque décision.
+fn preview_toggle(ui: &mut Ui, st: &mut AnonymizeState) {
+    let mut on = st.review.preview;
+    let r = crate::ui::widgets::checkbox::toggle(ui, &mut on, PREVIEW_LABEL)
+        .on_hover_text(PREVIEW_HINT);
+    if r.changed() {
+        st.set_preview(on);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Vrai si la feuille montre le texte du document (pas ses images).
+fn text_view_shown(st: &AnonymizeState) -> bool {
+    if !has_text(st) {
+        return false;
+    }
+    let name = st.review_document_name().unwrap_or_default();
+    let has_images = st.images().iter().any(|i| i.file == name);
+    let images_first = st
+        .review
+        .show_images
+        .unwrap_or_else(|| st.document_view().is_none_or(|v| v.span_count() == 0));
+    !(has_images && images_first)
+}
+
 /// Recherche dans le document : la première occurrence est sélectionnée (à
 /// masquer partout), Entrée passe à la suivante.
 fn search_field(ui: &mut Ui, st: &mut AnonymizeState, w: f32) {
     let r = TextField::new("Rechercher dans le document", &mut st.review.search)
-        .placeholder("Rechercher dans le document")
+        .placeholder("Rechercher")
         .id_salt(SEARCH_FIELD)
         .hide_label()
         .width(w)
         .show_control(ui)
-        .on_hover_text("Rechercher dans le document (/ ou Ctrl+F) ; Entrée : suivant");
+        .on_hover_text(format!(
+            "{} ; Entrée : suivant",
+            crate::ui::shortcuts::with_shortcut(
+                "Rechercher dans le document",
+                crate::ui::shortcuts::FIND
+            )
+        ));
     let needle = st.review.search.clone();
     if r.changed() {
         if st.find_next(&needle, None).is_none() {
@@ -580,6 +633,7 @@ fn paper_body(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
             cursor: st.review.cursor,
             selection: st.review.selection,
             reveal: st.review.reveal,
+            preview: st.review.preview,
         };
         document::show(ui, &input)
     };
@@ -643,6 +697,13 @@ fn legend_or_selection(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) 
         |ui| {
             ui.spacing_mut().item_spacing.x = p.space(4);
             match st.selected_text() {
+                _ if st.review.preview && text_view_shown(st) => {
+                    document::legend_swatch(ui, Look::Masked, "Masqué");
+                    caption(
+                        ui,
+                        "Aperçu en lecture seule : décidez dans la file « À décider ».",
+                    );
+                }
                 Some(text) => selection_bar(ui, st, session, &text),
                 None if has_text(st) => {
                     document::legend_swatch(ui, Look::Masked, "Masqué");
@@ -661,7 +722,8 @@ fn legend_or_selection(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) 
     ui.advance_cursor_after_rect(rect);
 }
 
-/// Texte sélectionné : son type, « Masquer partout », « Toujours masquer ».
+/// Texte sélectionné : son type, « Masquer partout », et dans le menu « … » :
+/// « Masquer aussi dans les prochains dossiers ».
 fn selection_bar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, text: &str) {
     let p = palette();
     ui.spacing_mut().item_spacing.x = p.space(2);
@@ -699,15 +761,8 @@ fn selection_bar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, text: 
         st.mask_selection(false, session);
         ui.ctx().request_repaint();
     }
-    if ui
-        .add(
-            PillButton::secondary("Toujours masquer")
-                .icon(Icon::Plus)
-                .small(),
-        )
-        .on_hover_text("Le masque partout et le cherche aussi dans les prochains documents")
-        .clicked()
-    {
+    let more = more_button(ui, "Plus d'actions", p.text_secondary);
+    if more_actions_menu(&more) {
         st.mask_selection(true, session);
         ui.ctx().request_repaint();
     }
@@ -716,41 +771,72 @@ fn selection_bar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, text: 
     }
 }
 
+/// Menu « … » de la sélection : vrai si « Masquer aussi dans les prochains
+/// dossiers » est choisi (le texte est masqué partout et cherché dans les
+/// prochains dossiers).
+fn more_actions_menu(response: &egui::Response) -> bool {
+    let mut chosen = false;
+    egui::Popup::menu(response).show(|ui| {
+        ui.set_min_width(280.0);
+        chosen = ui
+            .selectable_label(false, "Masquer aussi dans les prochains dossiers")
+            .on_hover_text("Le masque partout et le cherche aussi dans les prochains dossiers")
+            .clicked();
+    });
+    chosen
+}
+
 // --- File « À décider » ---------------------------------------------------------
 
 /// Colonne de droite (trois colonnes).
+///
+/// Repliée, « Masquées » reste en bas de la colonne. Dépliée, elle suit la
+/// carte de décision et sa liste défile dans sa propre zone : la carte garde
+/// toujours la place de ses deux boutons, la liste prend le reste.
 fn queue_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
     let p = palette();
     padded(ui, p.space(4), p.space(4), |ui| {
-        // « Masquées » reste en bas de la colonne ; dépliée, sa liste prend
-        // la moitié de la hauteur et défile.
         let total_h = ui.available_height();
-        let bottom_h = if st.review.masked_open {
-            total_h * 0.5
+        let toggle_h = CONTROL_SM + p.space(4);
+        if st.review.masked_open {
+            // La file ne cède à la liste que la hauteur au-delà de la carte :
+            // elle garde au moins la place de la liste vide et de deux lignes.
+            let reserve = toggle_h + MASKED_LIST_MIN_H;
+            egui::ScrollArea::vertical()
+                .id_salt("file-a-decider")
+                .max_height((total_h - reserve).max(QUEUE_MIN_H))
+                .auto_shrink([false, true])
+                .show(ui, |ui| queue_content(ui, st, session));
+            let list_h = (ui.available_height() - toggle_h).max(MASKED_LIST_MIN_H);
+            masked_section(ui, st, session, Some(list_h));
         } else {
-            CONTROL_SM + p.space(4)
-        };
-        egui::ScrollArea::vertical()
-            .id_salt("file-a-decider")
-            .max_height((total_h - bottom_h).max(80.0))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = p.space(3);
-                queue_header(ui, st);
-                match st.review.current {
-                    Some(id) => {
-                        value_card(ui, st, session, id, true);
-                        next_values(ui, st, id);
-                    }
-                    None => done_card(ui, st),
-                }
-            });
-        let list_h = (bottom_h - CONTROL_SM - p.space(4)).max(0.0);
-        masked_section(ui, st, session, Some(list_h));
+            egui::ScrollArea::vertical()
+                .id_salt("file-a-decider")
+                .max_height((total_h - toggle_h).max(80.0))
+                .auto_shrink([false, false])
+                .show(ui, |ui| queue_content(ui, st, session));
+            masked_section(ui, st, session, Some(0.0));
+        }
     });
 }
 
-/// « À DÉCIDER » et l'avancement de la file du document.
+/// En-tête, carte de la valeur courante et valeurs suivantes de la file.
+fn queue_content(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
+    let p = palette();
+    ui.spacing_mut().item_spacing.y = p.space(3);
+    queue_header(ui, st);
+    match st.review.current {
+        Some(id) => {
+            value_card(ui, st, session, id, true);
+            next_values(ui, st, id);
+        }
+        None => done_card(ui, st),
+    }
+}
+
+/// « À DÉCIDER » et son compteur unique (le détail, en infobulle). Pas de
+/// pastilles d'avancement : la colonne est trop étroite pour le compteur et
+/// elles.
 fn queue_header(ui: &mut Ui, st: &AnonymizeState) {
     let p = palette();
     let (done, total) = st.queue_progress();
@@ -758,9 +844,8 @@ fn queue_header(ui: &mut Ui, st: &AnonymizeState) {
         overline(ui, "À décider");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = p.space(2);
-            let label = format!("{done} / {total}");
             ui.label(
-                RichText::new(&label)
+                RichText::new(st.queue_counter())
                     .font(font(Weight::Bold, p.text_sm))
                     .color(p.heading),
             )
@@ -768,36 +853,8 @@ fn queue_header(ui: &mut Ui, st: &AnonymizeState) {
                 "{} sur {total} dans ce document",
                 count_label(done, "valeur décidée", "valeurs décidées")
             ));
-            progress_pips(ui, done, total);
         });
     });
-}
-
-/// Pastilles d'avancement (au plus douze ; au-delà, une barre).
-fn progress_pips(ui: &mut Ui, done: usize, total: usize) {
-    let p = palette();
-    if total == 0 {
-        return;
-    }
-    let shown = total.min(12);
-    let pip_w = if total <= 12 {
-        18.0
-    } else {
-        120.0 / shown as f32
-    };
-    let w = shown as f32 * (pip_w + 3.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(w, 6.0), Sense::hover());
-    let filled = if total <= 12 {
-        done
-    } else {
-        (done * shown).div_ceil(total)
-    };
-    for i in 0..shown {
-        let x = rect.max.x - (shown - i) as f32 * (pip_w + 3.0) + 3.0;
-        let r = Rect::from_min_size(pos2(x, rect.min.y), vec2(pip_w, 6.0));
-        let c = if i < filled { p.primary_dark } else { p.track };
-        ui.painter().rect_filled(r, radius(3.0), c);
-    }
 }
 
 /// Pourquoi la valeur demande une décision.
@@ -843,17 +900,11 @@ fn value_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, id: usize
             );
             let state = match (st.decided.contains(&id), c.selected) {
                 (true, true) => "décidé : masquée",
-                (true, false) => "décidé : gardée visible",
+                (true, false) => "décidé : laissée visible",
                 (false, true) => "masquée pour l'instant",
                 (false, false) => "visible pour l'instant",
             };
-            caption(
-                ui,
-                &format!(
-                    "{} dans le dossier · {state}",
-                    count_label(c.occurrences, "fois", "fois")
-                ),
-            );
+            caption(ui, &format!("{} · {state}", presence(&c)));
             if full {
                 excerpt_box(ui, st, id);
                 ui.horizontal_top(|ui| {
@@ -901,7 +952,7 @@ fn excerpt_box(ui: &mut Ui, st: &AnonymizeState, id: usize) {
         });
 }
 
-/// M, G, J, K, en colonne sous la valeur courante.
+/// M, V, S, P, en colonne sous la valeur courante.
 fn decision_buttons(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
     let p = palette();
     let out = ui
@@ -911,36 +962,32 @@ fn decision_buttons(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                 ui.add(
                     PillButton::primary("Masquer")
                         .icon(Icon::EyeOff)
-                        .kbd("M")
                         .small()
                         .full_width(true),
                 )
                 .on_hover_text("Masquer cette valeur partout (M)")
                 .clicked(),
                 ui.add(
-                    PillButton::secondary("Garder")
+                    PillButton::secondary("Laisser visible")
                         .icon(Icon::Eye)
-                        .kbd("G")
                         .small()
                         .full_width(true),
                 )
-                .on_hover_text("Garder cette valeur visible partout (G)")
+                .on_hover_text("Laisser cette valeur visible partout (V)")
                 .clicked(),
                 ui.add(
                     PillButton::ghost("Suivante")
                         .icon(Icon::ChevronRight)
-                        .kbd("J")
                         .small(),
                 )
-                .on_hover_text("Valeur à décider suivante (J)")
+                .on_hover_text("Valeur à décider suivante (S)")
                 .clicked(),
                 ui.add(
                     PillButton::ghost("Précédente")
                         .icon(Icon::ChevronUp)
-                        .kbd("K")
                         .small(),
                 )
-                .on_hover_text("Valeur à décider précédente (K)")
+                .on_hover_text("Valeur à décider précédente (P)")
                 .clicked(),
             ]
         })
@@ -1138,10 +1185,7 @@ fn masked_section(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, max_h
             let Some(c) = st.candidate(*id) else {
                 continue;
             };
-            let replacement = st
-                .generalized(*id)
-                .map(str::to_owned)
-                .or_else(|| st.tag_preview.get(id).map(|t| t.to_string()));
+            let replacement = st.replacement_for(*id);
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 ui.spacing_mut().item_spacing.x = p.space(2);
@@ -1176,7 +1220,7 @@ fn masked_section(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, max_h
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (label, access) = if c.selected {
-                        ("Garder", format!("Garder {} visible", c.value))
+                        ("Laisser visible", format!("Laisser {} visible", c.value))
                     } else {
                         ("Masquer", format!("Masquer {}", c.value))
                     };
@@ -1219,8 +1263,8 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
             let open = st.review.queue_open;
             let current = st.review.current.and_then(|id| st.candidate(id).cloned());
             // Sans icône : la ligne doit tenir dans 600 px.
-            let mask = PillButton::primary("Masquer").kbd("M").small();
-            let keep = PillButton::secondary("Garder").kbd("G").small();
+            let mask = PillButton::primary("Masquer").small();
+            let keep = PillButton::secondary("Laisser visible").small();
             // Une ligne : la valeur courante à gauche, les actions à droite.
             let right_w = if current.is_some() {
                 mask.natural_width(ui)
@@ -1235,13 +1279,14 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                 .horizontal(|ui| {
                     ui.set_min_height(CONTROL_SM);
                     ui.spacing_mut().item_spacing.x = p.space(2);
-                    overline(ui, "À décider");
-                    let (done, total) = st.queue_progress();
+                    // Une ligne étroite : « 5 à décider » tient lieu de titre et
+                    // de compteur ; le détail est dans l'infobulle.
                     ui.label(
-                        RichText::new(format!("{done} / {total}"))
+                        RichText::new(st.queue_counter_short())
                             .font(font(Weight::Bold, p.text_sm))
                             .color(p.heading),
-                    );
+                    )
+                    .on_hover_text(st.queue_counter());
                     match &current {
                         Some(c) => {
                             let w = (ui.available_width() - right_w).max(40.0);
@@ -1288,20 +1333,20 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                             act[2] = icon_button(
                                 ui,
                                 Icon::ChevronRight,
-                                "Suivante (J)",
+                                "Suivante (S)",
                                 p.text_secondary,
                             )
                             .clicked();
                             act[3] = icon_button(
                                 ui,
                                 Icon::ChevronUp,
-                                "Précédente (K)",
+                                "Précédente (P)",
                                 p.text_secondary,
                             )
                             .clicked();
                             act[1] = ui
                                 .add(keep)
-                                .on_hover_text("Garder cette valeur visible partout (G)")
+                                .on_hover_text("Laisser cette valeur visible partout (V)")
                                 .clicked();
                             act[0] = ui
                                 .add(mask)

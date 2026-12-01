@@ -1,5 +1,5 @@
-//! Fenêtre principale : en-tête (logo, étapes du dossier, palette, thème),
-//! barre du dossier (objectif, annuler, destinataire), contenu, barre d'action
+//! Fenêtre principale : en-tête (logo, étapes du dossier, et à droite annuler,
+//! puce du dossier, recherche de commandes, thème), contenu, barre d'action
 //! (un seul message, l'action principale), pied, notifications, voile de
 //! dépôt, palette de commandes et panneau des raccourcis. Relie l'état au
 //! moteur : les traitements longs passent par le fil de travail.
@@ -26,9 +26,12 @@ use super::state::files::FileEntry;
 use super::state::palette::{self as pal, PaletteState};
 use super::state::toasts::{ToastKind, Toasts, count_label};
 use super::state::workspace::{self, FolderFacts, Primary, Screen, Step, StepStatus, Workspace};
-use super::theme::{self, CONTROL_SM, ThemeChoice, Weight, font, palette, radius, with_alpha};
+use super::theme::{
+    self, CONTROL_MD, CONTROL_SM, ThemeChoice, Weight, font, palette, radius, with_alpha,
+};
+use super::widgets::button::icon_button_tip;
 use super::widgets::field::field_id;
-use super::widgets::nav::{command_button, pill_menu, theme_button};
+use super::widgets::nav::{chip, chip_popup_id, chip_width, menu_heading, menu_row, theme_button};
 use super::widgets::{Icon, PillButton, StepBar, StepItem, toast};
 use crate::moteur::IaStatus;
 use anon_core::{AssessSettings, Fix, Goal, Recipient, Session};
@@ -47,16 +50,31 @@ const CONTENT_NARROW: f32 = 960.0;
 /// Hauteur de l'en-tête (`header-height` de la charte : 72 px).
 const HEADER_H: f32 = 72.0;
 const FOOTER_H: f32 = 40.0;
-/// Barre du dossier, sous l'en-tête.
-const FOLDER_BAR_H: f32 = 52.0;
 /// Barre d'action du dossier, au-dessus du pied.
 const ACTION_BAR_H: f32 = 64.0;
 /// Marge au-dessus et au-dessous du contenu.
 const CONTENT_PAD_Y: f32 = 24.0;
+/// Largeur de fenêtre sous laquelle la puce du dossier ne dit que l'objectif.
+const CHIP_COMPACT_W: f32 = 1100.0;
+/// Texte de la puce quand même l'objectif ne tient pas dans l'en-tête.
+const CHIP_SHORT: &str = "Dossier";
+/// Largeur minimale du panneau de la puce.
+const CHIP_PANEL_W: f32 = 320.0;
+/// Largeur minimale du message de la barre d'action.
+const ACTION_MESSAGE_MIN_W: f32 = 120.0;
+/// Largeur de l'icône de la barre d'action.
+const ACTION_ICON_W: f32 = 18.0;
+/// Largeur de la confirmation « Fermer le dossier ? ».
+const CLOSE_CONFIRM_W: f32 = 440.0;
+/// Texte de la confirmation « Fermer le dossier ? ».
+pub const CLOSE_CONFIRM_TEXT: &str = "Le dossier et vos décisions seront oubliés. \
+Les fichiers déjà enregistrés et la clé restent sur le disque.";
 /// Largeur du logo dans l'en-tête.
 const LOGO_W: f32 = 110.0;
 /// Hauteur d'une ligne du panneau des raccourcis (touche et écart).
 const SHORTCUT_ROW_H: f32 = 40.0;
+/// Largeur de la colonne des touches du panneau des raccourcis.
+const SHORTCUT_KEYS_W: f32 = 190.0;
 /// Hauteur du panneau des raccourcis hors liste : marges et titre.
 const SHORTCUTS_CHROME_H: f32 = 150.0;
 /// Images attendues au plus pour recevoir le texte du presse-papiers.
@@ -86,7 +104,7 @@ pub enum Effect {
     /// Masquer et enregistrer les documents (étape Envoyer).
     Anonymize,
     ExportText(String),
-    /// Copier le texte masqué des documents, avec la consigne.
+    /// Copier le texte masqué des documents, avec la phrase d'explication pour l'IA.
     CopyTextForAi,
     PickResponses,
     PickRestoreDir,
@@ -107,7 +125,12 @@ pub enum Effect {
     /// Message d'avertissement (action impossible).
     Notice(&'static str),
     Cancel,
-    NewSession,
+    /// Demande de fermer le dossier : ouvre la confirmation.
+    AskCloseDossier,
+    /// Fermer le dossier, une fois confirmé : décisions et clé oubliées.
+    CloseDossier,
+    /// Ouvre le panneau de la puce du dossier (objectif, destinataire).
+    OpenContextPanel,
     ShowShortcuts,
     OpenPalette,
     Go(Step),
@@ -178,6 +201,8 @@ pub struct AnonApp {
     pub toasts: Toasts,
     /// Panneau « Raccourcis » ouvert.
     pub show_shortcuts: bool,
+    /// Confirmation « Fermer le dossier ? » ouverte.
+    pub close_confirm: bool,
     /// Date du jour imposée (`AAAA-MM-JJ`) : instantanés et tests ; `None` :
     /// la date du système.
     pub fixed_today: Option<String>,
@@ -318,6 +343,7 @@ impl AnonApp {
             ia,
             toasts: Toasts::default(),
             show_shortcuts: false,
+            close_confirm: false,
             fixed_today: None,
             prefs,
             prefs_path,
@@ -390,6 +416,14 @@ impl AnonApp {
             written: self.anonymize.report.is_some(),
             key: self.deanonymize.has_key(),
             busy: self.is_busy(),
+            // La dernière évaluation, même si une décision la fait recalculer :
+            // l'action principale ne change pas pendant le recalcul.
+            fixes_left: self
+                .anonymize
+                .bilan
+                .latest
+                .as_ref()
+                .is_some_and(|a| bilan::fixes_left(&a.assessment)),
         }
     }
 
@@ -420,9 +454,7 @@ impl AnonApp {
         }
         match self.anonymize.assessment(&self.assess_settings()) {
             None => Some(super::state::anonymize::ASSESSING),
-            Some(a) if a.assessment.failures.iter().all(|f| f.fixes.is_empty()) => {
-                Some(pal::NOTHING_TO_FIX)
-            }
+            Some(a) if !bilan::fixes_left(&a.assessment) => Some(pal::NOTHING_TO_FIX),
             Some(_) => None,
         }
     }
@@ -582,7 +614,9 @@ impl AnonApp {
             return;
         };
         let opts = self.anonymize.analyze_options();
-        let session = self.session.clone();
+        let mut session = self.session.clone();
+        // L'objectif décide de la sélection par défaut des postes.
+        session.goal = self.workspace.goal;
         self.runner.spawn(move |progress| {
             let (inputs, rejected) = read_documents(&job);
             let analysis = engine.analyze(&inputs, &opts, &session, progress);
@@ -812,6 +846,13 @@ impl AnonApp {
     /// Raccourcis clavier de cette image.
     fn run_commands(&mut self, commands: Vec<Command>, fx: &mut Vec<Effect>) {
         for c in commands {
+            if self.close_confirm {
+                // La confirmation est modale : Échap l'annule, le reste attend.
+                if c == Command::Back {
+                    self.close_confirm = false;
+                }
+                continue;
+            }
             if self.palette.open && !matches!(c, Command::Palette | Command::Help) {
                 // egui retire le focus du champ à Échap avant cette lecture :
                 // Échap arrive ici, et ferme la palette.
@@ -851,13 +892,7 @@ impl AnonApp {
                 Command::Next => fx.push(Effect::Next),
                 Command::Undo => fx.push(Effect::Undo),
                 Command::Redo => fx.push(Effect::Redo),
-                Command::PasteResponse => fx.push(Effect::PasteAndRestore),
                 Command::Find => fx.push(Effect::Find),
-                Command::Step(n) => {
-                    if let Some(s) = Step::from_index(n) {
-                        fx.push(Effect::Go(s));
-                    }
-                }
             }
         }
     }
@@ -883,6 +918,7 @@ impl AnonApp {
         let f = self.facts();
         match workspace::primary(self.workspace.step, self.workspace.goal, &f) {
             Primary::GoTo(s) => fx.push(Effect::Go(s)),
+            Primary::FixAll => fx.push(Effect::FixAll),
             Primary::Write => fx.push(Effect::Anonymize),
             Primary::OpenOutput => {
                 if let Some(r) = &self.anonymize.report {
@@ -909,6 +945,7 @@ impl AnonApp {
         }
         match workspace::primary(self.workspace.step, self.workspace.goal, &f) {
             Primary::GoTo(s) => workspace::blocker(s, self.workspace.goal, &f),
+            Primary::FixAll => self.fix_all_blocker(),
             Primary::Write => self
                 .anonymize
                 .protect_blocker()
@@ -928,20 +965,11 @@ impl AnonApp {
             Primary::GoTo(Step::Response) => "Passer à la réponse",
             Primary::GoTo(Step::Bilan) => "Voir le bilan",
             Primary::GoTo(_) => "Continuer",
+            Primary::FixAll => "Tout corriger",
             Primary::Write => "Masquer et enregistrer",
             Primary::OpenOutput => "Ouvrir le dossier des fichiers",
             Primary::CopyRestored => "Copier la réponse restaurée",
         }
-    }
-
-    /// Ligne de bilan de l'étape Vérifier (maquette B) : la dernière évaluation,
-    /// même si une décision récente la fait recalculer.
-    pub fn bilan_line(&self) -> Option<String> {
-        let a = &self.anonymize;
-        a.analysis.as_ref()?;
-        Some(bilan::short_line(
-            a.bilan.latest.as_ref().map(|x| &x.assessment),
-        ))
     }
 
     /// Message unique de la barre d'action.
@@ -972,7 +1000,7 @@ impl AnonApp {
                 },
                 (Some(_), None) if self.deanonymize.has_key() => format!(
                     "Quand l'IA a répondu, copiez sa réponse puis revenez ici ({}).",
-                    shortcuts::PASTE_RESPONSE.label()
+                    shortcuts::PASTE.label()
                 ),
                 (Some(_), None) => {
                     "Fichiers enregistrés sans clé : aucun retour possible.".to_owned()
@@ -990,10 +1018,38 @@ impl AnonApp {
                     ),
                     _ => format!(
                         "Clé ouverte : {key}. Collez la réponse de l'IA ({}).",
-                        shortcuts::PASTE_RESPONSE.label()
+                        shortcuts::PASTE.label()
                     ),
                 }
             }
+        }
+    }
+
+    /// Forme courte du message de la barre d'action, pour une fenêtre étroite :
+    /// le verdict du Bilan, et à l'étape Réponse ce qui reste à faire ou le
+    /// nombre de valeurs restaurées, sans le nom de la clé (écrit sur l'écran).
+    fn status_message_short(&self) -> Option<String> {
+        if self.anonymize.busy.is_some() {
+            return None;
+        }
+        match self.workspace.step {
+            Step::Bilan => self
+                .anonymize
+                .assessment(&self.assess_settings())
+                .map(|x| bilan::verdict_short(&x.assessment)),
+            Step::Response => match (&self.deanonymize.map, &self.deanonymize.text_result) {
+                (MapStatus::Locked { .. }, _) => None,
+                (_, Some((_, r))) => Some(count_label(
+                    r.restored,
+                    "valeur restaurée",
+                    "valeurs restaurées",
+                )),
+                _ => Some(format!(
+                    "Collez la réponse de l'IA ({}).",
+                    shortcuts::PASTE.label()
+                )),
+            },
+            _ => None,
         }
     }
 
@@ -1035,8 +1091,23 @@ impl AnonApp {
         }
     }
 
+    /// Destination d'un Ctrl+V sans champ actif : la réponse de l'IA quand une
+    /// clé est ouverte et que le dossier a déjà produit ses fichiers, qu'il n'y a
+    /// pas de dossier (clé seule), ou qu'on est à l'étape Réponse ; sinon un
+    /// nouveau document du dossier.
+    fn paste_target(&self) -> PasteTarget {
+        let f = self.facts();
+        let on_response =
+            self.workspace.screen == Screen::Folder && self.workspace.step == Step::Response;
+        if f.key && (f.written || f.documents == 0 || on_response) {
+            PasteTarget::Response
+        } else {
+            PasteTarget::Document
+        }
+    }
+
     /// Ctrl+V sans champ actif : le texte devient un document du dossier, ou la
-    /// réponse de l'IA à l'étape Réponse.
+    /// réponse de l'IA, collée et restaurée (voir [`Self::paste_target`]).
     fn take_unrequested_paste(&mut self, ctx: &egui::Context) {
         if self.paste_wait.is_some()
             || self.palette.open
@@ -1055,12 +1126,16 @@ impl AnonApp {
         let Some(egui::Event::Paste(text)) = pasted else {
             return;
         };
-        let target =
-            if self.workspace.screen == Screen::Folder && self.workspace.step == Step::Response {
-                PasteTarget::Response
-            } else {
-                PasteTarget::Document
-            };
+        let target = self.paste_target();
+        if target == PasteTarget::Response {
+            if self.is_busy() {
+                self.toast(ToastKind::Warning, workspace::BUSY);
+                return;
+            }
+            // La réponse restaurée s'affiche à l'étape Réponse.
+            self.workspace.enter(Step::Response);
+            self.entered(Step::Response);
+        }
         self.paste_text(target, text);
     }
 
@@ -1312,7 +1387,22 @@ impl AnonApp {
             }
             Effect::Notice(msg) => self.toast(ToastKind::Warning, msg),
             Effect::Cancel => self.runner.shared.request_cancel(),
-            Effect::NewSession => self.new_session(),
+            Effect::AskCloseDossier => {
+                if self.is_busy() {
+                    self.toast(ToastKind::Warning, workspace::BUSY);
+                } else {
+                    self.palette.close();
+                    self.show_shortcuts = false;
+                    self.close_confirm = true;
+                }
+            }
+            Effect::CloseDossier => self.close_dossier(),
+            Effect::OpenContextPanel => {
+                self.palette.close();
+                self.show_shortcuts = false;
+                egui::Popup::open_id(ui.ctx(), chip_popup_id());
+                ui.ctx().request_repaint();
+            }
             Effect::ShowShortcuts => {
                 self.palette.close();
                 self.show_shortcuts = true;
@@ -1345,6 +1435,7 @@ impl AnonApp {
             Effect::SetGoal(g) => {
                 self.workspace.goal = g;
                 self.anonymize.apply_goal(g);
+                self.anonymize.apply_goal_to_analysis(g, &self.session);
             }
             Effect::SetRecipient(r) => {
                 self.workspace.recipient = r;
@@ -1373,6 +1464,8 @@ impl AnonApp {
             Effect::Find => {
                 if self.anonymize.analysis.is_some() {
                     self.go(Step::Verify);
+                    // La recherche porte sur le texte d'origine : elle ferme l'aperçu.
+                    self.anonymize.set_preview(false);
                     self.pending_focus = Some(field_id(SEARCH_FIELD));
                 }
             }
@@ -1624,14 +1717,20 @@ impl AnonApp {
         self.toast(
             ToastKind::Success,
             format!(
-                "Texte et consigne copiés : {}.",
+                "Texte pour l'IA copié : {}.",
                 count_label(n, "document", "documents")
             ),
         );
     }
 
-    /// Oublie le dossier, la clé en mémoire et les listes de la session.
-    fn new_session(&mut self) {
+    /// Oublie le dossier, la clé en mémoire et les listes de la session. Les
+    /// fichiers déjà enregistrés et la clé écrite sur le disque restent.
+    fn close_dossier(&mut self) {
+        self.close_confirm = false;
+        if self.is_busy() {
+            self.toast(ToastKind::Warning, workspace::BUSY);
+            return;
+        }
         self.session = Session {
             recipient: self.workspace.recipient,
             ..Session::new()
@@ -1645,10 +1744,7 @@ impl AnonApp {
         };
         self.palette.close();
         self.queued = None;
-        self.toast(
-            ToastKind::Info,
-            "Nouvelle session : le dossier et la clé en mémoire ont été oubliés.",
-        );
+        self.toast(ToastKind::Info, "Dossier fermé.");
     }
 
     /// Charge les exemples fictifs, en un clic : toujours le même dossier
@@ -1753,6 +1849,16 @@ impl AnonApp {
 
     fn header(&mut self, ui: &mut Ui, fx: &mut Vec<Effect>) {
         let p = palette();
+        let in_folder = self.workspace.screen == Screen::Folder;
+        let items = self.step_items();
+        let bar = StepBar::new(&items);
+        // Annuler : seulement avec un dossier analysé, et pas pendant un
+        // traitement (le seul « Annuler » visible est alors celui du traitement).
+        let undo_shown = in_folder && !self.is_busy() && self.anonymize.analysis.is_some();
+        let goal = self.workspace.goal.label();
+        let recipient = self.workspace.recipient.label();
+        let chip_name = format!("Objectif et destinataire : {goal} · {recipient}");
+        let narrow = ui.ctx().content_rect().width() < CHIP_COMPACT_W;
         Panel::top("entete")
             .exact_size(HEADER_H)
             .resizable(false)
@@ -1769,19 +1875,38 @@ impl AnonApp {
                 } else {
                     egui::include_image!("../../../assets/charte/logo-color.png")
                 };
-                let palette_key = shortcuts::PALETTE.label();
-                // Étapes centrées, si le dossier est ouvert.
-                let items = self.step_items();
-                let bar = StepBar::new(&items);
-                let bar_w = if self.workspace.screen == Screen::Folder {
-                    bar.width(ui)
-                } else {
-                    0.0
+                // Fenêtre étroite : des écarts resserrés, pour que l'objectif tienne.
+                let gap = if narrow { p.space(2) } else { p.space(3) };
+                let bar_w = if in_folder { bar.width(ui) } else { 0.0 };
+                // Texte de la puce : « objectif · destinataire », puis l'objectif
+                // seul (fenêtre étroite ou manque de place), puis « Dossier ».
+                let variants = [
+                    format!("{goal} · {recipient}"),
+                    goal.to_owned(),
+                    CHIP_SHORT.to_owned(),
+                ];
+                let cluster = |chip_w: f32| {
+                    let mut w = 2.0 * CONTROL_MD + gap + chip_w + gap;
+                    if undo_shown {
+                        w += CONTROL_MD + gap;
+                    }
+                    w
                 };
                 let left_edge = full.min.x + LOGO_W + p.space(4);
-                let right_room =
-                    |cmd_w: f32| full.max.x - (CONTROL_SM + 8.0 + p.space(3) + cmd_w + p.space(4));
-                let compact = bar_w > 0.0 && right_room(220.0) - left_edge < bar_w;
+                let room = |w: f32| full.max.x - w - p.space(4) - left_edge;
+                let first = usize::from(narrow);
+                let chosen = variants
+                    .iter()
+                    .skip(first)
+                    .find(|t| room(cluster(chip_width(ui, t))) >= bar_w)
+                    .or(variants.last())
+                    .cloned()
+                    .unwrap_or_default();
+                let right_w = if in_folder {
+                    cluster(chip_width(ui, &chosen))
+                } else {
+                    2.0 * CONTROL_MD + gap
+                };
                 ui.horizontal_centered(|ui| {
                     ui.add(
                         egui::Image::new(logo)
@@ -1789,16 +1914,51 @@ impl AnonApp {
                             .alt_text("Skazy Formation"),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = p.space(3);
+                        ui.spacing_mut().item_spacing.x = gap;
                         theme_button(ui, &mut self.prefs.theme);
-                        if command_button(ui, &palette_key, compact).clicked() {
+                        let search = icon_button_tip(
+                            ui,
+                            Icon::Search,
+                            "Commandes",
+                            &shortcuts::with_shortcut("Commandes", shortcuts::PALETTE),
+                            p.text,
+                            CONTROL_MD,
+                            true,
+                        );
+                        if search.clicked() {
                             fx.push(Effect::OpenPalette);
+                        }
+                        if !in_folder {
+                            return;
+                        }
+                        let button = chip(ui, &chosen, &chip_name);
+                        egui::Popup::menu(&button)
+                            .gap(4.0)
+                            .show(|ui| self.context_panel(ui, fx));
+                        if undo_shown {
+                            let can = self.anonymize.can_undo();
+                            let tip = if can {
+                                shortcuts::with_shortcut("Annuler", shortcuts::UNDO)
+                            } else {
+                                "Aucune décision à annuler.".to_owned()
+                            };
+                            let undo = icon_button_tip(
+                                ui,
+                                Icon::Undo,
+                                "Annuler",
+                                &tip,
+                                p.text,
+                                CONTROL_MD,
+                                can,
+                            );
+                            if undo.clicked() {
+                                fx.push(Effect::Undo);
+                            }
                         }
                     });
                 });
-                if self.workspace.screen == Screen::Folder {
-                    let cmd_w = if compact { 100.0 } else { 220.0 };
-                    let right_edge = right_room(cmd_w);
+                if in_folder {
+                    let right_edge = full.max.x - right_w - p.space(4);
                     let x = (full.center().x - bar_w / 2.0)
                         .clamp(left_edge, (right_edge - bar_w).max(left_edge));
                     let rect = egui::Rect::from_min_size(
@@ -1815,6 +1975,67 @@ impl AnonApp {
                     }
                 }
             });
+    }
+
+    /// Panneau de la puce du dossier : objectif, destinataire, puis « Fermer le
+    /// dossier » (qui demande confirmation).
+    fn context_panel(&self, ui: &mut Ui, fx: &mut Vec<Effect>) {
+        let p = palette();
+        ui.set_min_width(CHIP_PANEL_W);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let docs = self.anonymize.documents();
+        let detail = if docs == 0 && self.deanonymize.has_key() {
+            "Dossier : clé de restauration seule".to_owned()
+        } else {
+            format!("Dossier : {}", count_label(docs, "document", "documents"))
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            ui.label(
+                RichText::new(detail)
+                    .font(font(Weight::Regular, p.text_sm))
+                    .color(p.text_secondary),
+            );
+        });
+        menu_heading(ui, "Objectif");
+        for g in Goal::ALL {
+            let selected = self.workspace.goal == *g;
+            if menu_row(ui, g.label(), selected, None, true).clicked() && !selected {
+                fx.push(Effect::SetGoal(*g));
+            }
+            // La conséquence de l'objectif, comme sur l'accueil.
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(workspace::goal_summary(*g))
+                            .font(font(Weight::Regular, p.text_xs))
+                            .color(p.text_secondary),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.add_space(4.0);
+        }
+        menu_heading(ui, "Destinataire");
+        for r in Recipient::ALL {
+            let selected = self.workspace.recipient == *r;
+            if menu_row(ui, r.label(), selected, None, true).clicked() && !selected {
+                fx.push(Effect::SetRecipient(*r));
+            }
+        }
+        ui.add_space(4.0);
+        ui.separator();
+        let busy = self.is_busy();
+        let tip = if busy {
+            "Attendez la fin du traitement en cours."
+        } else {
+            "Oublie le dossier, vos décisions et la clé ouverte."
+        };
+        let close = menu_row(ui, "Fermer le dossier", false, Some(Icon::X), !busy);
+        if close.on_hover_text(tip).clicked() {
+            fx.push(Effect::AskCloseDossier);
+        }
     }
 
     /// Étapes de l'indicateur de l'en-tête.
@@ -1835,105 +2056,31 @@ impl AnonApp {
                     done: status == StepStatus::Done && blocked.is_none(),
                     current: status == StepStatus::Current,
                     blocked,
-                    shortcut: None,
                 }
             })
             .collect()
-    }
-
-    /// Barre du dossier : documents, objectif, annuler, destinataire.
-    fn folder_bar(&mut self, ui: &mut Ui, fx: &mut Vec<Effect>) {
-        let p = palette();
-        Panel::top("barre-dossier")
-            .exact_size(FOLDER_BAR_H)
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(p.surface)
-                    .inner_margin(Margin::symmetric(24, 0))
-                    .stroke(Stroke::new(1.0, p.border)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = p.space(3);
-                    ui.label(
-                        RichText::new("Dossier")
-                            .font(font(Weight::Bold, p.text_base))
-                            .color(p.heading),
-                    );
-                    let docs = self.anonymize.documents();
-                    let detail = if docs == 0 && self.deanonymize.has_key() {
-                        "clé de restauration seule".to_owned()
-                    } else {
-                        count_label(docs, "document", "documents")
-                    };
-                    ui.label(
-                        RichText::new(detail)
-                            .font(font(Weight::Regular, p.text_sm))
-                            .color(p.text_secondary),
-                    );
-                    let goals: Vec<(Goal, &str)> =
-                        Goal::ALL.iter().map(|g| (*g, g.label())).collect();
-                    if let Some(g) = pill_menu(ui, "Objectif", self.workspace.goal, &goals) {
-                        fx.push(Effect::SetGoal(g));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = p.space(3);
-                        let recipients: Vec<(Recipient, &str)> =
-                            Recipient::ALL.iter().map(|r| (*r, r.label())).collect();
-                        if let Some(r) =
-                            pill_menu(ui, "Pour", self.workspace.recipient, &recipients)
-                        {
-                            fx.push(Effect::SetRecipient(r));
-                        }
-                        // Pendant un traitement, aucune décision : le seul
-                        // « Annuler » visible est celui du traitement. Sans
-                        // document analysé, rien à annuler.
-                        if self.is_busy() || self.anonymize.analysis.is_none() {
-                            return;
-                        }
-                        let undo_key = shortcuts::UNDO.label();
-                        let can = self.anonymize.can_undo();
-                        let r = ui.add(
-                            PillButton::ghost("Annuler")
-                                .icon(Icon::Undo)
-                                .small()
-                                .kbd(&undo_key)
-                                .enabled(can),
-                        );
-                        let r = if can {
-                            let what = self
-                                .anonymize
-                                .history
-                                .next_undo()
-                                .map(|a| a.label())
-                                .unwrap_or_default();
-                            r.on_hover_text(format!("Annuler : {what}"))
-                        } else {
-                            r.on_hover_text("Aucune décision à annuler.")
-                        };
-                        if r.clicked() {
-                            fx.push(Effect::Undo);
-                        }
-                    });
-                });
-            });
     }
 
     /// Barre d'action du dossier : un seul message, retour, action principale.
     fn action_bar(&mut self, ui: &mut Ui, fx: &mut Vec<Effect>) {
         let p = palette();
         let message = self.status_message();
-        // Étape Vérifier : la ligne de bilan d'abord (maquette B), puis le résumé.
-        let bilan_line = if self.workspace.step == Step::Verify && self.anonymize.busy.is_none() {
-            self.bilan_line()
-        } else {
-            None
-        };
         let blocker = self.primary_blocker();
         let label = self.primary_label();
-        let next_key = shortcuts::NEXT.label();
+        let next_tip = shortcuts::with_shortcut(label, shortcuts::NEXT);
         let busy = self.is_busy();
+        // Au Bilan, tant que des corrections restent à appliquer : « Tout
+        // corriger » est l'action principale, « Continuer sans corriger » passe
+        // en secondaire.
+        let skip_fixes = self.workspace.step == Step::Bilan
+            && workspace::primary(self.workspace.step, self.workspace.goal, &self.facts())
+                == Primary::FixAll;
+        let short = self.status_message_short();
+        let back_label = if self.workspace.step == Step::Verify {
+            "Accueil"
+        } else {
+            "Retour"
+        };
         Panel::bottom("barre-action")
             .exact_size(ACTION_BAR_H)
             .resizable(false)
@@ -1944,55 +2091,65 @@ impl AnonApp {
                     .stroke(Stroke::new(1.0, p.border)),
             )
             .show(ui, |ui| {
+                // La place des boutons est mesurée, non devinée : le message prend le
+                // reste, en forme courte si la longue n'y tient pas (« 3 personnes
+                // reconnaissables. »), tronquée en dernier recours.
+                let (gap, icon_gap) = (p.space(3), p.space(2));
+                let mut buttons_w = PillButton::ghost(back_label).natural_width(ui)
+                    + PillButton::primary(label).natural_width(ui)
+                    + gap;
+                if skip_fixes {
+                    buttons_w +=
+                        PillButton::secondary("Continuer sans corriger").natural_width(ui) + gap;
+                }
+                let room = (ui.available_width() - buttons_w - ACTION_ICON_W - 2.0 * icon_gap)
+                    .max(ACTION_MESSAGE_MIN_W);
+                let message_w = |text: &str| {
+                    ui.painter()
+                        .layout_no_wrap(text.to_owned(), font(Weight::Medium, p.text_sm), p.text)
+                        .size()
+                        .x
+                };
+                let shown = match short {
+                    Some(s) if message_w(&message) > room && message_w(&s) <= room => s,
+                    _ => message.clone(),
+                };
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = p.space(2);
-                    Icon::Info.show(ui, p.accent, 18.0);
-                    let w = (ui.available_width() - 460.0).max(160.0);
-                    let message_w = match &bilan_line {
-                        Some(line) => {
-                            let half = (w / 2.0).max(80.0);
-                            screens::truncated_text(
-                                ui,
-                                half,
-                                CONTROL_SM,
-                                RichText::new(line)
-                                    .font(font(Weight::Semibold, p.text_sm))
-                                    .color(p.heading),
-                            );
-                            (w - half - p.space(2)).max(80.0)
-                        }
-                        None => w,
-                    };
-                    let (weight, ink) = if bilan_line.is_some() {
-                        (Weight::Regular, p.text_secondary)
-                    } else {
-                        (Weight::Medium, p.text)
-                    };
+                    ui.spacing_mut().item_spacing.x = icon_gap;
+                    Icon::Info.show(ui, p.accent, ACTION_ICON_W);
                     screens::truncated_text(
                         ui,
-                        message_w,
+                        room,
                         CONTROL_SM,
-                        RichText::new(&message)
-                            .font(font(weight, p.text_sm))
-                            .color(ink),
+                        RichText::new(&shown)
+                            .font(font(Weight::Medium, p.text_sm))
+                            .color(p.text),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = p.space(3);
-                        let go = screens::guarded_button(
+                        let go = screens::guarded_button_tip(
                             ui,
-                            PillButton::primary(label).kbd(&next_key),
+                            PillButton::primary(label),
                             blocker,
+                            &next_tip,
                         );
                         if go.clicked() {
                             fx.push(Effect::Next);
                         }
-                        let back = if self.workspace.step == Step::Verify {
-                            "Accueil"
-                        } else {
-                            "Retour"
-                        };
+                        if skip_fixes {
+                            let blocker =
+                                workspace::blocker(Step::Send, self.workspace.goal, &self.facts());
+                            let skip = screens::guarded_button(
+                                ui,
+                                PillButton::secondary("Continuer sans corriger"),
+                                blocker,
+                            );
+                            if skip.clicked() {
+                                fx.push(Effect::Go(Step::Send));
+                            }
+                        }
                         if ui
-                            .add(PillButton::ghost(back).enabled(!busy))
+                            .add(PillButton::ghost(back_label).enabled(!busy))
                             .on_hover_text(shortcuts::with_shortcut(
                                 "Étape précédente",
                                 shortcuts::BACK,
@@ -2035,31 +2192,17 @@ impl AnonApp {
                         .unwrap_or("Chargement du moteur…");
                     ui.label(small(ia));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let busy = self.is_busy();
-                        let r = ui
-                            .add(
-                                PillButton::ghost("Nouvelle session")
-                                    .icon(Icon::RefreshCw)
-                                    .small()
-                                    .enabled(!busy),
-                            )
-                            .on_hover_text(if busy {
-                                "Attendez la fin du traitement en cours."
-                            } else {
-                                "Oublie le dossier et la clé en mémoire, et recommence à zéro."
-                            });
-                        if r.clicked() {
-                            effects.push(Effect::NewSession);
-                        }
-                        let keys = format!("Raccourcis ({})", shortcuts::HELP.label());
                         if ui
                             .add(
-                                PillButton::ghost(&keys)
+                                PillButton::ghost("Raccourcis")
                                     .icon(Icon::Keyboard)
                                     .small()
                                     .accessible_label("Raccourcis clavier"),
                             )
-                            .on_hover_text("Liste des raccourcis clavier")
+                            .on_hover_text(shortcuts::with_shortcut(
+                                "Liste des raccourcis clavier",
+                                shortcuts::HELP,
+                            ))
                             .clicked()
                         {
                             effects.push(Effect::ShowShortcuts);
@@ -2160,33 +2303,114 @@ impl AnonApp {
                     })
                     .inner;
                 // Petite fenêtre : la liste défile, le titre et « Fermer » restent.
-                let rows = shortcuts::help_rows();
+                let groups = shortcuts::help_groups();
                 let list_h = (ui.ctx().content_rect().height() - SHORTCUTS_CHROME_H).max(160.0);
-                let content_h = rows.len() as f32 * SHORTCUT_ROW_H;
+                let content_h = shortcuts::help_line_count() as f32 * SHORTCUT_ROW_H;
                 ScrollArea::vertical()
                     .id_salt("defilement-raccourcis")
                     .max_height(list_h)
                     .min_scrolled_height(list_h.min(content_h))
                     .show(ui, |ui| {
-                        egui::Grid::new("liste-raccourcis")
-                            .num_columns(2)
-                            .spacing(vec2(p.space(4), p.space(2)))
-                            .show(ui, |ui| {
-                                for (keys, action) in rows {
-                                    super::widgets::keycap(ui, &keys);
-                                    ui.label(
-                                        RichText::new(action)
-                                            .font(font(Weight::Regular, p.text_sm))
-                                            .color(p.text),
+                        ui.spacing_mut().item_spacing.y = p.space(2);
+                        for (i, group) in groups.into_iter().enumerate() {
+                            if i > 0 {
+                                ui.add_space(p.space(2));
+                            }
+                            ui.label(
+                                RichText::new(group.title)
+                                    .font(font(Weight::Semibold, p.text_base))
+                                    .color(p.heading),
+                            );
+                            // Deux colonnes de largeur fixe : l'action passe à la ligne,
+                            // une longue phrase n'élargit pas la fenêtre.
+                            for (keys, action) in group.rows {
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = p.space(4);
+                                    ui.allocate_ui_with_layout(
+                                        vec2(SHORTCUT_KEYS_W, 0.0),
+                                        egui::Layout::left_to_right(egui::Align::Min),
+                                        |ui| {
+                                            ui.set_min_width(SHORTCUT_KEYS_W);
+                                            super::widgets::keycap(ui, &keys)
+                                        },
                                     );
-                                    ui.end_row();
-                                }
-                            });
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(action)
+                                                .font(font(Weight::Regular, p.text_sm))
+                                                .color(p.text),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                            }
+                        }
                     });
                 close
             });
         if modal.inner || modal.should_close() {
             self.show_shortcuts = false;
+        }
+    }
+
+    /// Confirmation « Fermer le dossier ? » : fenêtre modale, Échap annule.
+    fn close_confirmation(&mut self, ui: &Ui, fx: &mut Vec<Effect>) {
+        let p = palette();
+        let modal = egui::Modal::new(egui::Id::unique("fermer-le-dossier"))
+            .backdrop_color(with_alpha(egui::Color32::BLACK, 0.4))
+            .frame(
+                Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(radius(p.radius_xl))
+                    .shadow(p.shadow_xl)
+                    .inner_margin(Margin::same(24)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(CLOSE_CONFIRM_W);
+                ui.spacing_mut().item_spacing.y = p.space(3);
+                ui.label(
+                    RichText::new("Fermer le dossier ?")
+                        .font(font(Weight::Semibold, p.text_md))
+                        .color(p.heading),
+                );
+                ui.label(
+                    RichText::new(CLOSE_CONFIRM_TEXT)
+                        .font(font(Weight::Regular, p.text_sm))
+                        .color(p.text),
+                );
+                let mut choice = None;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = p.space(3);
+                    if ui
+                        .add(
+                            PillButton::primary("Fermer le dossier")
+                                .icon(Icon::X)
+                                .small()
+                                .accessible_label("Confirmer la fermeture du dossier"),
+                        )
+                        .clicked()
+                    {
+                        choice = Some(true);
+                    }
+                    if ui
+                        .add(
+                            PillButton::ghost("Annuler")
+                                .small()
+                                .accessible_label("Annuler la fermeture du dossier"),
+                        )
+                        .clicked()
+                    {
+                        choice = Some(false);
+                    }
+                });
+                choice
+            });
+        match modal.inner {
+            Some(true) => fx.push(Effect::CloseDossier),
+            Some(false) => self.close_confirm = false,
+            None if modal.should_close() => self.close_confirm = false,
+            None => {}
         }
     }
 
@@ -2208,7 +2432,10 @@ impl AnonApp {
         use pal::Action as A;
         match action {
             A::GoTo(s) => fx.push(Effect::Go(s)),
-            A::Next => fx.push(Effect::Next),
+            A::Next => match self.workspace.step.next() {
+                Some(step) => fx.push(Effect::Go(step)),
+                None => fx.push(Effect::Next),
+            },
             A::Home => fx.push(Effect::Home),
             A::AddFiles => fx.push(Effect::PickDocuments),
             A::PasteText => fx.push(Effect::PasteDocument),
@@ -2222,12 +2449,12 @@ impl AnonApp {
             A::PasteResponse => fx.push(Effect::PasteAndRestore),
             A::CopyInstruction => fx.push(Effect::Copy {
                 text: anon_engine::ai_instruction().to_owned(),
-                toast: "Consigne copiée",
+                toast: "Explication copiée",
                 sensitive: false,
             }),
             A::Find => fx.push(Effect::Find),
             A::Shortcuts => fx.push(Effect::ShowShortcuts),
-            A::NewSession => fx.push(Effect::NewSession),
+            A::CloseDossier => fx.push(Effect::AskCloseDossier),
             A::FixAll => {
                 fx.push(Effect::Go(Step::Bilan));
                 fx.push(Effect::FixAll);
@@ -2279,7 +2506,7 @@ impl AnonApp {
                         screens::bilan::show(
                             ui,
                             &mut self.anonymize,
-                            &mut self.workspace,
+                            &self.workspace,
                             &settings,
                             &shared,
                             fx,
@@ -2349,7 +2576,6 @@ impl AnonApp {
         self.footer(ui, &mut effects);
         let folder = self.workspace.screen == Screen::Folder;
         if folder {
-            self.folder_bar(ui, &mut effects);
             self.action_bar(ui, &mut effects);
         }
         // Vérifier dans le document : trois colonnes sur toute la fenêtre,
@@ -2379,6 +2605,9 @@ impl AnonApp {
         }
         if self.show_shortcuts {
             self.shortcuts_panel(ui);
+        }
+        if self.close_confirm {
+            self.close_confirmation(ui, &mut effects);
         }
         self.apply(ui, effects);
         // Traitements synchrones (tests) : résultat visible dès cette image.

@@ -9,6 +9,11 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+/// Diamètre de la pastille d'icône.
+const DISC: f32 = 48.0;
+/// Marge minimale, au-dessus et en dessous, pour garder la pastille.
+const MIN_PAD: f32 = 24.0;
+
 #[derive(Debug, Clone)]
 pub struct DropZone<'a> {
     title: &'a str,
@@ -135,23 +140,35 @@ impl Widget for DropZone<'_> {
                 rect.width() - 32.0,
                 egui::TextStyle::Body,
             );
-            let disc = 48.0;
-            let total = disc + 12.0 + title.size().y + 4.0 + sub.size().y;
             let content = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - self.footer));
+            let text_h = title.size().y + 4.0 + sub.size().y;
+            // Zone basse (fenêtre courte) : sans la pastille d'icône.
+            let disc = if content.height() >= DISC + 12.0 + text_h + MIN_PAD {
+                DISC
+            } else {
+                0.0
+            };
+            let total = if disc > 0.0 {
+                disc + 12.0 + text_h
+            } else {
+                text_h
+            };
             let mut y = content.center().y - total / 2.0;
-            let disc_rect =
-                Rect::from_center_size(pos2(rect.center().x, y + disc / 2.0), vec2(disc, disc));
-            painter.circle_filled(
-                disc_rect.center(),
-                disc / 2.0,
-                if active { p.surface } else { p.primary_subtle },
-            );
-            Icon::Upload.paint(
-                ui,
-                Rect::from_center_size(disc_rect.center(), vec2(24.0, 24.0)),
-                p.accent,
-            );
-            y += disc + 12.0;
+            if disc > 0.0 {
+                let disc_rect =
+                    Rect::from_center_size(pos2(rect.center().x, y + disc / 2.0), vec2(disc, disc));
+                painter.circle_filled(
+                    disc_rect.center(),
+                    disc / 2.0,
+                    if active { p.surface } else { p.primary_subtle },
+                );
+                Icon::Upload.paint(
+                    ui,
+                    Rect::from_center_size(disc_rect.center(), vec2(24.0, 24.0)),
+                    p.accent,
+                );
+                y += disc + 12.0;
+            }
             let title_h = title.size().y;
             painter.galley(
                 pos2(rect.center().x - title.size().x / 2.0, y),

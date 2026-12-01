@@ -9,6 +9,7 @@ mod detector;
 mod fold;
 pub mod hierarchy;
 pub mod population;
+mod roles;
 mod tokens;
 
 pub use detector::{
@@ -16,6 +17,7 @@ pub use detector::{
     SOLO_NAME_CONFIDENCE, TITLE_NAME_CONFIDENCE,
 };
 pub use fold::fold;
+pub use roles::is_unique_role;
 
 use fst::Map;
 use std::sync::OnceLock;

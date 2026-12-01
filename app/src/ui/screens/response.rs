@@ -169,7 +169,7 @@ fn key_bar(ui: &mut Ui, st: &mut DeanonymizeState, ctx: &ResponseContext, fx: &m
     let expired = st.expired_since(&ctx.today).map(french_date);
     if let Some(until) = &expired {
         Banner::warning(
-            "Une clé gardée plus longtemps que prévu prolonge le traitement des données. \
+            "Une clé conservée plus longtemps que prévu prolonge le traitement des données. \
 Détruisez-la si vous n'en avez plus besoin.",
         )
         .title(&format!(
@@ -241,7 +241,10 @@ personnelles.",
         {
             fx.push(Effect::DestroyKey);
         }
-        if ui.add(PillButton::ghost("Garder la clé").small()).clicked() {
+        if ui
+            .add(PillButton::ghost("Conserver la clé").small())
+            .clicked()
+        {
             st.destroy_confirm = false;
         }
     });
@@ -327,18 +330,19 @@ fn restored_head_compact(ui: &Ui) -> bool {
 fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Vec<Effect>) {
     let p = palette();
     let h = area_height(view_h);
-    let paste = shortcuts::PASTE_RESPONSE.label();
     let pasted = |ui: &mut Ui, st: &mut DeanonymizeState, fx: &mut Vec<Effect>| {
         ui.spacing_mut().item_spacing.y = p.space(2);
         let coller = PillButton::secondary("Coller")
             .icon(Icon::ClipboardPaste)
-            .small()
-            .kbd(&paste);
+            .small();
         let coller_w = coller.natural_width(ui);
         column_head(ui, Icon::Sparkles, "Réponse de l'IA", coller_w, |ui| {
             if ui
                 .add(coller)
-                .on_hover_text("Colle la réponse de l'IA et la restaure aussitôt")
+                .on_hover_text(shortcuts::with_shortcut(
+                    "Coller la réponse de l'IA et la restaurer aussitôt",
+                    shortcuts::PASTE,
+                ))
                 .clicked()
             {
                 fx.push(Effect::PasteAndRestore);

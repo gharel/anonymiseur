@@ -582,3 +582,90 @@ fn debug_hides_values() {
         assert!(!s.contains(v), "{v} dans {s}");
     }
 }
+
+/// « Marc Lemaire, maire de Païta » : une fonction unique dans un lieu visible
+/// désigne une seule personne, alors que la part des maires dans la population
+/// rapportée à Païta donnerait plusieurs personnes.
+#[test]
+fn unique_role_at_a_visible_place_is_a_group_of_one() {
+    let units = vec![unit(vec![
+        masked(0, Personne, "Marc Lemaire", 1),
+        visible(1, Fonction, "maire"),
+        visible(2, Lieu, "Païta"),
+    ])];
+    let a = run(&units, 5);
+    let s = person(&a, 0);
+    assert_eq!(s.group_estimate, Some(NAMED_ROLE_GROUP));
+    assert_eq!(s.passed, [false, true, true]);
+    assert_eq!(a.verdict, Verdict::Reidentifiable { subjects: 1 });
+    let f = small_group(&a).unwrap();
+    assert_eq!(f.reason, FailureReason::SmallGroup { estimate: 1 });
+    assert!(!f.fixes.is_empty());
+    // Masquer le lieu, ou rendre le lieu ou la fonction moins précis, lève la règle.
+    assert!(
+        f.fixes.contains(&Fix::Mask { value_id: 2 }),
+        "{:?}",
+        f.fixes
+    );
+    for fix in &f.fixes {
+        let mut fixed = units.clone();
+        apply(&mut fixed, fix);
+        let b = run(&fixed, 5);
+        assert!(
+            person(&b, 0).group_estimate > Some(NAMED_ROLE_GROUP),
+            "{fix:?} : {:?}",
+            person(&b, 0).group_estimate
+        );
+    }
+    let mut fixed = units.clone();
+    apply(&mut fixed, &f.fixes[0]);
+    assert!(run(&fixed, 5).is_anonymous());
+}
+
+/// La règle fonction unique et lieu ne vaut que pour les deux ensemble :
+/// « maire » seul, ou un métier courant dans la même commune, passent. Un
+/// gérant est unique dans sa société, pas dans sa commune : « gérant à Païta »
+/// passe aussi (la société nommée relève de la règle fonction et organisation).
+#[test]
+fn unique_role_alone_or_common_role_at_a_place_passes() {
+    let alone = vec![unit(vec![
+        masked(0, Personne, "Marc Lemaire", 1),
+        visible(1, Fonction, "maire"),
+    ])];
+    let a = run(&alone, 5);
+    assert!(a.is_anonymous(), "{:?}", a.failures);
+    assert!(person(&a, 0).group_estimate > Some(NAMED_ROLE_GROUP));
+
+    for role in ["comptable", "gérant", "directrice générale", "PDG"] {
+        let common = vec![unit(vec![
+            masked(0, Personne, "Marc Lemaire", 1),
+            visible(1, Fonction, role),
+            visible(2, Lieu, "Païta"),
+        ])];
+        let b = run(&common, 5);
+        assert!(b.is_anonymous(), "{role} : {:?}", b.failures);
+    }
+}
+
+/// Le lieu masqué ou rendu moins précis, ou la fonction masquée, lève la règle.
+#[test]
+fn unique_role_rule_needs_both_visible() {
+    for lieu in [
+        masked(2, Lieu, "Païta", 1),
+        generalized(2, Lieu, "Païta", "province Sud"),
+    ] {
+        let units = vec![unit(vec![
+            masked(0, Personne, "Marc Lemaire", 1),
+            visible(1, Fonction, "maire"),
+            lieu,
+        ])];
+        let a = run(&units, 5);
+        assert!(a.is_anonymous(), "{:?}", a.failures);
+    }
+    let units = vec![unit(vec![
+        masked(0, Personne, "Marc Lemaire", 1),
+        masked(1, Fonction, "maire", 1),
+        visible(2, Lieu, "Païta"),
+    ])];
+    assert!(run(&units, 5).is_anonymous());
+}

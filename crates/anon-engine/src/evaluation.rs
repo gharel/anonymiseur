@@ -605,6 +605,8 @@ impl FixUndo {
         }
         c.selected = true;
         c.treatment = treatment;
+        // Une correction est une décision : un changement d'objectif la garde.
+        a.explicit.insert(id);
     }
 }
 

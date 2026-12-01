@@ -1,10 +1,11 @@
 //! Galerie des composants dans tous leurs états, pour les instantanés et la
 //! relecture visuelle de la charte.
 
-use super::theme::palette;
+use super::theme::{CONTROL_MD, palette};
 use super::widgets::badge::FAMILIES;
+use super::widgets::button::icon_button_tip;
 use super::widgets::field::field_id;
-use super::widgets::nav::{command_button, filter_chip, pill_menu, segmented};
+use super::widgets::nav::{chip, filter_chip, pill_menu, segmented};
 use super::widgets::{
     Badge, Banner, ButtonSize, ButtonVariant, Card, CheckState, Checkbox, ChoiceCard, Column,
     DataTable, DropZone, Icon, PillButton, ProgressBar, RowTone, Select, StepBar, StepItem,
@@ -81,11 +82,6 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
                         .preview_hover(true),
                 );
                 ui.add(PillButton::new("Désactivé").variant(variant).enabled(false));
-                ui.add(
-                    PillButton::new("Raccourci")
-                        .variant(variant)
-                        .kbd("Ctrl+Entrée"),
-                );
             });
         }
     });
@@ -133,8 +129,20 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
                 &mut st.goal,
                 &[(Goal::Mask, "Masquer"), (Goal::Anonymize, "Sans retour")],
             );
-            command_button(ui, "Ctrl+K", false);
-            command_button(ui, "Ctrl+K", true);
+            icon_button_tip(
+                ui,
+                Icon::Search,
+                "Commandes",
+                "Commandes (Ctrl+K)",
+                p.text,
+                CONTROL_MD,
+                true,
+            );
+            chip(
+                ui,
+                "Masquer pour l'IA · Assistant IA grand public",
+                "Objectif et destinataire",
+            );
             let recipients: Vec<(Recipient, &str)> =
                 Recipient::ALL.iter().map(|r| (*r, r.label())).collect();
             pill_menu(ui, "Pour", Recipient::PublicAi, &recipients);
@@ -145,28 +153,24 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
                 done: true,
                 current: false,
                 blocked: None,
-                shortcut: None,
             },
             StepItem {
                 label: "Bilan",
                 done: false,
                 current: true,
                 blocked: None,
-                shortcut: None,
             },
             StepItem {
                 label: "Envoyer",
                 done: false,
                 current: false,
                 blocked: None,
-                shortcut: None,
             },
             StepItem {
                 label: "Réponse",
                 done: false,
                 current: false,
                 blocked: Some("Étape inaccessible"),
-                shortcut: None,
             },
         ];
         StepBar::new(&steps).show(ui);

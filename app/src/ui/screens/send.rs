@@ -1,9 +1,10 @@
 //! Étape « Envoyer » (maquette D). Avant l'écriture : la clé de restauration
-//! (phrase de passe proposée, trousseau, durée de conservation, dossier des
-//! clés distinct de celui des fichiers), ou, sans clé, le verdict et sa
-//! confirmation ; le dossier des fichiers ; la fiche d'évaluation. Après
-//! l'écriture : les fichiers prêts, le texte et la consigne à copier, la clé
-//! créée, le rappel Ctrl+Maj+V, la fiche.
+//! (comment la rouvrir, puis une ligne « Enregistrée dans… · conservée 12 mois »
+//! dont « Modifier » déplie nouvelle clé ou clé reprise, conservation, dossier
+//! des clés), ou, sans clé, le verdict et sa confirmation ; une ligne pour le
+//! dossier des fichiers. Après l'écriture : les fichiers prêts, le texte à
+//! copier pour l'IA, la clé créée, le rappel Ctrl+V, et la fiche d'évaluation,
+//! repliée en bas.
 
 use super::{busy_card, card_title, control_row, copy_button, file_tile, truncated_text};
 use crate::ui::app::Effect;
@@ -14,12 +15,12 @@ use crate::ui::state::anonymize::{AnonymizeState, Busy, ProtectMode};
 use crate::ui::state::bilan;
 use crate::ui::state::files::FileFormat;
 use crate::ui::state::toasts::count_label;
-use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
+use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette, radius};
 use crate::ui::widgets::field::mono_font;
 use crate::ui::widgets::nav::segmented;
 use crate::ui::widgets::{
-    Badge, Banner, Card, Checkbox, Icon, PillButton, StrengthMeter, TextField, body, caption,
-    muted, overline,
+    Badge, Banner, Card, Checkbox, ChoiceCard, Icon, PillButton, StrengthMeter, TextField, body,
+    caption, muted, overline,
 };
 use anon_core::{AssessSettings, Goal, WarningCode};
 use egui::{RichText, Ui};
@@ -30,6 +31,16 @@ pub const PASSWORD_FIELD: &str = "mdp";
 const FIELD_MAX_W: f32 = 420.0;
 /// Largeur maximale des champs de la fiche.
 const FICHE_FIELD_W: f32 = 560.0;
+/// Largeur à partir de laquelle les deux choix de la clé sont côte à côte.
+const TWO_CHOICES_MIN_W: f32 = 640.0;
+/// Les deux façons de rouvrir la clé plus tard.
+const REMEMBER_TITLE: &str = "Retenir sur cet ordinateur";
+const REMEMBER_TEXT: &str =
+    "Recommandé. Rien à noter : la clé s'ouvre sur cet ordinateur, avec votre compte.";
+const NOTE_TITLE: &str = "Noter la phrase de passe";
+const NOTE_TEXT: &str = "Pour rouvrir la clé sur un autre ordinateur. Sans elle, la réponse de l'IA ne pourra pas être restaurée.";
+/// Case qui confirme que la phrase de passe est notée.
+pub const NOTED_LABEL: &str = "J'ai noté la phrase de passe";
 /// Largeur réservée aux boutons d'une ligne « chemin + Changer ».
 const CHANGE_BUTTON_W: f32 = 120.0;
 
@@ -72,14 +83,17 @@ pub fn show(
         _ => {}
     }
     match st.report.clone() {
-        Some(report) => written(ui, &report, ctx.goal, fx),
+        Some(report) => {
+            written(ui, &report, ctx.goal, fx);
+            fiche_card(ui, st, ctx, fx);
+        }
         None => protect(ui, st, ctx, fx),
     }
-    fiche_card(ui, st, ctx, fx);
 }
 
-/// Avant l'écriture : clé de restauration (ou verdict sans clé) et dossier
-/// des fichiers.
+/// Avant l'écriture : clé de restauration (ou verdict sans clé), puis une ligne
+/// pour le dossier des fichiers. Pas de fiche d'évaluation ici : elle est
+/// proposée à l'écran suivant, une fois les fichiers enregistrés.
 fn protect(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec<Effect>) {
     let p = palette();
     Card::new().show(ui, |ui| {
@@ -89,26 +103,25 @@ fn protect(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec
             Goal::Anonymize => without_key(ui, st, ctx),
         }
     });
-    Card::new().show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = p.space(3);
-        card_title(ui, Icon::FolderOpen, "Dossier des fichiers");
-        let dir = st
-            .out_dir
-            .as_deref()
-            .map(|d| d.display().to_string())
-            .unwrap_or_else(|| "Aucun dossier choisi".to_owned());
-        if path_row(ui, &dir, "Choisir le dossier où enregistrer les fichiers") {
-            fx.push(Effect::PickOutputDir);
-        }
-        caption(
-            ui,
-            "Les fichiers masqués y sont enregistrés ; un fichier existant n'est jamais remplacé.",
-        );
-    });
+    let dir = st
+        .out_dir
+        .as_deref()
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|| "aucun dossier choisi".to_owned());
+    if path_row(
+        ui,
+        &format!("Fichiers masqués : {dir}"),
+        "Changer le dossier des fichiers",
+        "Choisir le dossier où enregistrer les fichiers masqués. Un fichier existant n'est \
+jamais remplacé.",
+    ) {
+        fx.push(Effect::PickOutputDir);
+    }
 }
 
-/// Chemin tronqué et bouton « Changer » ; renvoie vrai au clic.
-fn path_row(ui: &mut Ui, path: &str, hint: &str) -> bool {
+/// Texte tronqué (en entier dans l'infobulle) et lien « Changer » ; renvoie
+/// vrai au clic. `name` est le nom du lien pour les lecteurs d'écran.
+fn path_row(ui: &mut Ui, text: &str, name: &str, hint: &str) -> bool {
     let p = palette();
     control_row(ui, CONTROL_SM, |ui| {
         ui.spacing_mut().item_spacing.x = p.space(3);
@@ -117,14 +130,30 @@ fn path_row(ui: &mut Ui, path: &str, hint: &str) -> bool {
             ui,
             w,
             CONTROL_SM,
-            RichText::new(path)
+            RichText::new(text)
                 .font(font(Weight::Regular, p.text_sm))
                 .color(p.text),
         );
-        ui.add(PillButton::ghost("Changer").small())
+        ui.add(PillButton::ghost("Changer").small().accessible_label(name))
             .on_hover_text(hint)
             .clicked()
     })
+}
+
+/// Dossier tel qu'on le dit à voix haute : à partir de « Documents » s'il y est
+/// (`Documents/Anonymiseur/Clés`), sinon le chemin entier.
+pub fn short_dir(dir: &std::path::Path) -> String {
+    let parts: Vec<String> = dir
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    match parts
+        .iter()
+        .position(|c| c.eq_ignore_ascii_case("Documents"))
+    {
+        Some(i) => parts.iter().skip(i).cloned().collect::<Vec<_>>().join("/"),
+        None => dir.display().to_string(),
+    }
 }
 
 /// Objectif « Anonymiser définitivement » : aucune clé ; le verdict décide du
@@ -145,8 +174,8 @@ pourront jamais être remplacées par les vraies valeurs.",
     match verdict {
         None => muted(ui, "Évaluation du dossier en cours…"),
         Some((true, line)) => Banner::success(
-            "Les fichiers seront nommés « _anonyme ». Enregistrez la fiche d'évaluation avec le \
-dossier.",
+            "Les fichiers seront nommés « _anonyme ». Une fois les fichiers enregistrés, vous \
+pourrez enregistrer la fiche d'évaluation avec le dossier.",
         )
         .title(&line)
         .show(ui),
@@ -178,6 +207,88 @@ fn key_form(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Ve
         "La clé relie chaque balise à sa vraie valeur. Elle est chiffrée : sans son mot de \
 passe, la restauration est impossible.",
     );
+    // Sans trousseau, retenir est impossible : la phrase se note.
+    if ctx.keychain.is_some() {
+        st.protect.remember = false;
+    }
+    if st.protect.mode != ProtectMode::ExistingTable {
+        reopen_choice(ui, st, ctx, fx);
+    }
+    // Où la clé est rangée et combien de temps : une ligne, « Modifier » déplie
+    // les réglages dans la même carte. Une clé reprise, ou un dossier de clé pas
+    // encore choisi, les montrent d'office.
+    let forced = st.protect.mode == ProtectMode::ExistingTable || st.key_dir.is_none();
+    let open = st.protect.settings_open || forced;
+    key_summary(ui, st, open, forced);
+    if open {
+        key_settings(ui, st, ctx, fx);
+    }
+    if ctx.reused || st.protect.mode == ProtectMode::ExistingTable {
+        Banner::warning(
+            "Les mêmes balises désignent les mêmes personnes : l'IA peut relier ces \
+conversations. Pour un envoi sans lien avec le précédent, fermez le dossier et ouvrez-en un nouveau.",
+        )
+        .title("Clé déjà utilisée pour un envoi")
+        .show(ui);
+    }
+    if st.key_beside_outputs() {
+        Banner::warning(
+            "La clé est dans le dossier des fichiers à envoyer : elle risque de partir avec eux. \
+Choisissez un autre dossier.",
+        )
+        .title("Clé à côté des fichiers")
+        .show(ui);
+    }
+}
+
+/// « Enregistrée dans Documents/Anonymiseur/Clés · conservée 12 mois » et le lien
+/// « Modifier » (« Replier » quand les réglages sont dépliés).
+fn key_summary(ui: &mut Ui, st: &mut AnonymizeState, open: bool, forced: bool) {
+    let p = palette();
+    let place = match st.key_dir.as_deref() {
+        Some(dir) => format!("Enregistrée dans {}", short_dir(dir)),
+        None => "Dossier de la clé à choisir".to_owned(),
+    };
+    let text = format!("{place} · conservée {} mois", st.protect.keep_months);
+    control_row(ui, CONTROL_SM, |ui| {
+        ui.spacing_mut().item_spacing.x = p.space(3);
+        let w = (ui.available_width() - CHANGE_BUTTON_W).max(120.0);
+        let full = st
+            .key_dir
+            .as_deref()
+            .map(|d| format!("{} · {}", d.display(), text))
+            .unwrap_or_else(|| text.clone());
+        truncated_text(
+            ui,
+            w,
+            CONTROL_SM,
+            RichText::new(&text)
+                .font(font(Weight::Regular, p.text_sm))
+                .color(p.text),
+        )
+        .on_hover_text(full);
+        // Des réglages imposés ne se replient pas.
+        if forced {
+            return;
+        }
+        let (label, name) = if open {
+            ("Replier", "Replier les réglages de la clé")
+        } else {
+            ("Modifier", "Modifier les réglages de la clé")
+        };
+        if ui
+            .add(PillButton::ghost(label).small().accessible_label(name))
+            .on_hover_text("Nouvelle clé ou clé reprise, durée de conservation, dossier de la clé")
+            .clicked()
+        {
+            st.protect.settings_open = !open;
+        }
+    });
+}
+
+/// Réglages de la clé, dans la carte : nouvelle clé ou clé reprise, durée de
+/// conservation, dossier de la clé.
+fn key_settings(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec<Effect>) {
     let mut mode = st.protect.mode;
     segmented(
         ui,
@@ -198,42 +309,11 @@ passe, la restauration est impossible.",
             st.protect.generated = None;
         }
     }
-    let field_w = ui.available_width().min(FIELD_MAX_W);
-    match st.protect.mode {
-        ProtectMode::NewPassword | ProtectMode::Irreversible => {
-            if st.protect.uses_generated() {
-                passphrase(ui, st, fx);
-            } else {
-                own_password(ui, st, field_w);
-            }
-        }
-        ProtectMode::ExistingTable => existing_key(ui, st, field_w, fx),
+    if st.protect.mode == ProtectMode::ExistingTable {
+        let field_w = ui.available_width().min(FIELD_MAX_W);
+        existing_key(ui, st, field_w, fx);
+        remember_checkbox(ui, st, ctx);
     }
-    if ctx.reused || st.protect.mode == ProtectMode::ExistingTable {
-        Banner::warning(
-            "Les mêmes balises désignent les mêmes personnes : l'IA peut relier ces \
-conversations. Pour un envoi sans lien avec le précédent, commencez une nouvelle session.",
-        )
-        .title("Clé déjà utilisée pour un envoi")
-        .show(ui);
-    }
-    // Trousseau du système.
-    let mut remember = st.protect.remember && ctx.keychain.is_none();
-    let r = ui.add(
-        Checkbox::new(remember, "Retenir le mot de passe sur cet ordinateur")
-            .enabled(ctx.keychain.is_none()),
-    );
-    if r.clicked() && ctx.keychain.is_none() {
-        remember = !remember;
-        st.protect.remember = remember;
-    }
-    match &ctx.keychain {
-        Some(why) => caption(ui, &format!("Option indisponible : {why}")),
-        None => caption(
-            ui,
-            "La restauration ne demandera plus le mot de passe sur cet ordinateur.",
-        ),
-    };
     // Durée de conservation.
     overline(ui, "Conservation de la clé");
     let options: Vec<(u32, String)> = RETENTION_CHOICES
@@ -263,45 +343,153 @@ conversations. Pour un envoi sans lien avec le précédent, commencez une nouvel
         .as_deref()
         .map(|d| d.display().to_string())
         .unwrap_or_else(|| "Aucun dossier choisi".to_owned());
-    if path_row(ui, &dir, "Choisir le dossier de la clé de restauration") {
+    if path_row(
+        ui,
+        &dir,
+        "Changer le dossier de la clé",
+        "Choisir le dossier de la clé de restauration",
+    ) {
         fx.push(Effect::PickKeyDir);
     }
     if let Some(name) = &st.key_name {
         caption(ui, &format!("Nom du fichier : {name}"));
     }
-    if st.key_beside_outputs() {
-        Banner::warning(
-            "La clé est dans le dossier des fichiers à envoyer : elle risque de partir avec eux. \
-Choisissez un autre dossier.",
-        )
-        .title("Clé à côté des fichiers")
-        .show(ui);
+}
+
+/// « Comment voulez-vous rouvrir la clé plus tard ? » : deux cartes, puis ce
+/// qui va avec le choix. « Retenir sur cet ordinateur » est le choix par
+/// défaut : la phrase de passe est rangée dans le trousseau du système, rien à
+/// noter. « Noter la phrase de passe » : la phrase s'affiche, et la case
+/// « J'ai noté la phrase de passe » est exigée avant de continuer.
+fn reopen_choice(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec<Effect>) {
+    let p = palette();
+    ui.label(
+        RichText::new("Comment voulez-vous rouvrir la clé plus tard ?")
+            .font(font(Weight::Semibold, p.text_base))
+            .color(p.heading),
+    );
+    let remember = st.protect.remember && ctx.keychain.is_none();
+    match &ctx.keychain {
+        None => {
+            let remember_card = ChoiceCard::new(REMEMBER_TITLE, REMEMBER_TEXT, remember);
+            let note_card = ChoiceCard::new(NOTE_TITLE, NOTE_TEXT, !remember);
+            let mut chosen = None;
+            if ui.available_width() >= TWO_CHOICES_MIN_W {
+                let gap = p.space(4);
+                let w = (ui.available_width() - gap) / 2.0;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    if ui.add(remember_card.width(w)).clicked() {
+                        chosen = Some(true);
+                    }
+                    if ui.add(note_card.width(w)).clicked() {
+                        chosen = Some(false);
+                    }
+                });
+            } else {
+                if ui.add(remember_card).clicked() {
+                    chosen = Some(true);
+                }
+                if ui.add(note_card).clicked() {
+                    chosen = Some(false);
+                }
+            }
+            if let Some(r) = chosen {
+                st.protect.choose_remember(r);
+            }
+        }
+        Some(why) => {
+            caption(
+                ui,
+                &format!("Retenir sur cet ordinateur est indisponible : {why}"),
+            );
+        }
+    }
+    let field_w = ui.available_width().min(FIELD_MAX_W);
+    if !st.protect.uses_generated() {
+        own_password(ui, st, field_w);
+    } else if remember {
+        remembered(ui, st, fx);
+    } else {
+        to_note(ui, st, fx);
     }
 }
 
-/// Phrase de passe proposée : en clair, à copier ou à remplacer.
-fn passphrase(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
+/// Phrase de passe en grand, dans un cadre.
+fn phrase_frame(ui: &mut Ui, phrase: &str) {
     let p = palette();
-    overline(ui, "Phrase de passe");
-    let phrase = st.protect.password.clone();
+    egui::Frame::new()
+        .fill(p.sunken)
+        .corner_radius(radius(p.radius_md))
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(phrase)
+                        .font(mono_font())
+                        .size(p.text_lg)
+                        .color(p.heading),
+                )
+                .wrap()
+                .selectable(false),
+            )
+            .on_hover_text("Phrase de passe de la clé");
+        });
+}
+
+/// Bouton « Copier » de la phrase : copie sensible, hors de l'historique.
+fn copy_phrase(ui: &mut Ui, phrase: &str, fx: &mut Vec<Effect>) {
+    if copy_button(
+        ui,
+        "copier-phrase",
+        PillButton::secondary("Copier").icon(Icon::Copy).small(),
+        true,
+    )
+    .clicked()
+    {
+        fx.push(Effect::Copy {
+            text: phrase.to_owned(),
+            toast: "Phrase de passe copiée",
+            sensitive: true,
+        });
+    }
+}
+
+/// Phrase retenue sur cet ordinateur : rien à noter ; elle reste consultable.
+fn remembered(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
+    let p = palette();
+    if !st.protect.reveal_phrase {
+        if ui
+            .add(PillButton::ghost("Afficher la phrase de passe").small())
+            .clicked()
+        {
+            st.protect.reveal_phrase = true;
+        }
+        return;
+    }
+    phrase_frame(ui, &st.protect.password);
     control_row(ui, CONTROL_SM, |ui| {
         ui.spacing_mut().item_spacing.x = p.space(3);
-        ui.label(RichText::new(&phrase).font(mono_font()).color(p.heading))
-            .on_hover_text("Phrase de passe de la clé");
-        if copy_button(
-            ui,
-            "copier-phrase",
-            PillButton::secondary("Copier").icon(Icon::Copy).small(),
-            true,
-        )
-        .clicked()
+        copy_phrase(ui, &st.protect.password, fx);
+        if ui
+            .add(PillButton::ghost("Masquer la phrase de passe").small())
+            .clicked()
         {
-            fx.push(Effect::Copy {
-                text: phrase.clone(),
-                toast: "Phrase de passe copiée",
-                sensitive: true,
-            });
+            st.protect.reveal_phrase = false;
         }
+    });
+}
+
+/// Phrase à noter : en grand, à copier ou à remplacer, et la case qui confirme
+/// qu'elle est notée.
+fn to_note(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
+    let p = palette();
+    overline(ui, "Phrase de passe");
+    phrase_frame(ui, &st.protect.password);
+    control_row(ui, CONTROL_SM, |ui| {
+        ui.spacing_mut().item_spacing.x = p.space(3);
+        copy_phrase(ui, &st.protect.password, fx);
         if ui
             .add(
                 PillButton::ghost("Générer une autre")
@@ -312,17 +500,38 @@ fn passphrase(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
         {
             st.protect.propose_passphrase();
         }
+        if ui
+            .add(PillButton::ghost("Choisir votre propre mot de passe").small())
+            .clicked()
+        {
+            st.protect.choose_own();
+        }
     });
-    caption(
-        ui,
-        "Notez-la en lieu sûr, ou retenez-la sur cet ordinateur : elle ouvre la clé.",
-    );
-    if ui
-        .add(PillButton::ghost("Saisir votre mot de passe").small())
-        .clicked()
-    {
-        st.protect.choose_own();
+    let mut noted = st.protect.noted;
+    if crate::ui::widgets::checkbox::toggle(ui, &mut noted, NOTED_LABEL).changed() {
+        st.protect.noted = noted;
     }
+}
+
+/// « Retenir le mot de passe sur cet ordinateur », pour la clé reprise : le
+/// choix à deux cartes ne concerne que les nouvelles clés.
+fn remember_checkbox(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext) {
+    let mut remember = st.protect.remember && ctx.keychain.is_none();
+    let r = ui.add(
+        Checkbox::new(remember, "Retenir le mot de passe sur cet ordinateur")
+            .enabled(ctx.keychain.is_none()),
+    );
+    if r.clicked() && ctx.keychain.is_none() {
+        remember = !remember;
+        st.protect.remember = remember;
+    }
+    match &ctx.keychain {
+        Some(why) => caption(ui, &format!("Option indisponible : {why}")),
+        None => caption(
+            ui,
+            "La restauration ne demandera plus le mot de passe sur cet ordinateur.",
+        ),
+    };
 }
 
 /// Mot de passe choisi par l'utilisateur, avec sa force et sa confirmation.
@@ -426,17 +635,37 @@ pub fn french_date(date: &str) -> String {
     }
 }
 
-/// Fiche d'évaluation : champs facultatifs, enregistrement (Markdown ou PDF).
+/// Titre, replié, de la fiche d'évaluation (à l'écran Envoyé).
+pub const FICHE_TITLE: &str =
+    "Pour votre délégué à la protection des données : fiche d'évaluation (facultatif)";
+
+/// Fiche d'évaluation : repliée par défaut ; dépliée, champs facultatifs et
+/// enregistrement (Markdown ou PDF).
 fn fiche_card(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec<Effect>) {
     let p = palette();
     let ready = st.assessment(&ctx.settings).is_some();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
-        card_title(ui, Icon::FileText, "Fiche d'évaluation");
+        let open = st.bilan.fiche_open;
+        let icon = if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        if ui
+            .add(PillButton::ghost(FICHE_TITLE).icon(icon).small())
+            .on_hover_text("Garde la trace de l'évaluation, à conserver avec le dossier")
+            .clicked()
+        {
+            st.bilan.fiche_open = !open;
+        }
+        if !open {
+            return;
+        }
         muted(
             ui,
-            "Elle consigne l'évaluation : balises, catégories et nombres, jamais une valeur. \
-Conservez-la avec le dossier. Les champs sont facultatifs.",
+            "Elle garde la trace de l'évaluation : balises, catégories et nombres, jamais une \
+valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
         );
         let w = ui.available_width().min(FICHE_FIELD_W);
         let f = &mut st.bilan.fiche;
@@ -538,18 +767,23 @@ conversation avec l'IA.",
                     b,
                     Icon::Clipboard,
                     "Envoyer le texte",
-                    "Le texte masqué est copié avec la consigne, prêt à coller dans la conversation.",
+                    "Le texte masqué est copié, prêt à coller dans la conversation.",
                     |ui| {
                         if copy_button(
                             ui,
-                            "copier-texte-consigne",
-                            PillButton::secondary("Copier le texte et la consigne").small(),
+                            "copier-texte-pour-l-ia",
+                            PillButton::secondary("Copier le texte pour l'IA").small(),
                             true,
                         )
                         .clicked()
                         {
                             fx.push(Effect::CopyTextForAi);
                         }
+                        caption(
+                            ui,
+                            "Une phrase est ajoutée au début pour que l'IA recopie les mots entre \
+crochets.",
+                        );
                     },
                 );
             }
@@ -559,7 +793,7 @@ conversation avec l'IA.",
                 ui,
                 &format!(
                     "Quand l'IA a répondu : copiez sa réponse, puis revenez ici ({}).",
-                    shortcuts::PASTE_RESPONSE.label()
+                    shortcuts::PASTE.label()
                 ),
             );
         }
@@ -574,16 +808,16 @@ conversation avec l'IA.",
         if let [a, b] = cols {
             Card::new().show(a, |ui| {
                 ui.spacing_mut().item_spacing.y = p.space(2);
-                card_title(ui, Icon::Sparkles, "Consigne pour l'IA");
+                card_title(ui, Icon::Sparkles, "Explication pour l'IA");
                 muted(
                     ui,
                     "Les mots entre crochets, comme [PERSONNE_1], remplacent des données \
-personnelles. L'IA doit les garder tels quels dans sa réponse.",
+personnelles. L'IA doit les recopier tels quels dans sa réponse.",
                 );
                 if copy_button(
                     ui,
-                    "copier-consigne",
-                    PillButton::ghost("Copier la consigne pour l'IA")
+                    "copier-explication",
+                    PillButton::ghost("Copier l'explication pour l'IA")
                         .icon(Icon::Copy)
                         .small(),
                     true,
@@ -592,7 +826,7 @@ personnelles. L'IA doit les garder tels quels dans sa réponse.",
                 {
                     fx.push(Effect::Copy {
                         text: anon_engine::ai_instruction().to_owned(),
-                        toast: "Consigne copiée",
+                        toast: "Explication copiée",
                         sensitive: false,
                     });
                 }
@@ -616,8 +850,8 @@ personnelles. L'IA doit les garder tels quels dans sa réponse.",
                             }
                             None => muted(
                                 ui,
-                                "Ouverte en mémoire jusqu'à la fin de la session : la réponse \
-se restaure sans redemander le mot de passe.",
+                                "Ouverte jusqu'à la fermeture de l'application : la réponse se \
+restaure sans redemander le mot de passe.",
                             ),
                         };
                     }

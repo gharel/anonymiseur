@@ -1,6 +1,6 @@
 //! Bouton pilule (`Button` de la charte) : primaire, secondaire, fantôme, sombre.
 
-use super::{Icon, TRACKING_WIDE, keycap_size, paint_keycap, spaced_job};
+use super::{Icon, TRACKING_WIDE, spaced_job};
 use crate::ui::theme::{CONTROL_LG, CONTROL_MD, CONTROL_SM, Weight, font, palette, radius};
 use egui::{
     Color32, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo, vec2,
@@ -49,8 +49,6 @@ pub struct PillButton<'a> {
     /// Libellé lu par les lecteurs d'écran quand il diffère du texte visible.
     accessible: Option<&'a str>,
     preview_hover: bool,
-    /// Raccourci dessiné en touche après le texte (« Ctrl+Entrée »).
-    kbd: Option<&'a str>,
     /// Bouton rond réduit à son icône : le texte devient l'infobulle.
     icon_only: bool,
 }
@@ -66,7 +64,6 @@ impl<'a> PillButton<'a> {
             full_width: false,
             accessible: None,
             preview_hover: false,
-            kbd: None,
             icon_only: false,
         }
     }
@@ -121,12 +118,6 @@ impl<'a> PillButton<'a> {
     /// Affiche l'état survolé sans pointeur (galerie des composants).
     pub fn preview_hover(mut self, on: bool) -> Self {
         self.preview_hover = on;
-        self
-    }
-
-    /// Affiche le raccourci du bouton, en touche, après le texte.
-    pub fn kbd(mut self, shortcut: &'a str) -> Self {
-        self.kbd = Some(shortcut);
         self
     }
 
@@ -207,12 +198,10 @@ impl Widget for PillButton<'_> {
             0.0
         };
         let icon_only = self.icon_only && self.icon.is_some();
-        let kbd_size = self.kbd.filter(|_| !icon_only).map(|k| keycap_size(ui, k));
-        let kbd_w = kbd_size.map_or(0.0, |k| GAP + k.x);
         let (content_w, mut width) = if icon_only {
             (icon_size, height)
         } else {
-            let content_w = icon_w + galley.size().x + kbd_w;
+            let content_w = icon_w + galley.size().x;
             (content_w, content_w + 2.0 * (pad_x + BORDER))
         };
         if self.full_width {
@@ -254,23 +243,10 @@ impl Widget for PillButton<'_> {
                 );
                 icon.paint(ui, icon_rect, ink);
             }
-            let text_w = galley.size().x;
             if !icon_only {
                 let text_pos =
                     egui::pos2(start_x + icon_w, rect.center().y - galley.size().y / 2.0);
                 painter.galley(text_pos, galley, ink);
-            }
-            if let (Some(k), Some(size)) = (self.kbd, kbd_size) {
-                let x = start_x + icon_w + text_w + GAP;
-                let r =
-                    egui::Rect::from_min_size(egui::pos2(x, rect.center().y - size.y / 2.0), size);
-                paint_keycap(
-                    ui,
-                    r,
-                    k,
-                    matches!(self.variant, ButtonVariant::Primary | ButtonVariant::Dark),
-                    enabled,
-                );
             }
             if response.has_focus() {
                 // Anneau de focus de 2 px, décalé de 2 px.
@@ -317,14 +293,38 @@ impl PillButton<'_> {
         } else {
             0.0
         };
-        let kbd_w = self.kbd.map_or(0.0, |k| GAP + keycap_size(ui, k).x);
-        icon_w + galley.size().x + kbd_w + 2.0 * (pad_x + BORDER)
+        icon_w + galley.size().x + 2.0 * (pad_x + BORDER)
     }
 }
 
 /// Bouton icône seul (fantôme, rond, 32 px), avec nom accessible obligatoire.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str, color: Color32) -> Response {
     icon_button_sized(ui, icon, label, color, CONTROL_SM)
+}
+
+/// Bouton icône de côté `size`, à l'infobulle différente de son nom accessible
+/// (« Annuler » nomme le bouton, « Annuler (Ctrl+Z) » l'explique) ; `enabled`
+/// faux : grisé, sans clic. L'infobulle d'un bouton grisé dit pourquoi.
+pub fn icon_button_tip(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    tip: &str,
+    color: Color32,
+    size: f32,
+    enabled: bool,
+) -> Response {
+    glyph_button_with(
+        ui,
+        label,
+        Some(tip),
+        color,
+        size,
+        enabled,
+        |ui, rect, ink| {
+            icon.paint(ui, rect, ink);
+        },
+    )
 }
 
 /// Bouton icône seul de côté `size`.
@@ -335,19 +335,69 @@ pub fn icon_button_sized(
     color: Color32,
     size: f32,
 ) -> Response {
+    glyph_button(ui, label, color, size, |ui, rect, ink| {
+        icon.paint(ui, rect, ink);
+    })
+}
+
+/// Bouton « … » (trois points), qui ouvre un menu d'actions secondaires. Les
+/// points sont dessinés : la charte n'a pas d'icône pour eux.
+pub fn more_button(ui: &mut Ui, label: &str, color: Color32) -> Response {
+    glyph_button(ui, label, color, CONTROL_SM, |ui, rect, ink| {
+        let step = rect.width() / 3.0;
+        for i in [-1.0, 0.0, 1.0] {
+            ui.painter()
+                .circle_filled(rect.center() + Vec2::new(i * step, 0.0), 1.75, ink);
+        }
+    })
+}
+
+/// Bouton rond sans texte : fond au survol, nom accessible, anneau de focus ;
+/// `paint` dessine le glyphe dans un carré de 18 px.
+fn glyph_button(
+    ui: &mut Ui,
+    label: &str,
+    color: Color32,
+    size: f32,
+    paint: impl FnOnce(&Ui, egui::Rect, Color32),
+) -> Response {
+    glyph_button_with(ui, label, None, color, size, true, paint)
+}
+
+/// [`glyph_button`] avec une infobulle propre (sinon le nom) et un état grisé.
+fn glyph_button_with(
+    ui: &mut Ui,
+    label: &str,
+    tip: Option<&str>,
+    color: Color32,
+    size: f32,
+    enabled: bool,
+    paint: impl FnOnce(&Ui, egui::Rect, Color32),
+) -> Response {
     let p = palette();
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
     let label_owned = label.to_owned();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label_owned));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &label_owned));
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        if response.is_pointer_button_down_on() {
+        if enabled && response.is_pointer_button_down_on() {
             painter.rect_filled(rect, radius(p.radius_full), p.hover_strong);
-        } else if response.hovered() {
+        } else if enabled && response.hovered() {
             painter.rect_filled(rect, radius(p.radius_full), p.muted);
         }
-        let ink = if response.hovered() { p.accent } else { color };
-        icon.paint(
+        let ink = if !enabled {
+            color.gamma_multiply(0.5)
+        } else if response.hovered() {
+            p.accent
+        } else {
+            color
+        };
+        paint(
             ui,
             egui::Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
             ink,
@@ -361,7 +411,10 @@ pub fn icon_button_sized(
             );
         }
     }
-    response
-        .on_hover_text(label)
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    let response = response.on_hover_text(tip.unwrap_or(label));
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
 }

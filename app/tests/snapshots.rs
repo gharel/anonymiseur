@@ -260,12 +260,25 @@ fn analyze_these(app: &mut AnonApp, names: &[&str]) {
     );
     let job = app.anonymize.begin_analysis().unwrap();
     let (inputs, rejected) = read_documents(&job);
-    let analysis = engine.analyze(
+    #[cfg_attr(feature = "ia", allow(unused_mut))]
+    let mut analysis = engine.analyze(
         &inputs,
         &app.anonymize.analyze_options(),
         &app.session,
         &NoProgress,
     );
+    // Édition Lite (sans IA de noms) : les postes (« gérant », « responsable
+    // technique », « Gérante » de la carte de visite) étaient les seules valeurs
+    // à décider des exemples. Laissés visibles par défaut, ils videraient la
+    // file « À décider » que ces tests manipulent : on les y remet, comme avant
+    // la règle des postes. La règle a ses propres tests (anon-engine, file).
+    #[cfg(not(feature = "ia"))]
+    for c in &mut analysis.candidates {
+        if c.left_visible {
+            c.left_visible = false;
+            c.selected = c.confidence >= anon_engine::SELECT_MIN_CONFIDENCE;
+        }
+    }
     assert!(
         app.anonymize
             .analysis_done(inputs, rejected, analysis, &app.session)
@@ -2499,8 +2512,15 @@ fn la_file_a_decider_montre_un_seul_compteur() {
     let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
     h.run();
     let n = h.state().anonymize.undecided_count();
-    assert!(n >= 2, "{n}");
-    h.get_by_label(&format!("{n} restantes"));
+    // Édition complète : au moins deux valeurs à décider. Lite (sans IA de
+    // noms) : « gérant » seul, d'où « 1 restante ».
+    assert!(n >= if cfg!(feature = "ia") { 2 } else { 1 }, "{n}");
+    let remaining = if n == 1 {
+        "1 restante".to_owned()
+    } else {
+        format!("{n} restantes")
+    };
+    h.get_by_label(&remaining);
     assert!(
         all_texts(&h)
             .iter()
@@ -3549,6 +3569,10 @@ fn presse_papiers_vide_raccourci_pris_et_preference() {
     assert_no_content(&h, &["claire", "paul", "durand", "example.com"]);
 }
 
+/// Édition complète seulement : la valeur lue seulement dans l'image
+/// (« Atelier », sur la carte de visite) est repérée par l'IA de noms ; sans
+/// elle, aucune valeur de l'image n'est à décider.
+#[cfg(feature = "ia")]
 #[test]
 fn valeur_lue_seulement_dans_une_image_dit_le_fichier() {
     let _rendu = rendu();

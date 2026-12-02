@@ -1,4 +1,5 @@
-//! Dictionnaires embarqués (prénoms, noms de famille, communes, mots courants) et
+//! Dictionnaires embarqués (prénoms, dont ceux du Pacifique, noms de famille,
+//! communes, mots courants) et
 //! détecteur à base de dictionnaires ; données de population (`population`) et
 //! hiérarchies de généralisation (`hierarchy`) pour l'évaluation de l'anonymat.
 //!
@@ -13,8 +14,8 @@ mod roles;
 mod tokens;
 
 pub use detector::{
-    COMMUNE_CONFIDENCE, DictionaryDetector, ORGANIZATION_CONFIDENCE, PERSON_CONFIDENCE,
-    SOLO_NAME_CONFIDENCE, TITLE_NAME_CONFIDENCE,
+    COMMUNE_CONFIDENCE, DictionaryDetector, ORGANIZATION_CONFIDENCE, PACIFIC_NAME_CONFIDENCE,
+    PERSON_CONFIDENCE, SOLO_NAME_CONFIDENCE, TITLE_NAME_CONFIDENCE,
 };
 pub use fold::fold;
 pub use roles::is_unique_role;
@@ -49,12 +50,16 @@ impl Tier {
 }
 
 static FIRST_NAMES_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prenoms.fst"));
+/// Prénoms polynésiens absents du fichier de l'Insee (`tools/prepare_pacifique.py`).
+static PACIFIC_FIRST_NAMES_BYTES: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/prenoms_pacifique.fst"));
 static SURNAMES_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/noms.fst"));
 static COMMUNES_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/communes.fst"));
 static COMMON_WORDS_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mots_courants.fst"));
 
 /// Taille cumulée des FST embarqués, en octets (contrôlée par un test).
 pub const EMBEDDED_BYTES: usize = FIRST_NAMES_BYTES.len()
+    + PACIFIC_FIRST_NAMES_BYTES.len()
     + SURNAMES_BYTES.len()
     + COMMUNES_BYTES.len()
     + COMMON_WORDS_BYTES.len();
@@ -68,6 +73,11 @@ fn open(cell: &'static OnceLock<Option<Dict>>, bytes: &'static [u8]) -> Option<&
 fn first_names() -> Option<&'static Dict> {
     static CELL: OnceLock<Option<Dict>> = OnceLock::new();
     open(&CELL, FIRST_NAMES_BYTES)
+}
+
+fn pacific_first_names() -> Option<&'static Dict> {
+    static CELL: OnceLock<Option<Dict>> = OnceLock::new();
+    open(&CELL, PACIFIC_FIRST_NAMES_BYTES)
 }
 
 fn surnames() -> Option<&'static Dict> {
@@ -110,8 +120,11 @@ pub fn is_common_word(word: &str) -> bool {
     common_word_folded(&fold(word))
 }
 
+/// Palier d'un prénom : liste de l'Insee, puis prénoms du Pacifique.
 pub(crate) fn first_name_folded(folded: &str) -> Option<Tier> {
-    get(first_names(), folded).map(Tier::from_value)
+    get(first_names(), folded)
+        .or_else(|| get(pacific_first_names(), folded))
+        .map(Tier::from_value)
 }
 
 pub(crate) fn surname_folded(folded: &str) -> Option<Tier> {
@@ -154,6 +167,28 @@ mod tests {
         assert!(first_name("Zélie").is_some());
         assert!(first_name("Sébastien").is_some());
         assert!(first_name("Teiva").is_some());
+    }
+
+    #[test]
+    fn pacific_first_names_lookup() {
+        // Prénoms donnés à Tahiti (liste de Pirae), absents du fichier de l'Insee.
+        for name in ["Hanivai", "Manavai", "Heremoana", "Tevaiarii", "Kumuhei"] {
+            assert!(first_name(name).is_some(), "{name}");
+        }
+        // Les plus donnés sont « courants » : repérés même seuls.
+        assert_eq!(first_name("Hanivai"), Some(Tier::Common));
+        assert_eq!(first_name("Heremoana"), Some(Tier::Rare));
+        // Jamais « très courant », jamais un mot courant ni une commune.
+        for line in include_str!("../data/prenoms_pacifique.txt").lines() {
+            let (form, tier) = line.split_once('\t').unwrap_or((line, "1"));
+            assert!(matches!(tier, "1" | "2"), "{form}");
+            assert!(!is_common_word(form), "{form}");
+            assert!(!commune(form), "{form}");
+            assert!(
+                get(first_names(), form).is_none(),
+                "{form} déjà dans l'Insee"
+            );
+        }
     }
 
     #[test]
@@ -256,6 +291,10 @@ mod tests {
     fn data_lists_are_already_folded() {
         for (name, text) in [
             ("prenoms", include_str!("../data/prenoms.txt")),
+            (
+                "prenoms_pacifique",
+                include_str!("../data/prenoms_pacifique.txt"),
+            ),
             ("noms", include_str!("../data/noms.txt")),
             ("communes", include_str!("../data/communes.txt")),
             ("mots_courants", include_str!("../data/mots_courants.txt")),

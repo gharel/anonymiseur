@@ -11,8 +11,13 @@ use std::sync::{Mutex, MutexGuard};
 /// Bilan cumulé des restaurations depuis la création ou le dernier `reset`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RestoreReport {
-    /// Nombre de balises remplacées par leur valeur.
+    /// Nombre de balises remplacées par leur valeur (celles restaurées avec
+    /// réserve comprises).
     pub restored: usize,
+    /// Parmi elles, balises restaurées « avec réserve » : retrouvées sous une
+    /// forme que l'IA a modifiée (forme nue `PERSONNE_1`, préfixe anglais
+    /// `[PERSON_1]`, liste `[PERSONNE_1, PERSONNE_2]`). À vérifier.
+    pub reserved: usize,
     /// Balises de type valide mais d'indice inconnu, laissées telles quelles
     /// (forme normalisée `[TYPE_N]`, sans doublon, dans l'ordre d'apparition).
     pub unknown: Vec<String>,
@@ -23,8 +28,22 @@ pub struct RestoreReport {
 #[derive(Default)]
 struct State {
     restored: usize,
+    reserved: usize,
     unknown: Vec<String>,
     used: HashSet<Tag>,
+}
+
+/// Une balise (ou une liste de balises) remplacée, avec la nature de sa forme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restoration {
+    /// Intervalle remplacé dans le texte d'entrée (octets).
+    pub start: usize,
+    pub end: usize,
+    /// Texte mis à la place : la valeur, ou les valeurs d'une liste avec ses
+    /// séparateurs.
+    pub with: String,
+    /// Forme modifiée par l'IA, restaurée avec réserve.
+    pub reserved: bool,
 }
 
 /// Désanonymiseur. Reconnaît les balises sous forme tolérante (voir le module
@@ -72,6 +91,7 @@ impl Restorer {
         let st = self.state();
         RestoreReport {
             restored: st.restored,
+            reserved: st.reserved,
             unknown: st.unknown.clone(),
             unused: self
                 .expected
@@ -87,34 +107,67 @@ impl Restorer {
         *self.state() = State::default();
     }
 
-    fn compute(&self, text: &str, uri_mode: bool) -> Vec<Replacement> {
-        let found = tags::find_tags(text, uri_mode);
+    /// Balises remplacées dans `text`, avec la nature de leur forme. Chaque
+    /// appel alimente le bilan. Un bloc de rôle `Hyperlink` est traité comme
+    /// une cible d'URI.
+    pub fn restorations(&self, text: &str, ctx: &BlockContext) -> Vec<Restoration> {
+        self.compute(text, ctx.role == BlockRole::Hyperlink)
+    }
+
+    fn value_of(&self, tag: Tag, uri_mode: bool) -> Option<String> {
+        let v = self.values.get(&tag)?;
+        Some(if uri_mode { uri::encode(v) } else { v.clone() })
+    }
+
+    fn compute(&self, text: &str, uri_mode: bool) -> Vec<Restoration> {
+        let found = tags::find_restorable(text, uri_mode);
         if found.is_empty() {
             return Vec::new();
         }
-        let mut reps = Vec::with_capacity(found.len());
+        let mut out = Vec::with_capacity(found.len());
         let mut st = self.state();
         for f in found {
-            match self.values.get(&f.tag) {
-                Some(v) => {
-                    let with = if uri_mode { uri::encode(v) } else { v.clone() };
-                    reps.push(Replacement {
-                        start: f.range.start,
-                        end: f.range.end,
-                        with,
-                    });
-                    st.restored = st.restored.saturating_add(1);
-                    st.used.insert(f.tag);
+            // Texte mis à la place : chaque balise connue par sa valeur, une
+            // balise inconnue d'une liste sous sa forme normalisée.
+            let mut with = String::new();
+            let mut at = f.items.first().map_or(f.range.start, |(r, _)| r.start);
+            let mut known = 0usize;
+            for (range, tag) in &f.items {
+                if f.list {
+                    with.push_str(text.get(at..range.start).unwrap_or_default());
                 }
-                None => {
-                    let s = f.tag.to_string();
-                    if !st.unknown.contains(&s) {
-                        st.unknown.push(s);
+                at = range.end;
+                match self.value_of(*tag, uri_mode) {
+                    Some(v) => {
+                        with.push_str(&v);
+                        known += 1;
+                        st.used.insert(*tag);
+                    }
+                    None => {
+                        with.push_str(&tag.to_string());
+                        // Une forme nue inconnue n'est pas une balise : rien à signaler.
+                        let s = tag.to_string();
+                        if !f.bare && !st.unknown.contains(&s) {
+                            st.unknown.push(s);
+                        }
                     }
                 }
             }
+            if known == 0 {
+                continue;
+            }
+            st.restored = st.restored.saturating_add(known);
+            if f.reserved {
+                st.reserved = st.reserved.saturating_add(known);
+            }
+            out.push(Restoration {
+                start: f.range.start,
+                end: f.range.end,
+                with,
+                reserved: f.reserved,
+            });
         }
-        reps
+        out
     }
 }
 
@@ -122,13 +175,24 @@ impl TextTransform for Restorer {
     /// Un bloc de rôle `Hyperlink` est traité comme une cible d'URI. Chaque appel
     /// alimente le bilan.
     fn replacements(&self, text: &str, ctx: &BlockContext) -> Vec<Replacement> {
-        self.compute(text, ctx.role == BlockRole::Hyperlink)
+        plain(self.restorations(text, ctx))
     }
 
     fn apply_uri<'a>(&self, uri: &'a str) -> Cow<'a, str> {
-        let reps = self.compute(uri, true);
+        let reps = plain(self.compute(uri, true));
         apply_replacements(uri, &reps)
     }
+}
+
+fn plain(restorations: Vec<Restoration>) -> Vec<Replacement> {
+    restorations
+        .into_iter()
+        .map(|r| Replacement {
+            start: r.start,
+            end: r.end,
+            with: r.with,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -199,8 +263,14 @@ mod tests {
             restore("Voir https://anon.invalid/URL_1."),
             "Voir https://example.com/profil."
         );
-        // Forme nue : seulement dans une URI.
-        assert_eq!(restore("PERSONNE_1"), "PERSONNE_1");
+        // Forme nue hors d'une URI : restaurée seulement si la balise est dans
+        // la clé et hors d'un mot plus long (avec réserve, voir plus bas).
+        assert_eq!(restore("PERSONNE_1"), "Jean Dupont");
+        assert_eq!(restore("PERSONNE_9"), "PERSONNE_9");
+        assert_eq!(
+            restore("XPERSONNE_1 PERSONNE_1x"),
+            "XPERSONNE_1 PERSONNE_1x"
+        );
         let r = Restorer::new(&session());
         assert_eq!(
             r.apply_uri("mailto:EMAIL_1@anon.invalid"),
@@ -266,6 +336,86 @@ mod tests {
         let anonymized = Replacer::new(&s).apply("M. DUPONT", &ctx()).into_owned();
         assert_eq!(anonymized, "M. [NOM_1]");
         assert_eq!(restore(&anonymized), "M. Dupont");
+    }
+
+    #[test]
+    fn forms_rewritten_by_an_ai_are_restored_with_reserve() {
+        let r = Restorer::new(&session());
+        let text = "| PERSONNE_1 | SOCIETE_2 |\n[PERSON_1] works at [COMPANY_2]. \
+                    [PERSONNE_1, SOCIETE_1] ; [PERSONNE_1 et SOCIETE_2] ; [Personne 1]";
+        assert_eq!(
+            r.apply(text, &ctx()),
+            "| Jean Dupont | Globex |\nJean Dupont works at Globex. \
+             Jean Dupont, Acme Conseil ; Jean Dupont et Globex ; Jean Dupont"
+        );
+        let rep = r.report();
+        assert_eq!(rep.restored, 9);
+        // Toutes sauf `[Personne 1]`, forme déjà tolérée avant (casse, espace).
+        assert_eq!(rep.reserved, 8);
+        assert!(rep.unknown.is_empty());
+    }
+
+    #[test]
+    fn each_restoration_says_whether_it_is_reserved() {
+        let r = Restorer::new(&session());
+        let text = "[PERSONNE_1] et PERSONNE_1 puis [PERSON_1] et [NOM_1, PRENOM_2]";
+        let all = r.restorations(text, &ctx());
+        let got: Vec<(&str, &str, bool)> = all
+            .iter()
+            .map(|x| (&text[x.start..x.end], x.with.as_str(), x.reserved))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("[PERSONNE_1]", "Jean Dupont", false),
+                ("PERSONNE_1", "Jean Dupont", true),
+                ("[PERSON_1]", "Jean Dupont", true),
+                ("[NOM_1, PRENOM_2]", "Dupont, Élodie", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_tags_in_a_list_are_kept_and_reported() {
+        let r = Restorer::new(&session());
+        assert_eq!(
+            r.apply("[PERSONNE_1, PERSONNE_9] et [PERSON_8, PERSONNE_7]", &ctx()),
+            "Jean Dupont, [PERSONNE_9] et [PERSON_8, PERSONNE_7]"
+        );
+        let rep = r.report();
+        assert_eq!(rep.restored, 1);
+        assert_eq!(rep.reserved, 1);
+        assert_eq!(
+            rep.unknown,
+            vec!["[PERSONNE_9]", "[PERSONNE_8]", "[PERSONNE_7]"]
+        );
+        // Une forme nue inconnue n'est pas une balise : ni restaurée ni signalée.
+        let r = Restorer::new(&session());
+        assert_eq!(
+            r.apply("COVID_19 et PERSONNE_9", &ctx()),
+            "COVID_19 et PERSONNE_9"
+        );
+        assert!(r.report().unknown.is_empty());
+    }
+
+    #[test]
+    fn bare_form_needs_separators_and_a_french_prefix() {
+        for text in [
+            "XPERSONNE_1",
+            "PERSONNE_1x",
+            "PERSONNE_12",
+            "personne_1",
+            "a_PERSONNE_1",
+            "PERSONNE_1_b",
+            "éPERSONNE_1",
+            "PERSON_1",
+            "ID_1",
+        ] {
+            assert_eq!(restore(text), text, "{text}");
+        }
+        assert_eq!(restore("(PERSONNE_1)"), "(Jean Dupont)");
+        assert_eq!(restore("PERSONNE\\_1,"), "Jean Dupont,");
+        assert_eq!(restore("«SOCIETE_2»"), "«Globex»");
     }
 
     #[test]

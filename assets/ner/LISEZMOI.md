@@ -27,6 +27,9 @@ Le fichier `NOTICE` de pii-medium (mMiniLMv2 Microsoft MIT, tokeniseur XLM-R MIT
 Données : `exemples/` (blocs extraits, entités non OCR) et jeu de contrôle indépendant
 `tools/model/controle/controle.jsonl` (66 phrases FR, 21 EN, 22 autres langues : es, de, it, pt, nl, vi, ar, pl ;
 noms calédoniens, polynésiens, vietnamiens, maghrébins, composés, à particule ; 22 phrases sans nom).
+Depuis la version 2.2, 36 phrases calédoniennes fictives s'y ajoutent (`"jeu": "nc"` : noms kanak, wallisiens,
+polynésiens, vanuatais et vietnamiens, tribus et lieux), mesurées à part par `app/tests/detection.rs` ; le
+tableau ci-dessous a été établi sur les 109 phrases d'origine.
 Rappel **strict** : tous les caractères alphanumériques de l'occurrence couverts. Précision : la prédiction chevauche
 une valeur attendue ou en est une partie. Poste : Intel Core Ultra 9 285H, ONNX Runtime 1.31 CPU.
 Les temps (texte de 1 000 mots, médiane de 5) ont été pris pendant que d'autres compilations tournaient : écarts

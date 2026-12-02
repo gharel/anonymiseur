@@ -9,8 +9,10 @@
 //! 1. civilité ou titre suivi de mots capitalisés ;
 //! 2. forme juridique ou mot d'amorce (société) ;
 //! 3. prénom + nom (dans les deux ordres) ;
-//! 4. commune (seulement si le type `Lieu` est demandé) ;
-//! 5. nom ou prénom isolé, hors début de phrase.
+//! 4. prénom connu + nom inconnu à la graphie du Pacifique, sous le seuil de
+//!    sélection (file « À décider ») ;
+//! 5. commune (seulement si le type `Lieu` est demandé) ;
+//! 6. nom ou prénom isolé, hors début de phrase.
 //!
 //! Un bloc entièrement en capitales ne permet pas de distinguer les noms propres :
 //! seules les règles 1 et 2 s'y appliquent.
@@ -31,6 +33,25 @@ pub const SOLO_NAME_CONFIDENCE: f32 = 0.5;
 pub const ORGANIZATION_CONFIDENCE: f32 = 0.8;
 /// Confiance d'une commune.
 pub const COMMUNE_CONFIDENCE: f32 = 0.6;
+/// Confiance d'un nom du Pacifique reconnu à sa graphie après un prénom connu
+/// (ou une civilité suivie d'un prénom) : sous le seuil de sélection
+/// (`anon_engine::SELECT_MIN_CONFIDENCE`, 0,6), il va dans la file « À décider ».
+pub const PACIFIC_NAME_CONFIDENCE: f32 = 0.55;
+
+/// Lettres minimales d'un nom reconnu à ses seules syllabes ouvertes
+/// (« Pouma », « Tauvale ») : en deçà, trop de mots courts y ressemblent.
+const MIN_OPEN_SYLLABLE_LETTERS: usize = 5;
+/// Débuts de mot caractéristiques des langues kanak (formes pliées) :
+/// « Hnaweo », « Hmaeu », « Ngaiohni », « Nyikeine ».
+const KANAK_INITIALS: &[&str] = &["hn", "hm", "ng", "ny"];
+/// Groupes de lettres caractéristiques des langues kanak, à toute place :
+/// « Djawari », « Thidjine », « Tchoéaou ».
+const KANAK_CLUSTERS: &[&str] = &["dj", "tch"];
+/// Apostrophes glottales polynésiennes à l'intérieur d'un mot (« Tu'iava ») :
+/// apostrophe droite, typographique, ʻokina et lettre modificative.
+const GLOTTAL_STOPS: &[char] = &['\'', '\u{2019}', '\u{02bb}', '\u{02bc}'];
+/// Voyelles (formes pliées).
+const VOWELS: &[char] = &['a', 'e', 'i', 'o', 'u'];
 
 /// Nombre maximal de mots (unités) qui suivent un prénom.
 const MAX_PERSON_FOLLOWERS: usize = 3;
@@ -296,6 +317,7 @@ fn detect_text(text: &str, opts: &DetectOptions) -> Vec<Detection> {
     a.organization_rules();
     if !a.all_caps {
         a.person_rules(&runs);
+        a.pacific_rule(&runs);
         a.commune_rule();
         a.solo_rule(&runs);
     }
@@ -342,6 +364,38 @@ fn follows_abbreviation(before_dot: &str) -> bool {
     }
     let folded = fold(&word);
     folded == "st" || folded == "ste" || TITLES.contains(&folded.as_str())
+}
+
+/// Graphie caractéristique d'un nom kanak, wallisien, futunien ou polynésien
+/// (`raw` : le mot tel qu'écrit ; `folded` : sa forme pliée) : digramme kanak en
+/// tête (`hn`, `hm`, `ng`, `ny`) ou groupe `dj`, `tch` ; apostrophe glottale
+/// entre deux lettres (« Tu'iava ») ; ou syllabes toutes ouvertes (chaque
+/// consonne suivie d'une voyelle) et voyelle finale, sur au moins
+/// [`MIN_OPEN_SYLLABLE_LETTERS`] lettres (« Tauvale », « Pouma »).
+pub(crate) fn has_pacific_spelling(raw: &str, folded: &str) -> bool {
+    if folded.is_empty() || folded.contains(' ') {
+        return false;
+    }
+    if KANAK_INITIALS.iter().any(|p| folded.starts_with(p))
+        || KANAK_CLUSTERS.iter().any(|c| folded.contains(c))
+    {
+        return true;
+    }
+    let chars: Vec<char> = raw.chars().collect();
+    let glottal = chars.windows(3).any(|w| {
+        matches!(w, [a, g, b] if a.is_alphabetic() && GLOTTAL_STOPS.contains(g) && b.is_alphabetic())
+    });
+    if glottal {
+        return true;
+    }
+    let letters: Vec<char> = folded.chars().collect();
+    let is_vowel = |c: &char| VOWELS.contains(c);
+    letters.len() >= MIN_OPEN_SYLLABLE_LETTERS
+        && letters.iter().all(char::is_ascii_lowercase)
+        && letters.last().is_some_and(is_vowel)
+        && letters
+            .windows(2)
+            .all(|w| matches!(w, [a, b] if is_vowel(a) || is_vowel(b)))
 }
 
 /// Vrai si `gap` est un séparateur de mots d'une même suite.
@@ -930,7 +984,55 @@ impl Analysis<'_> {
         (self.is_cap(given) && self.first_tier(given).is_some()).then_some(j)
     }
 
-    // ----- règle 4 : communes -----------------------------------------------------------
+    // ----- règle 4 : noms du Pacifique -------------------------------------------------------
+
+    /// Un mot capitalisé inconnu des dictionnaires qui suit un prénom connu (seul,
+    /// ou déjà pris derrière une civilité) et qui a une graphie du Pacifique est
+    /// un nom : « Pierre Wanabo » (prénom aussi mot courant, qui exige d'ordinaire
+    /// un nom connu), « Mme Marie Josiane Hnaweo » (troisième mot). La personne
+    /// entière est proposée si le prénom n'est pas déjà pris, sinon le nom seul ;
+    /// toujours sous le seuil de sélection (file « À décider »).
+    fn pacific_rule(&mut self, runs: &[Vec<Unit>]) {
+        for run in runs {
+            for (k, &u) in run.iter().enumerate().skip(1) {
+                let (start, end) = (self.unit_start(u), self.unit_end(u));
+                let Some(&prev) = run.get(k - 1) else {
+                    continue;
+                };
+                if self.overlaps(start, end)
+                    || !self.is_pacific_unknown(u)
+                    || !(self.is_cap(prev) && self.first_tier(prev).is_some())
+                {
+                    continue;
+                }
+                let prev_start = self.unit_start(prev);
+                if self.overlaps(prev_start, self.unit_end(prev)) {
+                    self.claim(EntityKind::Nom, start, end, PACIFIC_NAME_CONFIDENCE);
+                } else {
+                    let first = self.name_start(prev, k > 1);
+                    self.claim(EntityKind::Personne, first, end, PACIFIC_NAME_CONFIDENCE);
+                }
+            }
+        }
+    }
+
+    /// Mot capitalisé sans particule, absent des dictionnaires (ni nom, ni
+    /// prénom, ni mot courant, ni commune), à la graphie du Pacifique.
+    fn is_pacific_unknown(&self, u: Unit) -> bool {
+        let Some(t) = self.main_token(u) else {
+            return false;
+        };
+        let folded = t.folded.as_str();
+        !Self::has_particle(u)
+            && t.case == Case::Cap
+            && self.surname_tier(u).is_none()
+            && self.first_tier(u).is_none()
+            && !self.is_common(u)
+            && !commune_folded(folded)
+            && has_pacific_spelling(t.text(self.text), folded)
+    }
+
+    // ----- règle 5 : communes -----------------------------------------------------------
 
     fn commune_start(&self, i: usize) -> bool {
         self.token(i).is_some_and(|t| match t.kind {
@@ -1034,7 +1136,7 @@ impl Analysis<'_> {
         }
     }
 
-    // ----- règle 5 : nom ou prénom isolé --------------------------------------------------
+    // ----- règle 6 : nom ou prénom isolé --------------------------------------------------
 
     fn solo_rule(&mut self, runs: &[Vec<Unit>]) {
         let units = runs

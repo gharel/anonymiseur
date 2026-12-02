@@ -1538,6 +1538,16 @@
           ]
         },
         {
+          "type": "IDENTIFIANT",
+          "valeur": "2026-0457",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "metadonnee",
+            "corps"
+          ]
+        },
+        {
           "type": "DATE",
           "valeur": "12 novembre 2026",
           "profil": "renforce",
@@ -1860,6 +1870,15 @@
           "type": "DATE",
           "valeur": "12 novembre 2026",
           "profil": "renforce",
+          "ocr": true,
+          "emplacements": [
+            "image"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "2026-0457",
+          "profil": "standard",
           "ocr": true,
           "emplacements": [
             "image"
@@ -3965,9 +3984,237 @@
       ]
     },
     {
+      "fichier": "fiche-liaison-sociale.txt",
+      "langue": "fr",
+      "notes": "Noms kanak, wallisiens et polynésiens (après une civilité ou un prénom connu, prénom de la liste du Pacifique) ; tribu au nom de commune (Saint-Louis) et lieu (Wé) qui ne sont pas des personnes.",
+      "entites": [
+        {
+          "type": "LIEU",
+          "valeur": "Lifou",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "DATE",
+          "valeur": "4 décembre 2026",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Josiane Hnaweo",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "LIEU",
+          "valeur": "Saint-Louis",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Hanivai Tumahai",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Sosefo Tauvale",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "LIEU",
+          "valeur": "Nouméa",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Kalolaine Moefana",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "EMAIL",
+          "valeur": "kalolaine.moefana@example.com",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": []
+    },
+    {
+      "fichier": "releve-identifiants.txt",
+      "langue": "fr",
+      "notes": "Identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes après un nom de réseau, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter.",
+      "entites": [
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "7712345",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "CL-2026-0042",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "CT-88412",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "FA-2026-1187",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "45-7781",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "23AB45678",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "X4RT8PFW4",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "15AA12345",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "10101234567",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "0712345",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "@vaimiti.danse",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "IDENTIFIANT",
+          "valeur": "@kalo_nc",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "ADRESSE",
+          "valeur": "-22.2758, 166.4580",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "ADRESSE",
+          "valeur": "22°16'33\"S 166°27'29\"E",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": [
+        "réf. 12",
+        "n° 3",
+        "page 4",
+        "10 h 30"
+      ]
+    },
+    {
       "fichier": "reponse-ia-exemple.md",
       "langue": "fr",
-      "notes": "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99]).",
+      "notes": "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99], et réécrites, restaurées avec réserve : forme nue PERSONNE_1, [PERSON_2], [COMPANY_1], [PERSONNE_1, PERSONNE_2], [PERSONNE_1 et SOCIETE_2]).",
       "entites": [],
       "ne_pas_detecter": [
         "[PERSONNE_1]",

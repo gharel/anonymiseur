@@ -5,6 +5,9 @@
 //!   clé, données sensibles (santé, opinions, religion, syndicat, orientation,
 //!   origine, génétique, biométrie, condamnations) par lexiques et règles de
 //!   contexte (`sensitive`).
+//! - `labels` : identifiants repérés par leur libellé (« N° CAFAT », « n° de
+//!   client », « Passeport n° »…), pseudonymes après un nom de réseau,
+//!   coordonnées GPS ; appelé par [`rules::RuleDetector`].
 //! - [`quasi`] : [`quasi::QuasiDetector`], dates, âges, montants, fonctions,
 //!   matricules, événements personnels (`sensitive`).
 //! - [`columns`] : [`columns::ColumnDetector`], type décidé par l'en-tête de colonne.
@@ -14,6 +17,7 @@
 pub mod checksums;
 pub mod columns;
 mod fold;
+mod labels;
 pub mod lists;
 pub mod pipeline;
 pub mod quasi;

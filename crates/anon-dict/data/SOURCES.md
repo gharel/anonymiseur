@@ -52,6 +52,32 @@ et portent un palier de fréquence (1 = rare … 3 = très courant).
   prénoms ou noms (pierre, rose, marin, blanc, petit…), jours, mois, titres, mots de
   courrier, pays, régions et langues (palier 3).
 
+<!-- prepare_pacifique.py -->
+## prenoms_pacifique.txt
+
+Généré par `tools/prepare_pacifique.py` le 2026-12-02. Ne pas éditer à la main.
+
+- Source : Ville de Pirae (Polynésie française), « Liste annuelle des prénoms des nouveaux-nés
+  déclarés à l'état-civil de Pirae » (modèle SCDL « Prénoms des nouveaux-nés »), naissances
+  2011 à 2018 (16442 naissances). Pirae est la commune du centre
+  hospitalier de la Polynésie française : la liste dépasse largement la commune et couvre
+  les prénoms polynésiens courants.
+- Page : https://www.data.gouv.fr/datasets/liste-annuelle-des-prenoms-des-nouveaux-nes-declares-a-letat-civil-de-pirae
+- Fichier utilisé : https://static.data.gouv.fr/resources/liste-annuelle-des-prenoms-des-nouveaux-nes-declares-a-letat-civil-de-pirae/20190331-004822/liste-annuelle-des-prenoms.csv
+- Licence : Licence Ouverte / Open Licence (Etalab), compatible AGPL-3.0.
+- Contenu : des prénoms et leurs effectifs par année, jamais de nom de famille ni de personne.
+- Traitement : effectifs cumulés toutes années, prénoms d'au moins 3 naissances
+  (8834 prénoms lus) ; écartés ceux déjà dans `prenoms.txt` (415),
+  les mots courants et les communes. Restent 840 prénoms. Palier 2 si au moins
+  20 naissances (25 prénoms), 1 sinon : un prénom isolé n'est repéré
+  qu'au palier 2.
+- Noms de famille du Pacifique : aucune liste publiée sous licence ouverte n'a été trouvée
+  (recherche de décembre 2026 : data.gouv.nc, data.gouv.fr, publications de l'ISEE, de l'ISPF
+  et du STSEE).
+  Les noms kanak, wallisiens, futuniens et polynésiens qui suivent un prénom connu (seul ou
+  derrière une civilité) sont repérés par une règle d'orthographe du détecteur, et proposés
+  « à décider ».
+
 <!-- prepare_population.py -->
 # Données de population
 

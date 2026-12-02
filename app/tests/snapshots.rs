@@ -29,7 +29,7 @@ use anonymiseur::ui::state::review::{Occurrence, VerifyMode};
 use anonymiseur::ui::state::toasts::ToastKind;
 use anonymiseur::ui::state::workspace::{BILAN_ANYWAY, Screen, Step, review_remaining_label};
 use anonymiseur::ui::theme::ThemeChoice;
-use anonymiseur::ui::widgets::field::{Mark, mark_style};
+use anonymiseur::ui::widgets::field::{Mark, RESERVED_HINT, mark_style};
 use anonymiseur::ui::widgets::toast;
 use anonymiseur::ui::{AnonApp, theme};
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -576,6 +576,32 @@ fn response() {
     });
 }
 
+/// Une balise que l'IA a réécrite (forme nue, préfixe anglais, liste) est
+/// restaurée avec réserve : un bandeau la compte, et le survol de la valeur
+/// remise dit pourquoi la vérifier (plan 8.3).
+#[test]
+fn reponse_valeur_restauree_avec_reserve() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        anonymize_all(app, out_dir("reserve"));
+        app.workspace.enter(Step::Response);
+        let engine = app.engine.clone().unwrap();
+        let d = &mut app.deanonymize;
+        d.pasted = "PERSONNE_1".into();
+        d.restore_text_marked(|t, s| engine.restore_text_marked(t, s))
+            .unwrap();
+    });
+    h.run();
+    let (text, report) = h.state().deanonymize.text_result.clone().unwrap();
+    assert_eq!((report.restored, report.reserved), (1, 1));
+    assert_ne!(text, "PERSONNE_1");
+    assert!(h.state().deanonymize.restored_marks[0].reserved);
+    h.get_by_label_contains("1 balise restaurée avec réserve : l'IA a modifié sa forme.");
+    h.get_by_label(&text).hover();
+    h.run_steps(10);
+    h.get_by_label(RESERVED_HINT);
+}
+
 #[test]
 fn response_expired_key() {
     let _rendu = rendu();
@@ -721,7 +747,7 @@ fn parcours_complet_au_clavier() {
     assert!(!h.state().palette.open);
     assert_eq!(h.state().workspace.screen, Screen::Folder);
     assert_eq!(h.state().workspace.step, Step::Verify);
-    assert_eq!(h.state().anonymize.files.len(), 18);
+    assert_eq!(h.state().anonymize.files.len(), 20);
     let checked = h.state().anonymize.selected_count();
     assert!(checked > 10);
 
@@ -1338,7 +1364,7 @@ fn bouton_exemples_reutilise_le_meme_dossier() {
     h.get_by_label("Essayer avec des exemples").click();
     h.run();
     let files = h.state().anonymize.files.clone();
-    assert_eq!(files.len(), 18, "documents d'exemple seulement");
+    assert_eq!(files.len(), 20, "documents d'exemple seulement");
     assert!(files.iter().all(|f| f.path.starts_with(&dir)));
     assert!(
         files
@@ -1359,7 +1385,7 @@ fn bouton_exemples_reutilise_le_meme_dossier() {
     h.run();
     h.get_by_label("Essayer avec des exemples").click();
     h.run();
-    assert_eq!(h.state().anonymize.files.len(), 18);
+    assert_eq!(h.state().anonymize.files.len(), 20);
     assert_eq!(
         std::fs::read_to_string(dir.join("notes.txt")).unwrap(),
         "modifié"
@@ -5101,6 +5127,36 @@ fn apercu_ce_que_l_ia_verra_en_lecture_seule() {
     assert!(!h.state().prefs.ai_preview);
     assert!(occurrence_nodes(&h) > 5);
     h.get_by_label("Rechercher dans le document");
+}
+
+/// Le nom du document reste écrit dans l'en-tête de la feuille, à gauche du
+/// sélecteur « Mon document | Ce que l'IA verra », sans le chevaucher, en
+/// 1280 × 800 comme en 900 × 650 (relecture du lot 7 : il disparaissait à
+/// 1280 × 800).
+#[test]
+fn nom_du_document_dans_l_en_tete_de_la_feuille() {
+    let _rendu = rendu();
+    for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
+        let mut h = app(w, hh, |app| analyze_these(app, &["notes.txt"]));
+        h.run();
+        let switch = h
+            .get_by_role_and_label(Role::RadioButton, MON_DOCUMENT)
+            .rect();
+        let search = h.get_by_label("Rechercher dans le document").rect();
+        let title = h
+            .get_all_by_label("notes.txt")
+            .map(|n| n.rect())
+            .find(|r| r.center().y > switch.min.y && r.center().y < switch.max.y)
+            .unwrap_or_else(|| panic!("{w} × {hh} : nom absent de l'en-tête de la feuille"));
+        assert!(
+            title.max.x <= switch.min.x,
+            "{w} × {hh} : le nom touche le sélecteur"
+        );
+        assert!(
+            switch.max.x <= search.min.x,
+            "{w} × {hh} : le sélecteur touche la recherche"
+        );
+    }
 }
 
 #[test]

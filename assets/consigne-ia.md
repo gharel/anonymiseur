@@ -1,4 +1,4 @@
-Le texte ci-dessous a été anonymisé : les données sensibles sont remplacées par des balises entre crochets, comme [PERSONNE_1], [SOCIETE_2] ou [DATE_3].
+Dans le texte ci-dessous, les données sensibles sont remplacées par des balises entre crochets, comme [PERSONNE_1], [SOCIETE_2] ou [DATE_3].
 
 Consignes :
 

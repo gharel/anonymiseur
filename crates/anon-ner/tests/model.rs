@@ -20,6 +20,10 @@ const MIN_RECALL_PERSONS_FR_CONTROL: f64 = 98.0;
 const MIN_PRECISION_PERSONS_FR_CONTROL: f64 = 92.0;
 const MIN_RECALL_PERSONS_OTHER_CONTROL: f64 = 94.0;
 const MIN_PRECISION_PERSONS_OTHER_CONTROL: f64 = 90.0;
+/// Phrases calédoniennes du jeu de contrôle (`"jeu": "nc"`, version 2.2) :
+/// mesurées à 97,1 % de rappel et 100 % de précision à leur ajout.
+const MIN_RECALL_PERSONS_NC_CONTROL: f64 = 97.0;
+const MIN_PRECISION_PERSONS_NC_CONTROL: f64 = 97.0;
 const MIN_RECALL_PERSONS_EXAMPLES: f64 = 90.0;
 const MIN_PRECISION_PERSONS_EXAMPLES: f64 = 93.0;
 /// Part minimale (en %) de phrases du jeu de contrôle où Rust et Python donnent
@@ -305,8 +309,11 @@ fn measure(rel: &str) -> BTreeMap<String, Stat> {
     let mut misses = Vec::new();
     for v in load_jsonl(rel) {
         let text = v["text"].as_str().unwrap_or_default();
-        let lang = match v["lang"].as_str() {
-            Some("fr") => "fr",
+        // Phrases calédoniennes (`"jeu": "nc"`) : mesurées à part, sans changer
+        // les scores du français courant ni des autres langues.
+        let lang = match (v["jeu"].as_str(), v["lang"].as_str()) {
+            (Some(_), _) => "nc",
+            (None, Some("fr")) => "fr",
             _ => "autres",
         };
         let spans = d.find(text).unwrap();
@@ -361,6 +368,17 @@ fn control_set_recall_and_precision() {
         other.precision() >= MIN_PRECISION_PERSONS_OTHER_CONTROL,
         "précision autres {:.1}",
         other.precision()
+    );
+    let nc = &st["nc"];
+    assert!(
+        nc.recall() >= MIN_RECALL_PERSONS_NC_CONTROL,
+        "rappel calédonien {:.1}",
+        nc.recall()
+    );
+    assert!(
+        nc.precision() >= MIN_PRECISION_PERSONS_NC_CONTROL,
+        "précision calédonienne {:.1}",
+        nc.precision()
     );
 }
 

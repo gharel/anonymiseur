@@ -2,7 +2,7 @@
   "profils": {
     "renforce": {
       "ADRESSE": {
-        "attendus": 14,
+        "attendus": 16,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -17,7 +17,7 @@
         "rappel": 1.0
       },
       "DATE": {
-        "attendus": 29,
+        "attendus": 31,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -27,7 +27,7 @@
         "rappel": 1.0
       },
       "EMAIL": {
-        "attendus": 31,
+        "attendus": 33,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -37,12 +37,17 @@
         "rappel": 1.0
       },
       "FONCTION": {
-        "attendus": 24,
-        "precision": 0.857,
+        "attendus": 26,
+        "precision": 0.867,
         "rappel": 1.0
       },
       "IBAN": {
         "attendus": 3,
+        "precision": 1.0,
+        "rappel": 1.0
+      },
+      "IDENTIFIANT": {
+        "attendus": 12,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -52,9 +57,9 @@
         "rappel": 1.0
       },
       "LIEU": {
-        "attendus": 31,
+        "attendus": 35,
         "precision": 1.0,
-        "rappel": 0.968
+        "rappel": 0.971
       },
       "MATRICULE": {
         "attendus": 2,
@@ -62,7 +67,7 @@
         "rappel": 1.0
       },
       "MONTANT": {
-        "attendus": 26,
+        "attendus": 27,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -77,7 +82,7 @@
         "rappel": 1.0
       },
       "PERSONNE": {
-        "attendus": 50,
+        "attendus": 56,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -127,14 +132,14 @@
         "rappel": 1.0
       },
       "_GLOBAL": {
-        "attendus": 363,
-        "precision": 0.989,
+        "attendus": 394,
+        "precision": 0.99,
         "rappel": 0.997
       }
     },
     "standard": {
       "ADRESSE": {
-        "attendus": 14,
+        "attendus": 16,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -149,12 +154,17 @@
         "rappel": 1.0
       },
       "EMAIL": {
-        "attendus": 31,
+        "attendus": 33,
         "precision": 1.0,
         "rappel": 1.0
       },
       "IBAN": {
         "attendus": 3,
+        "precision": 1.0,
+        "rappel": 1.0
+      },
+      "IDENTIFIANT": {
+        "attendus": 12,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -174,7 +184,7 @@
         "rappel": 1.0
       },
       "PERSONNE": {
-        "attendus": 50,
+        "attendus": 56,
         "precision": 1.0,
         "rappel": 1.0
       },
@@ -224,7 +234,7 @@
         "rappel": 1.0
       },
       "_GLOBAL": {
-        "attendus": 237,
+        "attendus": 259,
         "precision": 1.0,
         "rappel": 1.0
       }

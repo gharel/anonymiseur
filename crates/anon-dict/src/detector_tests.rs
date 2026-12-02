@@ -574,3 +574,113 @@ fn sentence_start_helper() {
     assert!(is_sentence_start("a\nDupont", 2));
     assert!(is_sentence_start("• Dupont", 4));
 }
+
+// ----- noms du Pacifique (lot 8) ------------------------------------------------
+
+/// Détections avec leur confiance.
+fn with_confidence(text: &str) -> Vec<(EntityKind, &str, f32)> {
+    DictionaryDetector::new()
+        .detect(&block(text), &DetectOptions::default())
+        .iter()
+        .map(|d| {
+            (
+                d.kind,
+                text.get(d.start..d.end).unwrap_or("<invalide>"),
+                d.confidence,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn pacific_spellings() {
+    for (raw, yes) in [
+        ("Hnaweo", true),
+        ("Hmaeu", true),
+        ("Ngaiohni", true),
+        ("Nyikeine", true),
+        ("Djawari", true),
+        ("Thidjine", true),
+        ("Tchoéaou", true),
+        ("Tu'iava", true),
+        ("Mo\u{2019}otua", true),
+        ("Ta\u{02bb}ata", true),
+        ("Tauvale", true),
+        ("Pouma", true),
+        ("Kaloï", true),
+        // Groupes de consonnes, fin consonantique, trop court.
+        ("Lombardi", false),
+        ("Whitmore", false),
+        ("Kenny", false),
+        ("Tari", false),
+        ("Morel", false),
+        ("O'", false),
+    ] {
+        assert_eq!(has_pacific_spelling(raw, &fold(raw)), yes, "{raw}");
+    }
+}
+
+#[test]
+fn pacific_name_after_a_common_word_first_name_is_to_decide() {
+    // « Pierre » est aussi un mot courant : d'ordinaire, il exige un nom connu.
+    assert_eq!(
+        with_confidence("Le dossier de Pierre Wanabo est transmis."),
+        [(
+            EntityKind::Personne,
+            "Pierre Wanabo",
+            PACIFIC_NAME_CONFIDENCE
+        )]
+    );
+    // Sans graphie du Pacifique : rien, comme avant.
+    assert!(with_confidence("Le dossier de Pierre Whitmore est transmis.").is_empty());
+}
+
+#[test]
+fn pacific_name_after_a_known_first_name_and_a_title() {
+    // Troisième mot derrière une civilité et deux prénoms : le nom seul, à décider.
+    assert_eq!(
+        with_confidence("Mme Marie Josiane Hnaweo est convoquée."),
+        [
+            (EntityKind::Personne, "Marie Josiane", TITLE_NAME_CONFIDENCE),
+            (EntityKind::Nom, "Hnaweo", PACIFIC_NAME_CONFIDENCE),
+        ]
+    );
+    // Prénom ordinaire suivi d'un nom inconnu : la règle habituelle, sûre.
+    assert_eq!(
+        with_confidence("Josiane Hnaweo est convoquée."),
+        [(EntityKind::Personne, "Josiane Hnaweo", PERSON_CONFIDENCE)]
+    );
+}
+
+#[test]
+fn pacific_first_names_open_a_person() {
+    // Prénom de la liste du Pacifique (Pirae) suivi d'un nom inconnu.
+    assert_eq!(
+        with_confidence("Le contremaître Hanivai Tumahai a validé la livraison."),
+        [(EntityKind::Personne, "Hanivai Tumahai", PERSON_CONFIDENCE)]
+    );
+    // Un prénom du Pacifique courant est repéré même seul.
+    assert_eq!(
+        with_confidence("Bonjour Manavai, merci."),
+        [(EntityKind::Prenom, "Manavai", SOLO_NAME_CONFIDENCE)]
+    );
+}
+
+#[test]
+fn places_are_not_pacific_names() {
+    // Tribu au nom de commune, lieu inconnu après « de » : jamais une personne.
+    for text in [
+        "Elle habite la tribu de Saint-Louis.",
+        "Hébergée chez sa sœur près de Wé.",
+        "Le car dessert Xepenehe et Hnathalo.",
+        "Le dossier de Pierre Lifou est complet.",
+    ] {
+        assert!(
+            with_confidence(text)
+                .iter()
+                .all(|(k, _, _)| !k.is_person_part() && *k != EntityKind::Personne),
+            "{text} : {:?}",
+            with_confidence(text)
+        );
+    }
+}

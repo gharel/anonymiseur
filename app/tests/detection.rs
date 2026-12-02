@@ -2,7 +2,8 @@
 //! contre édition Lite (règles, dictionnaires, colonnes, quasi-identifiants), sur :
 //!
 //! - le jeu de contrôle indépendant `tools/model/controle/controle.jsonl` : rappel et
-//!   précision des personnes, sociétés et lieux, par langue ;
+//!   précision des personnes, sociétés et lieux, par langue, et à part pour les
+//!   phrases calédoniennes (`controle/nc/…`) ;
 //! - tous les fichiers de `exemples/` (PDF et images compris, valeurs OCR comprises) :
 //!   rappel et précision par type, pièges `ne_pas_detecter`, et valeurs encore lisibles
 //!   après anonymisation avec la sélection par défaut (profils Standard et Renforcé).
@@ -176,8 +177,12 @@ fn control(engine: &Engine, scores: &mut Scores, fps: &mut Vec<String>) {
     for line in raw.lines().filter(|l| !l.trim().is_empty()) {
         let v: Value = serde_json::from_str(line).unwrap();
         let text = v["text"].as_str().unwrap();
-        let lang = match v["lang"].as_str().unwrap() {
-            l @ ("fr" | "en") => l.to_string(),
+        // Les phrases calédoniennes (`"jeu": "nc"`, noms kanak, wallisiens,
+        // polynésiens, vanuatais et vietnamiens) sont mesurées à part : leurs
+        // scores ne se mêlent pas à ceux du français courant.
+        let lang = match (v["jeu"].as_str(), v["lang"].as_str().unwrap()) {
+            (Some(jeu), _) => jeu.to_string(),
+            (None, l @ ("fr" | "en")) => l.to_string(),
             _ => "autres".to_string(),
         };
         let expected: Vec<(EntityKind, String)> = v["entites"]

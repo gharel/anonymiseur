@@ -110,6 +110,50 @@ const PIECES: &[&str] = &[
     "\u{FEFF}",
 ];
 
+/// Morceaux proches des balises sans en former une de la clé de test (dont
+/// les balises ont l'indice 1 ou 2) : aucun ne contient ces chiffres. Formes
+/// tolérées (nue, alias anglais, liste) d'autres indices, et quasi-balises.
+const NEAR_TAGS: &[&str] = &[
+    "PERSONNE_3",
+    "PERSONNE\\_4",
+    "NOM_5",
+    "[PERSON_3]",
+    "[COMPANY_4]",
+    "[PERSONNE_3, PERSONNE_4]",
+    "[PERSONNE_5 et SOCIETE_6]",
+    "[PERSON_6 and NOM_7]",
+    "EMAIL_8@anon.invalid",
+    "https://anon.invalid/URL_9",
+    "PERSONNE",
+    "PERSONNE_",
+    "_PERSONNE",
+    "XPERSONNE_",
+    "personne_3",
+    "COVID_",
+    "ID_",
+    "NOM",
+    "SOCIETE",
+    "_",
+    "[",
+    "]",
+    ",",
+    " et ",
+    " and ",
+    "\\",
+    "Jean Dupont",
+    "Zoé",
+    " ",
+    "\n",
+    "|",
+    "0",
+    "3",
+    "x",
+];
+
+fn near_tags_text() -> impl Strategy<Value = String> {
+    prop::collection::vec(prop::sample::select(NEAR_TAGS), 0..24).prop_map(|v| v.concat())
+}
+
 fn check_well_formed(text: &str, reps: &[Replacement]) {
     let mut cursor = 0usize;
     for r in reps {
@@ -180,6 +224,23 @@ proptest! {
         prop_assert_eq!(&twice, &once);
         let uri_once = r.apply_uri(&text).into_owned();
         prop_assert_eq!(r.apply_uri(&uri_once).into_owned(), uri_once);
+    }
+
+    /// Restauration tolérante (forme nue, alias anglais, listes) : un texte
+    /// sans aucune balise de la clé n'est jamais modifié. Les balises de la clé
+    /// ont l'indice 1 ou 2 : un texte sans ces chiffres n'en contient aucune.
+    #[test]
+    fn text_without_key_tag_is_never_changed(
+        text in prop_oneof![near_tags_text(), any_text()]
+            .prop_filter("sans 1 ni 2", |t| !t.contains(['1', '2']))
+    ) {
+        let s = session();
+        let r = Restorer::new(&s);
+        prop_assert_eq!(r.apply(&text, &ctx()).into_owned(), text.clone());
+        prop_assert_eq!(r.apply_uri(&text).into_owned(), text.clone());
+        let rep = r.report();
+        prop_assert_eq!(rep.restored, 0);
+        prop_assert_eq!(rep.reserved, 0);
     }
 
     #[test]

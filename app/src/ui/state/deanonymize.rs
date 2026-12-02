@@ -6,8 +6,7 @@
 use super::files::FileEntry;
 use crate::ui::service::RestoreOutcome;
 use anon_core::Session;
-use anon_engine::RestoreReport;
-use std::ops::Range;
+use anon_engine::{RestoreReport, RestoredMark};
 use std::path::PathBuf;
 
 /// Clé de restauration.
@@ -105,8 +104,9 @@ pub struct DeanonymizeState {
     pub destroy_confirm: bool,
     /// La clé vient d'être détruite : l'étape Réponse le dit.
     pub destroyed: bool,
-    /// Place des valeurs remises dans la réponse restaurée (octets).
-    pub restored_marks: Vec<Range<usize>>,
+    /// Place des valeurs remises dans la réponse restaurée (octets), et leur
+    /// réserve (balise retrouvée sous une forme modifiée par l'IA).
+    pub restored_marks: Vec<RestoredMark>,
     /// Message d'erreur d'ouverture (sans contenu de l'utilisateur).
     pub unlock_error: Option<String>,
     /// Fichiers renvoyés par l'IA, à restaurer.
@@ -355,7 +355,7 @@ impl DeanonymizeState {
     /// remises (`Engine::restore_text_marked`) : l'écran les surligne.
     pub fn restore_text_marked(
         &mut self,
-        restore: impl FnOnce(&str, &Session) -> (String, Vec<Range<usize>>, RestoreReport),
+        restore: impl FnOnce(&str, &Session) -> (String, Vec<RestoredMark>, RestoreReport),
     ) -> Result<(), RestoreError> {
         let mut marks = Vec::new();
         let r = self.restore_text(|t, s| {
@@ -629,7 +629,11 @@ mod tests {
             Ok(())
         );
         let (text, report) = s.text_result.clone().unwrap_or_default();
-        let shown: Vec<&str> = s.restored_marks.iter().map(|r| &text[r.clone()]).collect();
+        let shown: Vec<&str> = s
+            .restored_marks
+            .iter()
+            .map(|m| &text[m.range.clone()])
+            .collect();
         assert_eq!(shown, ["Hélène Kaloï"]);
         assert_eq!(report.unknown, ["[PERSONNE_9]"]);
         // Une restauration sans repères les efface.

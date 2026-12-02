@@ -31,7 +31,8 @@ pub use analysis::{
 pub use document::{DocBlock, DocumentView, Span};
 pub use engine::{
     AnonymizeOptions, Anonymized, Engine, EngineBuilder, FILE_NAME_PART, FaceFinder, FileReport,
-    HandlerLookup, InputFile, NoProgress, Progress, Restored, masked_file_name, output_file_name,
+    HandlerLookup, InputFile, NoProgress, Progress, Restored, RestoredMark, masked_file_name,
+    output_file_name,
 };
 pub use error::{EngineError, Leak};
 pub use evaluation::{
@@ -55,5 +56,15 @@ mod tests {
         let s = super::ai_instruction();
         assert!(s.contains("[PERSONNE_1]"));
         assert!(s.contains("crochets"));
+    }
+
+    /// La consigne est affichée à l'écran et part avec le texte, même en
+    /// « Masquer pour l'IA » : elle ne prétend jamais que le texte est anonyme
+    /// (invariant 9 : seul le verdict des trois critères le peut).
+    #[test]
+    fn instruction_never_claims_anonymity() {
+        let s = super::ai_instruction().to_lowercase();
+        assert!(!s.contains("anonym"), "{s}");
+        assert!(s.starts_with("dans le texte ci-dessous, les données sensibles sont remplacées"));
     }
 }

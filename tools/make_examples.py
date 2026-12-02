@@ -151,6 +151,9 @@ VERSION = "1.2.3.4"
 IBAN_ES = iban_make("ES", "00491500051234567892")
 IBAN_GB = iban_make("GB", "BARC20000012345678")
 
+# Numéro de facture : un identifiant reconnu par son libellé (« facture n° »).
+FACTURE_N = "2026-0457"
+
 M_TTC, M_HT, M_TVA, M_ACOMPTE = "105 000,00 EUR", "87 500,00 EUR", "17 500,00 EUR", "31 500,00 EUR"
 
 # ---------------------------------------------------------------------------
@@ -843,12 +846,12 @@ def construire_facture(d: Fiche, chemin: Path) -> None:
     E = d.e
     c = canvas.Canvas(str(chemin), pagesize=A4, invariant=1, pageCompression=0)
     c.setAuthor(E("PERSONNE", AV, "metadonnee"))
-    c.setTitle("Facture n° 2026-0457")
+    c.setTitle(f"Facture n° {E('IDENTIFIANT', FACTURE_N, 'metadonnee')}")
     c.setSubject("Facture de prestation")
     c.setCreator("make_examples")
     lignes = [
         (MENTION, True),
-        ("FACTURE n° 2026-0457", True),
+        (f"FACTURE n° {E('IDENTIFIANT', FACTURE_N, 'corps')}", True),
         (f"Date : {E('DATE', '12 novembre 2026', 'corps')} - échéance : {E('DATE', '12 décembre 2026', 'corps')}", False),
         ("", False),
         ("Émetteur", True),
@@ -910,7 +913,7 @@ def construire_courrier(d: Fiche, chemin: Path) -> None:
         (E("SOCIETE", SOC_N), T, False, S),
         (E("ADRESSE", BP_N), T, False, 60),
         (f"{E('LIEU', 'Lyon')}, le {E('DATE', '12 novembre 2026')}", T, False, 60),
-        ("Objet : règlement de la facture n° 2026-0457", T, G, 40),
+        (f"Objet : règlement de la facture n° {E('IDENTIFIANT', FACTURE_N)}", T, G, 40),
         ("Monsieur,", T, False, 20),
     ]
     lignes += [(x, T, False, S) for x in corps] + [("", T, False, 10)]
@@ -1078,6 +1081,15 @@ seconde société ; le paiement se fait sur le compte [IBAN_1] pour un montant d
 - Balise mise en gras : **[SOCIETE_1]** désigne toujours la première société.
 - Minuscules : [personne_2] correspond à [PERSONNE_2].
 
+## Balises réécrites par l'IA (restaurées avec réserve)
+
+| Rôle | Personne |
+|---|---|
+| Premier prestataire | PERSONNE_1 |
+| Seconde société | PERSONNE_2 |
+
+En anglais : [PERSON_2] travaille avec [COMPANY_1]. Ensemble : [PERSONNE_1, PERSONNE_2], puis [PERSONNE_1 et SOCIETE_2].
+
 ## Balise inventée
 
 L'IA mentionne aussi [PERSONNE_99], qui n'existe pas dans la session : elle doit être signalée et laissée telle quelle.
@@ -1180,6 +1192,59 @@ Veuillez agréer, Madame, nos salutations distinguées.
 
 
 # ---------------------------------------------------------------------------
+# V2.2 : noms du Pacifique, identifiants repérés par leur libellé
+# ---------------------------------------------------------------------------
+
+
+def construire_fiche_lifou(d: Fiche, chemin: Path) -> None:
+    """Fiche de liaison calédonienne : noms kanak, wallisiens et polynésiens (dont
+    un nom inconnu des dictionnaires après un prénom connu, et un prénom de la
+    liste du Pacifique), une tribu au nom de commune (« Saint-Louis ») et un lieu
+    (« Wé ») qui ne sont pas des personnes. « Wé » n'est pas un piège : l'IA de
+    noms y voit un lieu, à raison ; il ne doit simplement pas devenir une personne."""
+    E = d.e
+    t = f"""{MENTION}
+
+Fiche de liaison du service social
+
+Fait à {E('LIEU', 'Lifou', 'corps')}, le {E('DATE', '4 décembre 2026', 'corps')}
+
+Situation de Mme {E('PERSONNE', 'Josiane Hnaweo', 'corps')}, de la tribu de {E('LIEU', 'Saint-Louis', 'corps')}, hébergée chez sa sœur près de Wé.
+
+Mme Hnaweo est accompagnée par {E('PERSONNE', 'Hanivai Tumahai', 'corps')}, éducateur, et par M. {E('PERSONNE', 'Sosefo Tauvale', 'corps')}, de l'antenne de {E('LIEU', 'Nouméa', 'corps')}.
+
+Le dossier sera suivi par Mme {E('PERSONNE', 'Kalolaine Moefana', 'corps')} ({E('EMAIL', 'kalolaine.moefana@example.com', 'corps')}).
+
+Les vieux de la tribu ont été consultés à la chefferie.
+"""
+    chemin.write_text(t, encoding="utf-8", newline="\n")
+
+
+def construire_releve_identifiants(d: Fiche, chemin: Path) -> None:
+    """Identifiants reconnus par leur libellé dans le texte libre (N° CAFAT, client,
+    contrat, facture, commande, passeport, carte d'identité, permis, RPPS, numéro
+    fiscal), pseudonymes après un nom de réseau, coordonnées GPS ; références,
+    numéros de liste, heures et pages à ne pas détecter."""
+    E = d.e
+    t = f"""{MENTION}
+
+Relevé de situation d'un adhérent
+
+N° CAFAT : {E('IDENTIFIANT', '7712345', 'corps')}
+N° de client : {E('IDENTIFIANT', 'CL-2026-0042', 'corps')}
+Contrat n° {E('IDENTIFIANT', 'CT-88412', 'corps')}, facture n° {E('IDENTIFIANT', 'FA-2026-1187', 'corps')}, numéro de commande {E('IDENTIFIANT', '45-7781', 'corps')}.
+Passeport n° {E('IDENTIFIANT', '23AB45678', 'corps')} ; CNI n° {E('IDENTIFIANT', 'X4RT8PFW4', 'corps')} ; permis de conduire n° {E('IDENTIFIANT', '15AA12345', 'corps')}.
+Autres numéros : n° RPPS {E('IDENTIFIANT', '10101234567', 'corps')} ; numéro fiscal (RID) : {E('IDENTIFIANT', '0712345', 'corps')}.
+Réseaux : Instagram : {E('IDENTIFIANT', '@vaimiti.danse', 'corps')} ; sur X {E('IDENTIFIANT', '@kalo_nc', 'corps')}.
+Lieu du rendez-vous : {E('ADRESSE', '-22.2758, 166.4580', 'corps')} (ou {E('ADRESSE', '22°16\'33"S 166°27\'29"E', 'corps')}).
+
+Pièges à faux positifs :
+- Voir la {d.p('réf. 12')} et le {d.p('n° 3')} de la liste, {d.p('page 4')}, à {d.p('10 h 30')}.
+"""
+    chemin.write_text(t, encoding="utf-8", newline="\n")
+
+
+# ---------------------------------------------------------------------------
 # LISEZMOI
 # ---------------------------------------------------------------------------
 
@@ -1207,7 +1272,9 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `compte-rendu-commission.docx` | évaluation des textes : une personne reste reconnaissable par sa fonction et sa commune (infirmière du dispensaire de Farino, 62 ans), une fonction dans une société nommée, une appartenance syndicale |
 | `compte-rendu-conseil.txt` | fonction unique liée à son lieu (« maire de Païta » désigne une seule personne ; un comptable seul non), postes laissés visibles par défaut avec « Masquer pour l'IA », mot voisin à ne pas détecter (« la mairie ») |
 | `courrier-arret-maladie.txt` | donnée de santé liée à une personne (arrêt maladie, suivi médical), arrêt de travail, mentions générales à ne pas détecter |
-| `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées et inventée |
+| `fiche-liaison-sociale.txt` | noms kanak, wallisiens et polynésiens après une civilité ou un prénom ; tribu (« Saint-Louis ») et lieu (« Wé ») qui ne sont pas des personnes |
+| `releve-identifiants.txt` | identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes en ligne, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter |
+| `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées, réécrites (restaurées avec réserve) et inventée |
 
 Les mêmes sociétés et les mêmes sept personnes reviennent d'un fichier à l'autre : Jean Dupont (écrit aussi
 `DUPONT Jean` et `J. Dupont`), Marie-Claire de La Fontaine, Hélène Kaloï, Martin Lefèvre, Pierre Garnier,
@@ -1258,6 +1325,8 @@ montants et communes (Païta, Dumbéa, Koné) apparaissent en plus. Ils sont mar
 Après avoir anonymisé le contrat, collez `reponse-ia-exemple.md` dans la zone de restauration. Les balises
 exactes sont remplacées par les vraies valeurs ; les formes altérées (`[Personne 1]`, `[PERSONNE\\_1]`,
 `**[SOCIETE_1]**`, `[personne_2]`) sont reconnues ; `[PERSONNE_99]` est signalée comme inconnue et reste intacte.
+Les balises réécrites par l'IA (forme nue `PERSONNE_1` dans le tableau, `[PERSON_2]`, `[COMPANY_1]`, listes
+`[PERSONNE_1, PERSONNE_2]`) sont restaurées avec réserve : surlignées à part et comptées dans une ligne de résumé.
 Si votre numérotation diffère de celle du fichier (ordre de détection), adaptez les numéros avant de comparer.
 
 ### 7. Autres formats et langues
@@ -1495,8 +1564,12 @@ def main() -> int:
          "Compte rendu : fonction unique liée à son lieu (maire de Païta), comptable seul ; « la mairie » à ne pas détecter ; « les maires » (pluriel) n'est pas une fonction."),
         ("courrier-arret-maladie.txt", "fr", construire_courrier_arret,
          "Courrier : arrêt maladie et suivi médical d'un salarié (santé), arrêt de travail (événement), matricule ; règle générale et mention technique à ne pas détecter."),
+        ("fiche-liaison-sociale.txt", "fr", construire_fiche_lifou,
+         "Noms kanak, wallisiens et polynésiens (après une civilité ou un prénom connu, prénom de la liste du Pacifique) ; tribu au nom de commune (Saint-Louis) et lieu (Wé) qui ne sont pas des personnes."),
+        ("releve-identifiants.txt", "fr", construire_releve_identifiants,
+         "Identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes après un nom de réseau, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter."),
         ("reponse-ia-exemple.md", "fr", construire_reponse_ia,
-         "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99])."),
+         "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99], et réécrites, restaurées avec réserve : forme nue PERSONNE_1, [PERSON_2], [COMPANY_1], [PERSONNE_1, PERSONNE_2], [PERSONNE_1 et SOCIETE_2])."),
     ]
     fiches = []
     for nom, langue, fn, notes in plan:

@@ -24,7 +24,13 @@ use std::fs;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-const LISTS: &[&str] = &["prenoms", "noms", "communes", "mots_courants"];
+const LISTS: &[&str] = &[
+    "prenoms",
+    "prenoms_pacifique",
+    "noms",
+    "communes",
+    "mots_courants",
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);

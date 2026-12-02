@@ -86,7 +86,9 @@ def load_control() -> list[dict]:
         for e in d["entites"]:
             if e["valeur"] not in d["text"]:
                 raise SystemExit(f"{d['id']} : valeur absente du texte : {e['valeur']}")
-        units.append({"id": d["id"], "lang": d["lang"], "blocks": [d["text"]],
+        # Phrases calédoniennes (`"jeu": "nc"`) : mesurées à part, comme dans
+        # app/tests/detection.rs, sans changer les scores du français courant.
+        units.append({"id": d["id"], "lang": d.get("jeu") or d["lang"], "blocks": [d["text"]],
                       "entites": [(e["type"], e["valeur"]) for e in d["entites"]]})
     return units
 
@@ -146,7 +148,7 @@ def evaluate(model: NerModel, units: list[dict], dataset: str, misses: list) -> 
     dump = []
     for u in units:
         preds = [model.predict(b) for b in u["blocks"]]
-        lang = u["lang"] if u["lang"] in ("fr", "en") else "autres"
+        lang = u["lang"] if u["lang"] in ("fr", "en", "nc") else "autres"
         score_unit(u, preds, stats, lang)
         for b, ps in zip(u["blocks"], preds):
             dump.append({"id": u["id"], "text": b, "entites": [{"kind": p.kind, "start": p.start, "end": p.end,

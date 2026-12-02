@@ -22,7 +22,9 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `compte-rendu-commission.docx` | évaluation des textes : une personne reste reconnaissable par sa fonction et sa commune (infirmière du dispensaire de Farino, 62 ans), une fonction dans une société nommée, une appartenance syndicale |
 | `compte-rendu-conseil.txt` | fonction unique liée à son lieu (« maire de Païta » désigne une seule personne ; un comptable seul non), postes laissés visibles par défaut avec « Masquer pour l'IA », mot voisin à ne pas détecter (« la mairie ») |
 | `courrier-arret-maladie.txt` | donnée de santé liée à une personne (arrêt maladie, suivi médical), arrêt de travail, mentions générales à ne pas détecter |
-| `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées et inventée |
+| `fiche-liaison-sociale.txt` | noms kanak, wallisiens et polynésiens après une civilité ou un prénom ; tribu (« Saint-Louis ») et lieu (« Wé ») qui ne sont pas des personnes |
+| `releve-identifiants.txt` | identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes en ligne, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter |
+| `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées, réécrites (restaurées avec réserve) et inventée |
 
 Les mêmes sociétés et les mêmes sept personnes reviennent d'un fichier à l'autre : Jean Dupont (écrit aussi
 `DUPONT Jean` et `J. Dupont`), Marie-Claire de La Fontaine, Hélène Kaloï, Martin Lefèvre, Pierre Garnier,
@@ -73,6 +75,8 @@ montants et communes (Païta, Dumbéa, Koné) apparaissent en plus. Ils sont mar
 Après avoir anonymisé le contrat, collez `reponse-ia-exemple.md` dans la zone de restauration. Les balises
 exactes sont remplacées par les vraies valeurs ; les formes altérées (`[Personne 1]`, `[PERSONNE\_1]`,
 `**[SOCIETE_1]**`, `[personne_2]`) sont reconnues ; `[PERSONNE_99]` est signalée comme inconnue et reste intacte.
+Les balises réécrites par l'IA (forme nue `PERSONNE_1` dans le tableau, `[PERSON_2]`, `[COMPANY_1]`, listes
+`[PERSONNE_1, PERSONNE_2]`) sont restaurées avec réserve : surlignées à part et comptées dans une ligne de résumé.
 Si votre numérotation diffère de celle du fichier (ordre de détection), adaptez les numéros avant de comparer.
 
 ### 7. Autres formats et langues

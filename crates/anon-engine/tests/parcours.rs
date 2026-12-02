@@ -235,6 +235,15 @@ fn restauration_de_la_reponse_ia() {
     assert!(text.contains("[PERSONNE_99]"));
     assert_eq!(restored.report.unknown, vec!["[PERSONNE_99]".to_string()]);
     assert!(restored.report.restored >= 10);
+    // Balises réécrites par l'IA : restaurées avec réserve, comptées à part.
+    assert!(text.contains(&format!("| Premier prestataire | {p1} |")));
+    assert!(text.contains(&format!("| Seconde société | {p2} |")));
+    assert!(text.contains(&format!("En anglais : {p2} travaille avec {s1}.")));
+    assert!(text.contains(&format!("Ensemble : {p1}, {p2}, puis {p1} et ")));
+    for rewritten in ["PERSONNE_1 |", "[PERSON_2]", "[COMPANY_1]", "PERSONNE_2]"] {
+        assert!(!text.contains(rewritten), "{rewritten} non restaurée");
+    }
+    assert_eq!(restored.report.reserved, 8);
 
     // Même résultat en texte collé.
     let raw = String::from_utf8(reponse.bytes.clone()).unwrap();

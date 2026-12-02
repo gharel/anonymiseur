@@ -268,9 +268,43 @@ fn reponse_restauree_avec_ses_valeurs_reperees() {
         (text.clone(), report.clone()),
         engine.restore_text(reponse, &session)
     );
-    let shown: Vec<&str> = marks.iter().map(|r| &text[r.clone()]).collect();
+    let shown: Vec<&str> = marks.iter().map(|m| &text[m.range.clone()]).collect();
     assert_eq!(shown, ["Hélène Kaloï", "Dumbéa"]);
+    assert!(marks.iter().all(|m| !m.reserved));
     assert_eq!(report.unknown, ["[PERSONNE_9]"]);
+    assert_eq!(report.reserved, 0);
+}
+
+/// Les balises que l'IA a réécrites (forme nue, préfixe anglais, liste dans
+/// un crochet) sont restaurées avec réserve : marquées comme telles, et
+/// comptées à part dans le bilan.
+#[test]
+fn reponse_restauree_avec_reserve() {
+    let engine = engine();
+    let mut session = Session::new();
+    session.intern(EntityKind::Personne, "Hélène Kaloï", Source::Manual);
+    session.intern(EntityKind::Lieu, "Dumbéa", Source::Manual);
+    let reponse = "| PERSONNE_1 | LIEU_1 |\n[PERSON_1] et [PERSONNE_1, LIEU_1] ; [PERSONNE_1].";
+    let (text, marks, report) = engine.restore_text_marked(reponse, &session);
+    assert_eq!(
+        text,
+        "| Hélène Kaloï | Dumbéa |\nHélène Kaloï et Hélène Kaloï, Dumbéa ; Hélène Kaloï."
+    );
+    let shown: Vec<(&str, bool)> = marks
+        .iter()
+        .map(|m| (&text[m.range.clone()], m.reserved))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Hélène Kaloï", true),
+            ("Dumbéa", true),
+            ("Hélène Kaloï", true),
+            ("Hélène Kaloï, Dumbéa", true),
+            ("Hélène Kaloï", false),
+        ]
+    );
+    assert_eq!((report.restored, report.reserved), (6, 5));
 }
 
 /// Chaque cellule non vide d'une colonne évaluée porte une valeur de

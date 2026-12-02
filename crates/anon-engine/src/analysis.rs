@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 /// Confiance à partir de laquelle une ligne est cochée par défaut.
 pub const SELECT_MIN_CONFIDENCE: f32 = 0.6;
+// Un nom du Pacifique reconnu à sa seule graphie va dans la file « À décider ».
+const _: () = assert!(anon_dict::PACIFIC_NAME_CONFIDENCE < SELECT_MIN_CONFIDENCE);
 /// Nombre de caractères gardés de part et d'autre d'une occurrence dans `Candidate::context`.
 pub const CONTEXT_CHARS: usize = 30;
 

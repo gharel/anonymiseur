@@ -107,3 +107,39 @@
 {"id":"ar01","lang":"ar","text":"وقّع السيد خالد المنصوري العقد في الرباط.","entites":[{"type":"PERSONNE","valeur":"خالد المنصوري"},{"type":"LIEU","valeur":"الرباط"}]}
 {"id":"pl01","lang":"pl","text":"Pani Katarzyna Wiśniewska zatwierdziła fakturę w poniedziałek.","entites":[{"type":"PERSONNE","valeur":"Katarzyna Wiśniewska"}]}
 {"id":"es07","lang":"es","text":"El cliente Pablo Ortiz Cabello solicita la devolución del importe.","entites":[{"type":"PERSONNE","valeur":"Pablo Ortiz Cabello"}]}
+{"id":"nc01","lang":"fr","jeu":"nc","text":"La coutume a été faite à la chefferie de Hnathalo avant l'ouverture du chantier.","entites":[{"type":"LIEU","valeur":"Hnathalo"}]}
+{"id":"nc02","lang":"fr","jeu":"nc","text":"Mme Josiane Hnaweo, de la tribu de Saint-Louis, sollicite une aide au logement.","entites":[{"type":"PERSONNE","valeur":"Josiane Hnaweo"},{"type":"LIEU","valeur":"Saint-Louis"}]}
+{"id":"nc03","lang":"fr","jeu":"nc","text":"Le dossier de Pierre Wanabo a été transmis à l'antenne de Wé.","entites":[{"type":"PERSONNE","valeur":"Pierre Wanabo"},{"type":"LIEU","valeur":"Wé"}]}
+{"id":"nc04","lang":"fr","jeu":"nc","text":"M. Hmaeu a remis le rapport du conseil de district.","entites":[{"type":"PERSONNE","valeur":"Hmaeu"}]}
+{"id":"nc05","lang":"fr","jeu":"nc","text":"Le stage de Kevin Ngaiohni se déroulera à la mairie de Poindimié.","entites":[{"type":"PERSONNE","valeur":"Kevin Ngaiohni"},{"type":"LIEU","valeur":"Poindimié"}]}
+{"id":"nc06","lang":"fr","jeu":"nc","text":"Mme Djawari représentera l'association des femmes de Tadine.","entites":[{"type":"PERSONNE","valeur":"Djawari"},{"type":"LIEU","valeur":"Tadine"}]}
+{"id":"nc07","lang":"fr","jeu":"nc","text":"Rose Tchoéaou, infirmière au dispensaire, assure la permanence du samedi.","entites":[{"type":"PERSONNE","valeur":"Rose Tchoéaou"}]}
+{"id":"nc08","lang":"fr","jeu":"nc","text":"L'agent Paul Nyikeine est affecté au service des routes de la province.","entites":[{"type":"PERSONNE","valeur":"Paul Nyikeine"}]}
+{"id":"nc09","lang":"fr","jeu":"nc","text":"Soane Fakatika et Malia Lauhea ont signé le bail de la case.","entites":[{"type":"PERSONNE","valeur":"Soane Fakatika"},{"type":"PERSONNE","valeur":"Malia Lauhea"}]}
+{"id":"nc10","lang":"fr","jeu":"nc","text":"M. Sosefo Tauvale demande le report de son audience au tribunal de Nouméa.","entites":[{"type":"PERSONNE","valeur":"Sosefo Tauvale"},{"type":"LIEU","valeur":"Nouméa"}]}
+{"id":"nc11","lang":"fr","jeu":"nc","text":"Mme Kalolaine Moefana, née à Mata-Utu, travaille au dispensaire depuis 2019.","entites":[{"type":"PERSONNE","valeur":"Kalolaine Moefana"},{"type":"LIEU","valeur":"Mata-Utu"}]}
+{"id":"nc12","lang":"fr","jeu":"nc","text":"Le chef de quart Petelo Vakalepu a signalé une panne au quai de Ducos.","entites":[{"type":"PERSONNE","valeur":"Petelo Vakalepu"},{"type":"LIEU","valeur":"Ducos"}]}
+{"id":"nc13","lang":"fr","jeu":"nc","text":"Bonjour Manavai, merci de transmettre le planning à l'équipe.","entites":[{"type":"PERSONNE","valeur":"Manavai"}]}
+{"id":"nc14","lang":"fr","jeu":"nc","text":"Teva Tu'iava et Hinatea Mo'otua animeront l'atelier de danse.","entites":[{"type":"PERSONNE","valeur":"Teva Tu'iava"},{"type":"PERSONNE","valeur":"Hinatea Mo'otua"}]}
+{"id":"nc15","lang":"fr","jeu":"nc","text":"Mme Heimana Teihotu a été recrutée comme secrétaire de mairie à Arue.","entites":[{"type":"PERSONNE","valeur":"Heimana Teihotu"},{"type":"LIEU","valeur":"Arue"}]}
+{"id":"nc16","lang":"fr","jeu":"nc","text":"Le dossier de M. Tamatoa Raapoto est complet.","entites":[{"type":"PERSONNE","valeur":"Tamatoa Raapoto"}]}
+{"id":"nc17","lang":"fr","jeu":"nc","text":"Le contremaître Hanivai Tumahai a validé la livraison de ciment.","entites":[{"type":"PERSONNE","valeur":"Hanivai Tumahai"}]}
+{"id":"nc18","lang":"fr","jeu":"nc","text":"M. Nguyen Van Thanh, gérant de l'épicerie, a déclaré le vol.","entites":[{"type":"PERSONNE","valeur":"Nguyen Van Thanh"}]}
+{"id":"nc19","lang":"fr","jeu":"nc","text":"Mme Tran Thi Hoa assure la comptabilité de la boulangerie de la Vallée-des-Colons.","entites":[{"type":"PERSONNE","valeur":"Tran Thi Hoa"},{"type":"LIEU","valeur":"Vallée-des-Colons"}]}
+{"id":"nc20","lang":"fr","jeu":"nc","text":"Willie Tarimasa, originaire de Port-Vila, rejoint l'équipe de maintenance.","entites":[{"type":"PERSONNE","valeur":"Willie Tarimasa"},{"type":"LIEU","valeur":"Port-Vila"}]}
+{"id":"nc21","lang":"fr","jeu":"nc","text":"L'éducateur Jimmy Kalsakoa encadre les jeunes du quartier de Rivière-Salée.","entites":[{"type":"PERSONNE","valeur":"Jimmy Kalsakoa"},{"type":"LIEU","valeur":"Rivière-Salée"}]}
+{"id":"nc22","lang":"fr","jeu":"nc","text":"Les vieux de la tribu de Tiendanite ont été consultés sur le tracé de la piste.","entites":[{"type":"LIEU","valeur":"Tiendanite"}]}
+{"id":"nc23","lang":"fr","jeu":"nc","text":"La réunion du conseil coutumier se tiendra à Fayaoué après la fête de l'igname.","entites":[{"type":"LIEU","valeur":"Fayaoué"}]}
+{"id":"nc24","lang":"fr","jeu":"nc","text":"Le car scolaire dessert Xepenehe, Wé et la tribu de Hnathalo.","entites":[{"type":"LIEU","valeur":"Xepenehe"},{"type":"LIEU","valeur":"Wé"},{"type":"LIEU","valeur":"Hnathalo"}]}
+{"id":"nc25","lang":"fr","jeu":"nc","text":"Écrire à Marie-Claude Siwene (mc.siwene@example.com) pour le calendrier des visites.","entites":[{"type":"PERSONNE","valeur":"Marie-Claude Siwene"}]}
+{"id":"nc26","lang":"fr","jeu":"nc","text":"Jean-Marc Hnamano Wahéo, président du comité, ouvrira les débats.","entites":[{"type":"PERSONNE","valeur":"Jean-Marc Hnamano Wahéo"}]}
+{"id":"nc27","lang":"fr","jeu":"nc","text":"M. HMEUN Daniel a présenté sa démission au conseil d'administration.","entites":[{"type":"PERSONNE","valeur":"HMEUN Daniel"}]}
+{"id":"nc28","lang":"fr","jeu":"nc","text":"Le témoignage de Mlle Xowie a été recueilli par l'assistante sociale.","entites":[{"type":"PERSONNE","valeur":"Xowie"}]}
+{"id":"nc29","lang":"fr","jeu":"nc","text":"Selon Lucien Pouma, la récolte de cette année est meilleure que prévu.","entites":[{"type":"PERSONNE","valeur":"Lucien Pouma"}]}
+{"id":"nc30","lang":"fr","jeu":"nc","text":"Le terrain de la tribu de La Conception sera borné la semaine prochaine.","entites":[{"type":"LIEU","valeur":"La Conception"}]}
+{"id":"nc31","lang":"fr","jeu":"nc","text":"Mme Elisa Kaouma et son frère Gérard Thidjine sont convoqués à la gendarmerie de Canala.","entites":[{"type":"PERSONNE","valeur":"Elisa Kaouma"},{"type":"PERSONNE","valeur":"Gérard Thidjine"},{"type":"LIEU","valeur":"Canala"}]}
+{"id":"nc32","lang":"fr","jeu":"nc","text":"Le gardien Kumuhei Tehaavi a fermé le stade à 22 heures.","entites":[{"type":"PERSONNE","valeur":"Kumuhei Tehaavi"}]}
+{"id":"nc33","lang":"fr","jeu":"nc","text":"Pour le compte rendu, voir avec Felise Takaniua ou Sione Kaitapu.","entites":[{"type":"PERSONNE","valeur":"Felise Takaniua"},{"type":"PERSONNE","valeur":"Sione Kaitapu"}]}
+{"id":"nc34","lang":"fr","jeu":"nc","text":"Les élèves de Houaïlou visiteront le centre culturel la semaine prochaine.","entites":[{"type":"LIEU","valeur":"Houaïlou"}]}
+{"id":"nc35","lang":"fr","jeu":"nc","text":"Ngaiohni a confirmé sa présence à la réunion de jeudi.","entites":[{"type":"PERSONNE","valeur":"Ngaiohni"}]}
+{"id":"nc36","lang":"fr","jeu":"nc","text":"L'association Wetr Jeunesse organise un tournoi à Xepenehe ; contact : Mme Ihage.","entites":[{"type":"SOCIETE","valeur":"Wetr Jeunesse"},{"type":"LIEU","valeur":"Xepenehe"},{"type":"PERSONNE","valeur":"Ihage"}]}

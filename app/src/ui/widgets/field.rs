@@ -403,6 +403,11 @@ pub fn mono_job_marked(
 pub enum Mark {
     /// Valeur remise à la place de sa balise : couleur « masqué » neutre.
     Restored,
+    /// Valeur remise à la place d'une balise que l'IA a modifiée (forme nue,
+    /// préfixe anglais, liste) : bleu du bandeau d'information, avec une
+    /// infobulle ; distinct du gris des valeurs remises et de l'ambre des
+    /// balises inconnues.
+    Reserved,
     /// Balise inconnue de la clé : couleur d'avertissement.
     Unknown,
     /// Valeur qui sera masquée : couleur « masqué » neutre.
@@ -416,6 +421,14 @@ pub enum Mark {
 /// Espace entre le texte et le bord de son surlignage, en haut et en bas.
 pub const MARK_PAD_Y: f32 = 2.0;
 
+/// Infobulle d'une valeur restaurée avec réserve.
+pub const RESERVED_HINT: &str = "Balise retrouvée sous une forme modifiée par l'IA : vérifiez.";
+
+/// Infobulle d'une plage surlignée, au survol.
+pub fn mark_hint(mark: Mark) -> Option<&'static str> {
+    (mark == Mark::Reserved).then_some(RESERVED_HINT)
+}
+
 /// Couleurs d'une plage : fond, texte, soulignement.
 pub fn mark_style(mark: Mark) -> (egui::Color32, egui::Color32, Stroke) {
     let p = palette();
@@ -424,6 +437,7 @@ pub fn mark_style(mark: Mark) -> (egui::Color32, egui::Color32, Stroke) {
             (p.masked.fill, p.masked.ink, Stroke::new(1.5, p.masked.edge))
         }
         Mark::Unknown => (p.data.fill, p.data.ink, Stroke::new(1.5, p.warning)),
+        Mark::Reserved => (p.dev.fill, p.dev.ink, Stroke::new(1.5, p.dev.ink)),
         Mark::Pending => (
             p.pending.fill,
             p.pending.ink,
@@ -576,10 +590,20 @@ pub fn marked_label(
     });
     if ui.is_rect_visible(response.rect) {
         let font_height = ui.fonts_mut(|f| f.row_height(&base.font_id));
+        let rects = marks_rects(&galley, text, marks, font_height);
         let painter = ui.painter();
-        for (r, kind) in marks_rects(&galley, text, marks, font_height) {
-            let (fill, _, line) = mark_style(kind);
+        for (r, kind) in &rects {
+            let (fill, _, line) = mark_style(*kind);
             paint_mark(painter, r.translate(pos.to_vec2()), fill, line);
+        }
+        // Infobulle au survol d'une plage qui en a une (valeur restaurée avec
+        // réserve) ; le survol seul ne gêne pas la sélection du texte.
+        for (i, (r, kind)) in rects.iter().enumerate() {
+            if let Some(hint) = mark_hint(*kind) {
+                let id = response.id.with(("plage", i));
+                ui.interact(r.translate(pos.to_vec2()), id, egui::Sense::hover())
+                    .on_hover_text(hint);
+            }
         }
         egui::text_selection::LabelSelectionState::label_text_selection(
             ui,

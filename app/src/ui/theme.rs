@@ -1060,6 +1060,8 @@ pub fn text_pairs(p: &Palette) -> Vec<(&'static str, Color32, Color32)> {
             p.masked.fill,
         ),
         ("balise inconnue dans la réponse", p.data.ink, p.data.fill),
+        // Version 2.2 : valeur restaurée avec réserve (balise réécrite par l'IA).
+        ("valeur restaurée avec réserve", p.dev.ink, p.dev.fill),
     ];
     for (name, t) in [
         ("badge marque", p.brand),

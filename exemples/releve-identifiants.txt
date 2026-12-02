@@ -1,0 +1,14 @@
+DONNÉES FICTIVES — exemple de test
+
+Relevé de situation d'un adhérent
+
+N° CAFAT : 7712345
+N° de client : CL-2026-0042
+Contrat n° CT-88412, facture n° FA-2026-1187, numéro de commande 45-7781.
+Passeport n° 23AB45678 ; CNI n° X4RT8PFW4 ; permis de conduire n° 15AA12345.
+Autres numéros : n° RPPS 10101234567 ; numéro fiscal (RID) : 0712345.
+Réseaux : Instagram : @vaimiti.danse ; sur X @kalo_nc.
+Lieu du rendez-vous : -22.2758, 166.4580 (ou 22°16'33"S 166°27'29"E).
+
+Pièges à faux positifs :
+- Voir la réf. 12 et le n° 3 de la liste, page 4, à 10 h 30.

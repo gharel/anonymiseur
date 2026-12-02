@@ -363,7 +363,7 @@ impl Detector for RuleDetector {
 
     fn detect(&self, block: &TextBlock, opts: &DetectOptions) -> Vec<Detection> {
         let text = block.text.as_str();
-        let recognizers: [(EntityKind, Recognizer); 14] = [
+        let recognizers: [(EntityKind, Recognizer); 15] = [
             (EntityKind::Email, email),
             (EntityKind::Url, url),
             (EntityKind::Ip, ip),
@@ -376,6 +376,7 @@ impl Detector for RuleDetector {
             (EntityKind::Identifiant, identifiant),
             (EntityKind::Plaque, plaque),
             (EntityKind::Adresse, adresse),
+            (EntityKind::Adresse, crate::labels::gps),
             (EntityKind::DateNaiss, date_naiss),
             // Réservé : un type voulu sans reconnaisseur propre ne produit rien.
             (EntityKind::Autre, |_, _| {}),
@@ -785,6 +786,8 @@ fn ridet(text: &str, out: &mut Out) {
 // ---------------------------------------------------------------------------
 
 fn identifiant(text: &str, out: &mut Out) {
+    // N° CAFAT, de client, de contrat, de passeport… et pseudonymes en ligne.
+    crate::labels::identifiants(text, out);
     tva_fr(text, out);
     dni_nie(text, out);
     codice_fiscale(text, out);

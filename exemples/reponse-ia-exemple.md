@@ -12,6 +12,15 @@ seconde société ; le paiement se fait sur le compte [IBAN_1] pour un montant d
 - Balise mise en gras : **[SOCIETE_1]** désigne toujours la première société.
 - Minuscules : [personne_2] correspond à [PERSONNE_2].
 
+## Balises réécrites par l'IA (restaurées avec réserve)
+
+| Rôle | Personne |
+|---|---|
+| Premier prestataire | PERSONNE_1 |
+| Seconde société | PERSONNE_2 |
+
+En anglais : [PERSON_2] travaille avec [COMPANY_1]. Ensemble : [PERSONNE_1, PERSONNE_2], puis [PERSONNE_1 et SOCIETE_2].
+
 ## Balise inventée
 
 L'IA mentionne aussi [PERSONNE_99], qui n'existe pas dans la session : elle doit être signalée et laissée telle quelle.

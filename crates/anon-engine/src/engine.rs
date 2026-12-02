@@ -107,6 +107,16 @@ impl fmt::Debug for Anonymized {
     }
 }
 
+/// Valeur remise dans une réponse restaurée : sa place (octets, dans le texte
+/// restauré) et la forme sous laquelle sa balise a été retrouvée.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredMark {
+    pub range: std::ops::Range<usize>,
+    /// Balise retrouvée sous une forme modifiée par l'IA (forme nue, préfixe
+    /// anglais, liste dans un crochet) : restaurée avec réserve, à vérifier.
+    pub reserved: bool,
+}
+
 /// Fichier restauré.
 #[derive(Clone)]
 pub struct Restored {
@@ -970,15 +980,16 @@ impl Engine {
     }
 
     /// Comme [`Engine::restore_text`], avec la place (octets, dans le texte
-    /// restauré) de chaque valeur remise : l'interface les surligne.
+    /// restauré) de chaque valeur remise, et sa réserve : l'interface les
+    /// surligne.
     pub fn restore_text_marked(
         &self,
         text: &str,
         session: &Session,
-    ) -> (String, Vec<std::ops::Range<usize>>, RestoreReport) {
+    ) -> (String, Vec<RestoredMark>, RestoreReport) {
         let r = Restorer::new(session);
         // Même parcours que `apply_replacements` : texte restauré identique.
-        let reps = r.replacements(text, &BlockContext::new("texte", BlockRole::Body));
+        let reps = r.restorations(text, &BlockContext::new("texte", BlockRole::Body));
         let mut out = String::with_capacity(text.len());
         let mut marks = Vec::with_capacity(reps.len());
         let mut at = 0;
@@ -992,7 +1003,10 @@ impl Engine {
             out.push_str(before);
             let start = out.len();
             out.push_str(&rep.with);
-            marks.push(start..out.len());
+            marks.push(RestoredMark {
+                range: start..out.len(),
+                reserved: rep.reserved,
+            });
             at = rep.end;
         }
         out.push_str(text.get(at..).unwrap_or_default());

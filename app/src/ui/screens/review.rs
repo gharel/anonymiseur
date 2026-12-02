@@ -61,8 +61,10 @@ const SEARCH_W: f32 = 260.0;
 const SEARCH_MIN_W: f32 = 150.0;
 const TITLE_MIN_W: f32 = 240.0;
 /// En deçà, le nom du document n'est pas écrit dans l'en-tête de la feuille :
-/// il est déjà dans la colonne des documents (ou le choix du document).
-const TITLE_SHOWN_MIN_W: f32 = 140.0;
+/// il est déjà dans la colonne des documents (ou le choix du document). Au-delà,
+/// un nom trop long est tronqué par « … » : à 1280 × 800, à côté du sélecteur
+/// de l'aperçu et de la recherche, il reste environ 125 points.
+const TITLE_SHOWN_MIN_W: f32 = 96.0;
 /// Les deux états du sélecteur de l'aperçu (vérification et presse-papiers).
 pub const MINE_LABEL: &str = "Mon document";
 pub const PREVIEW_LABEL: &str = "Ce que l'IA verra";

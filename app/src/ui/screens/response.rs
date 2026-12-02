@@ -21,6 +21,7 @@ use crate::ui::widgets::field::{Mark, area_height_for_rows, marked_label, mono_f
 use crate::ui::widgets::{
     Banner, Card, Checkbox, Icon, PillButton, TextField, body, caption, muted, subheading,
 };
+use anon_engine::RestoredMark;
 use egui::{Frame, Margin, RichText, Ui};
 
 /// Identifiant du champ « mot de passe de la clé ».
@@ -111,6 +112,7 @@ pub fn show(
             // Les balises inconnues, au-dessus des colonnes : visibles sans
             // défiler, même dans une petite fenêtre.
             unknown_banner(ui, st);
+            reserved_banner(ui, st);
             side_by_side(ui, st, view_h, fx);
             message(ui, st);
             files_card(ui, st, fx);
@@ -404,17 +406,7 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
                     .auto_shrink([false, false])
                     .show(ui, |ui| match &st.text_result {
                         Some((text, r)) => {
-                            let mut marks: Vec<(std::ops::Range<usize>, Mark)> = st
-                                .restored_marks
-                                .iter()
-                                .map(|m| (m.clone(), Mark::Restored))
-                                .chain(
-                                    tag_ranges(text, &r.unknown)
-                                        .into_iter()
-                                        .map(|m| (m, Mark::Unknown)),
-                                )
-                                .collect();
-                            marks.sort_by_key(|(m, _)| m.start);
+                            let marks = restored_marks(text, &st.restored_marks, &r.unknown);
                             marked_label(ui, text, &marks, &mono_format());
                         }
                         None => {
@@ -438,6 +430,68 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
     } else {
         pasted(ui, st, fx);
         restored(ui, st, fx);
+    }
+}
+
+/// Plages surlignées de la réponse restaurée, triées et sans chevauchement :
+/// valeurs remises (avec réserve ou non) et balises inconnues de la clé. Une
+/// balise inconnue gardée dans une liste restaurée avec réserve est couverte
+/// par la plage de la liste.
+pub fn restored_marks(
+    text: &str,
+    restored: &[RestoredMark],
+    unknown: &[String],
+) -> Vec<(std::ops::Range<usize>, Mark)> {
+    let mut all: Vec<(std::ops::Range<usize>, Mark)> = restored
+        .iter()
+        .map(|m| {
+            let kind = if m.reserved {
+                Mark::Reserved
+            } else {
+                Mark::Restored
+            };
+            (m.range.clone(), kind)
+        })
+        .chain(
+            tag_ranges(text, unknown)
+                .into_iter()
+                .map(|m| (m, Mark::Unknown)),
+        )
+        .collect();
+    all.sort_by_key(|(m, _)| (m.start, std::cmp::Reverse(m.end)));
+    let mut out: Vec<(std::ops::Range<usize>, Mark)> = Vec::with_capacity(all.len());
+    for (m, kind) in all {
+        if out.last().is_none_or(|(last, _)| m.start >= last.end) {
+            out.push((m, kind));
+        }
+    }
+    out
+}
+
+/// Ligne de résumé des balises restaurées avec réserve : « 2 balises
+/// restaurées avec réserve : l'IA a modifié leur forme. Vérifiez les valeurs
+/// surlignées en bleu. »
+pub fn reserved_line(reserved: usize) -> Option<String> {
+    match reserved {
+        0 => None,
+        1 => Some(
+            "1 balise restaurée avec réserve : l'IA a modifié sa forme. Vérifiez la valeur \
+surlignée en bleu."
+                .to_owned(),
+        ),
+        n => Some(format!(
+            "{n} balises restaurées avec réserve : l'IA a modifié leur forme. Vérifiez les \
+valeurs surlignées en bleu."
+        )),
+    }
+}
+
+/// Bandeau des balises restaurées avec réserve, au-dessus des colonnes.
+fn reserved_banner(ui: &mut Ui, st: &DeanonymizeState) {
+    if let Some((_, r)) = &st.text_result
+        && let Some(line) = reserved_line(r.reserved)
+    {
+        Banner::info(&line).show(ui);
     }
 }
 
@@ -564,8 +618,13 @@ sont remplacées par les vraies valeurs dans une copie.",
             match &o.result {
                 Ok((path, r)) => {
                     folder = path.parent().map(|d| d.to_path_buf());
+                    let reserved = if r.reserved > 0 {
+                        format!(" (dont {} avec réserve)", r.reserved)
+                    } else {
+                        String::new()
+                    };
                     let mut line = format!(
-                        "{} : {}, enregistré sous « {} »",
+                        "{} : {}{reserved}, enregistré sous « {} »",
                         o.name,
                         count_label(r.restored, "balise restaurée", "balises restaurées"),
                         file_name(path)
@@ -619,6 +678,50 @@ mod tests {
 peut-être inventées."
             )
         );
+    }
+
+    #[test]
+    fn reserved_restorations_in_one_sentence() {
+        assert_eq!(reserved_line(0), None);
+        assert_eq!(
+            reserved_line(1).as_deref(),
+            Some(
+                "1 balise restaurée avec réserve : l'IA a modifié sa forme. Vérifiez la valeur surlignée en bleu."
+            )
+        );
+        assert!(
+            reserved_line(3).is_some_and(|l| l.starts_with("3 balises restaurées avec réserve"))
+        );
+    }
+
+    #[test]
+    fn reserved_values_have_their_own_mark_and_hint() {
+        let text = "Jean Dupont, [PERSONNE_9] et Globex ; [PERSONNE_9]";
+        let restored = [
+            RestoredMark {
+                range: 0..25,
+                reserved: true,
+            },
+            RestoredMark {
+                range: 29..35,
+                reserved: false,
+            },
+        ];
+        let marks = restored_marks(text, &restored, &["[PERSONNE_9]".to_owned()]);
+        // La balise inconnue gardée dans la liste est couverte par la liste.
+        assert_eq!(
+            marks,
+            vec![
+                (0..25, Mark::Reserved),
+                (29..35, Mark::Restored),
+                (38..50, Mark::Unknown),
+            ]
+        );
+        assert_eq!(
+            crate::ui::widgets::field::mark_hint(Mark::Reserved),
+            Some("Balise retrouvée sous une forme modifiée par l'IA : vérifiez.")
+        );
+        assert_eq!(crate::ui::widgets::field::mark_hint(Mark::Restored), None);
     }
 
     #[test]

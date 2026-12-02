@@ -180,7 +180,7 @@ impl XCell {
 }
 
 /// Feuilles du classeur, dans l'ordre : (nom, identifiant de relation).
-fn workbook_sheets(xml: &str) -> Result<Vec<(String, String)>, FormatError> {
+pub(crate) fn workbook_sheets(xml: &str) -> Result<Vec<(String, String)>, FormatError> {
     let mut out = Vec::new();
     let mut w = Walker::new(xml, "xl/workbook.xml");
     while let Some(item) = w.next_item()? {

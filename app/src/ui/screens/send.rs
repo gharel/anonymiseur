@@ -51,6 +51,11 @@ pub const OUTPUTS_SHOWN: usize = 5;
 /// Titres des deux façons d'envoyer, à l'écran Envoyé.
 pub const FILES_WAY: &str = "Joindre les fichiers dans votre IA";
 pub const TEXT_WAY: &str = "Coller le texte dans votre IA";
+/// Boutons du texte pour l'IA : d'un coup, ou en plusieurs parties au-delà de
+/// `anon_engine::LONG_TEXT_WORDS` mots.
+pub const COPY_TEXT_FOR_AI: &str = "Copier le texte pour l'IA";
+pub const COPY_IN_PARTS: &str = "Copier en plusieurs parties";
+pub const COPY_NEXT_PART: &str = "Copier la partie suivante";
 /// Pastille d'un fichier dont les images masquées ne se restaureront pas.
 pub const NOT_RESTORABLE: &str = "Non restaurable";
 
@@ -856,21 +861,56 @@ personnelles : la phrase demande à l'IA de les recopier tels quels.",
                     TEXT_WAY,
                     "Le texte masqué est copié, prêt à coller dans la conversation.",
                     |ui| {
+                        let ai = report.ai_text.as_ref();
+                        let split = ai.is_some_and(anon_engine::AiText::is_split);
+                        let action = if split {
+                            COPY_IN_PARTS
+                        } else {
+                            COPY_TEXT_FOR_AI
+                        };
+                        // Le nombre de mots, sur le bouton : « environ 1 200 mots ».
+                        let label = match ai {
+                            Some(a) => format!("{action} ({})", anon_engine::approx_words(a.words)),
+                            None => action.to_owned(),
+                        };
                         if copy_button(
                             ui,
                             "copier-texte-pour-l-ia",
-                            PillButton::secondary("Copier le texte pour l'IA").small(),
+                            PillButton::secondary(&label).small(),
                             true,
                         )
                         .clicked()
                         {
                             fx.push(Effect::CopyTextForAi);
                         }
-                        caption(
-                            ui,
-                            "Une phrase est ajoutée au début pour que l'IA recopie les mots entre \
-crochets.",
-                        );
+                        if let (Some(a), Some(copied)) = (ai, report.ai_parts_copied) {
+                            let total = a.parts.len();
+                            caption(ui, &format!("Partie {copied} sur {total} copiée."));
+                            // Sans « Copié » passager : la ligne au-dessus dit déjà
+                            // quelle partie est copiée, et le bouton sert aussitôt.
+                            if copied < total
+                                && ui
+                                    .add(
+                                        PillButton::primary(COPY_NEXT_PART)
+                                            .icon(Icon::Copy)
+                                            .small(),
+                                    )
+                                    .clicked()
+                            {
+                                fx.push(Effect::CopyNextAiPart);
+                            }
+                        }
+                        let explained = match ai.filter(|_| split) {
+                            Some(a) => format!(
+                                "Texte long : chaque partie commence par la phrase pour l'IA \
+et par sa place (Partie 1 sur {}). Collez-les dans l'ordre.",
+                                a.parts.len()
+                            ),
+                            None => "Une phrase est ajoutée au début pour que l'IA recopie les \
+mots entre crochets."
+                                .to_owned(),
+                        };
+                        caption(ui, &explained);
                         if ui
                             .add(
                                 PillButton::ghost(crate::ui::app::COPY_PREVIEW_LINK)

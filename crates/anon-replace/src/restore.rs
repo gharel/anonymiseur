@@ -111,7 +111,12 @@ impl Restorer {
     /// appel alimente le bilan. Un bloc de rôle `Hyperlink` est traité comme
     /// une cible d'URI.
     pub fn restorations(&self, text: &str, ctx: &BlockContext) -> Vec<Restoration> {
-        self.compute(text, ctx.role == BlockRole::Hyperlink)
+        let mode = if ctx.role == BlockRole::Hyperlink {
+            Mode::Uri
+        } else {
+            Mode::Text
+        };
+        self.compute(text, mode)
     }
 
     fn value_of(&self, tag: Tag, uri_mode: bool) -> Option<String> {
@@ -119,7 +124,8 @@ impl Restorer {
         Some(if uri_mode { uri::encode(v) } else { v.clone() })
     }
 
-    fn compute(&self, text: &str, uri_mode: bool) -> Vec<Restoration> {
+    fn compute(&self, text: &str, mode: Mode) -> Vec<Restoration> {
+        let uri_mode = mode == Mode::Uri;
         let found = tags::find_restorable(text, uri_mode);
         if found.is_empty() {
             return Vec::new();
@@ -157,14 +163,17 @@ impl Restorer {
                 continue;
             }
             st.restored = st.restored.saturating_add(known);
-            if f.reserved {
+            // Dans un nom de feuille, la forme nue est celle qu'écrit
+            // l'anonymisation : aucune réserve.
+            let reserved = f.reserved && !(mode == Mode::Bare && f.bare);
+            if reserved {
                 st.reserved = st.reserved.saturating_add(known);
             }
             out.push(Restoration {
                 start: f.range.start,
                 end: f.range.end,
                 with,
-                reserved: f.reserved,
+                reserved,
             });
         }
         out
@@ -179,9 +188,27 @@ impl TextTransform for Restorer {
     }
 
     fn apply_uri<'a>(&self, uri: &'a str) -> Cow<'a, str> {
-        let reps = plain(self.compute(uri, true));
+        let reps = plain(self.compute(uri, Mode::Uri));
         apply_replacements(uri, &reps)
     }
+
+    /// Nom de feuille : la forme nue (`PERSONNE_1`) est restaurée sans réserve,
+    /// seulement pour les balises de la clé.
+    fn apply_bare<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let reps = plain(self.compute(text, Mode::Bare));
+        apply_replacements(text, &reps)
+    }
+}
+
+/// Nature du texte restauré.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Texte ordinaire : la forme nue est restaurée avec réserve.
+    Text,
+    /// Cible d'URI : valeurs codées en pourcent.
+    Uri,
+    /// Nom de feuille : la forme nue est la forme attendue.
+    Bare,
 }
 
 fn plain(restorations: Vec<Restoration>) -> Vec<Replacement> {
@@ -353,6 +380,27 @@ mod tests {
         // Toutes sauf `[Personne 1]`, forme déjà tolérée avant (casse, espace).
         assert_eq!(rep.reserved, 8);
         assert!(rep.unknown.is_empty());
+    }
+
+    /// Nom de feuille : forme nue restaurée sans réserve, seulement pour une
+    /// balise de la clé ; aller-retour avec `Replacer::apply_bare`.
+    #[test]
+    fn sheet_names_restore_bare_tags_of_the_key() {
+        let s = session();
+        let r = Restorer::new(&s);
+        assert_eq!(r.apply_bare("Suivi NOM_1"), "Suivi Dupont");
+        assert_eq!(r.apply_bare("PERSONNE_1 (2)"), "Jean Dupont (2)");
+        assert_eq!(r.apply_bare("PERSONNE_9"), "PERSONNE_9");
+        assert_eq!(r.apply_bare("Feuil1"), "Feuil1");
+        let rep = r.report();
+        assert_eq!(rep.restored, 2);
+        assert_eq!(rep.reserved, 0);
+        assert!(rep.unknown.is_empty());
+        let anon = Replacer::new(&s)
+            .apply_bare("Suivi Acme Conseil")
+            .into_owned();
+        assert_eq!(anon, "Suivi SOCIETE_1");
+        assert_eq!(r.apply_bare(&anon), "Suivi Acme Conseil");
     }
 
     #[test]

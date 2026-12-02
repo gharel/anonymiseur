@@ -29,6 +29,8 @@ struct Entry {
     with: String,
     /// Texte de remplacement dans une cible d'URI.
     uri_with: String,
+    /// Texte de remplacement dans un nom de feuille (balise sans crochets).
+    bare_with: String,
     case_sensitive: bool,
     /// Formes de surface pliées sans changement de casse (sans séparateurs si `compact`).
     forms: Vec<String>,
@@ -127,6 +129,17 @@ fn boundaries_ok(text: &str, r: &Range<usize>, slice: &str) -> bool {
 /// Candidat : intervalle d'origine et indice d'entrée.
 type Candidate = (usize, usize, usize);
 
+/// Forme écrite à la place d'une valeur.
+#[derive(Clone, Copy)]
+enum Form {
+    /// Balise entre crochets.
+    Text,
+    /// Forme valide dans une URI (`Tag::uri_token`).
+    Uri,
+    /// Balise sans crochets (`Tag::bare`), pour un nom de feuille.
+    Bare,
+}
+
 impl Replacer {
     pub fn new(session: &Session) -> Self {
         let mut entries = Vec::new();
@@ -151,14 +164,15 @@ impl Replacer {
             if forms.is_empty() {
                 continue;
             }
-            let (with, uri_with) = match &e.treatment {
-                Treatment::Tag => (e.tag.to_string(), e.tag.uri_token()),
-                Treatment::Generalize(g) => (g.clone(), uri::encode(g)),
+            let (with, uri_with, bare_with) = match &e.treatment {
+                Treatment::Tag => (e.tag.to_string(), e.tag.uri_token(), e.tag.bare()),
+                Treatment::Generalize(g) => (g.clone(), uri::encode(g), g.clone()),
             };
             entries.push(Entry {
                 tag: e.tag,
                 with,
                 uri_with,
+                bare_with,
                 case_sensitive: e.case_sensitive,
                 forms,
             });
@@ -287,11 +301,19 @@ impl Replacer {
     }
 
     fn to_replacements(&self, found: Vec<Candidate>, uri_mode: bool) -> Vec<Replacement> {
+        self.to_replacements_with(found, if uri_mode { Form::Uri } else { Form::Text })
+    }
+
+    fn to_replacements_with(&self, found: Vec<Candidate>, form: Form) -> Vec<Replacement> {
         found
             .into_iter()
             .filter_map(|(start, end, i)| {
                 let e = self.entries.get(i)?;
-                let with = if uri_mode { &e.uri_with } else { &e.with };
+                let with = match form {
+                    Form::Text => &e.with,
+                    Form::Uri => &e.uri_with,
+                    Form::Bare => &e.bare_with,
+                };
                 Some(Replacement {
                     start,
                     end,
@@ -334,6 +356,13 @@ impl TextTransform for Replacer {
     fn apply_uri<'a>(&self, uri: &'a str) -> Cow<'a, str> {
         let reps = self.uri_replacements(uri);
         apply_replacements(uri, &reps)
+    }
+
+    /// Nom de feuille : balises sans crochets ; une balise nue déjà présente
+    /// (`PERSONNE_1`) n'est jamais remplacée de nouveau.
+    fn apply_bare<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let reps = self.to_replacements_with(self.find(text, true), Form::Bare);
+        apply_replacements(text, &reps)
     }
 }
 
@@ -587,5 +616,19 @@ mod tests {
     fn debug_hides_values() {
         let s = session(&[(Prenom, "Alice")]);
         assert!(!format!("{:?}", Replacer::new(&s)).contains("Alice"));
+    }
+
+    /// Nom de feuille : balise sans crochets, jamais remplacée de nouveau ;
+    /// une valeur rendue moins précise garde son texte.
+    #[test]
+    fn sheet_names_get_bare_tags() {
+        let mut s = session(&[(Nom, "Dupont"), (Societe, "Personne"), (Age, "42 ans")]);
+        s.set_treatment(Tag::new(Age, 1), Treatment::Generalize("40-49 ans".into()));
+        let r = Replacer::new(&s);
+        assert_eq!(r.apply_bare("Suivi Dupont"), "Suivi NOM_1");
+        assert_eq!(r.apply_bare("Suivi NOM_1"), "Suivi NOM_1");
+        assert_eq!(r.apply_bare("PERSONNE_1 (2)"), "PERSONNE_1 (2)");
+        assert_eq!(r.apply_bare("Clients 42 ans"), "Clients 40-49 ans");
+        assert!(matches!(r.apply_bare("Feuil1"), Cow::Borrowed("Feuil1")));
     }
 }

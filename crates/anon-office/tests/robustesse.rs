@@ -5,8 +5,8 @@ mod common;
 
 use anon_core::{FormatError, Handler, TransformOptions};
 use anon_office::{
-    CsvHandler, DocxHandler, MAX_ENTRY_UNCOMPRESSED, OdfHandler, PptxHandler, SubtitleHandler,
-    TextHandler, XlsxHandler, handler_for,
+    CsvHandler, DocxHandler, HtmlHandler, MAX_ENTRY_UNCOMPRESSED, OdfHandler, PptxHandler,
+    RtfHandler, SubtitleHandler, TextHandler, XlsxHandler, handler_for,
 };
 use anon_replace::Replacer;
 use common::*;
@@ -22,11 +22,13 @@ fn exercise(h: &dyn Handler, bytes: &[u8]) {
     let _ = h.transform(bytes, &r, &TransformOptions::anonymize());
 }
 
-fn all_handlers() -> [&'static dyn Handler; 7] {
+fn all_handlers() -> [&'static dyn Handler; 9] {
     [
         &TextHandler,
         &CsvHandler,
         &SubtitleHandler,
+        &HtmlHandler,
+        &RtfHandler,
         &DocxHandler,
         &XlsxHandler,
         &PptxHandler,
@@ -44,6 +46,8 @@ const SAMPLES: &[&str] = &[
     "compte-rendu.odt",
     "reunion-equipe.srt",
     "entretien-equipe.vtt",
+    "fiche-contact.html",
+    "courrier-relance.rtf",
 ];
 
 proptest! {
@@ -196,4 +200,35 @@ fn error_messages_carry_no_user_content() {
     ]);
     let e = DocxHandler.extract(&z).unwrap_err().to_string();
     assert!(!e.contains("Dupont"), "{e}");
+}
+
+/// Page HTML coupée au milieu d'une balise ou d'un commentaire, document RTF
+/// aux groupes non refermés, fichier binaire renommé : erreur, sans panique.
+#[test]
+fn truncated_html_and_rtf_are_errors() {
+    let rtf = read_example("courrier-relance.rtf");
+    for cut in [10, rtf.len() / 2, rtf.len() - 3] {
+        assert!(
+            matches!(
+                RtfHandler.extract(&rtf[..cut]),
+                Err(FormatError::Corrupt { .. })
+            ),
+            "RTF coupé à {cut}"
+        );
+        assert!(RtfHandler.deep_scan(&rtf[..cut]).is_err());
+    }
+    let html = read_example("fiche-contact.html");
+    let page = std::str::from_utf8(&html).unwrap();
+    for needle in ["<meta name", "<!-- Relu", "<img src"] {
+        let cut = page.find(needle).unwrap() + 3;
+        assert!(
+            matches!(
+                HtmlHandler.extract(&html[..cut]),
+                Err(FormatError::Corrupt { .. })
+            ),
+            "HTML coupé dans {needle}"
+        );
+    }
+    assert!(HtmlHandler.extract(b"<p>\x00\x01PNG</p>").is_err());
+    assert!(RtfHandler.extract(b"\x89PNG\r\n").is_err());
 }

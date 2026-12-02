@@ -19,7 +19,7 @@ use anon_vault::library::LIBRARY_FILE_NAME;
 pub const ASK_TITLE: &str = "Conserver cette liste pour les prochaines fois ?";
 pub const ASK_TEXT: &str = "Elle sera chiffrée sur cet ordinateur.";
 pub const ASK_KEEP: &str = "Conserver";
-pub const ASK_SESSION: &str = "Seulement pour cette session";
+pub const ASK_DONT_KEEP: &str = "Ne pas conserver";
 pub const LIBRARY_TITLE: &str = "Bibliothèque de termes";
 pub const OPEN_LIBRARY: &str = "Ouvrir la bibliothèque de termes";
 pub const EXPORT: &str = "Exporter pour un collègue";
@@ -405,7 +405,10 @@ impl AnonApp {
                     {
                         keep = Some(true);
                     }
-                    if ui.add(PillButton::secondary(ASK_SESSION).small()).clicked() {
+                    if ui
+                        .add(PillButton::secondary(ASK_DONT_KEEP).small())
+                        .clicked()
+                    {
                         keep = Some(false);
                     }
                 });

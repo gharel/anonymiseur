@@ -7,11 +7,15 @@
 //! bibliothèque, ni l'inverse. Le contenu est un CBOR de [`Library`].
 //!
 //! La phrase de passe est rangée dans le trousseau du système sous
-//! [`LIBRARY_KEY_ID`] (un identifiant fixe : le fichier est réécrit, avec un sel
-//! neuf, à chaque modification des listes). Aucun contenu utilisateur n'apparaît
-//! dans les erreurs ni dans `Debug`.
+//! [`LIBRARY_KEY_ID`] (un identifiant fixe). Le fichier est réécrit à chaque
+//! modification des listes avec la clé dérivée à l'ouverture ([`LibraryKey`]) :
+//! même sel, même en-tête, nonce neuf, sans refaire la dérivation Argon2id.
+//! Aucun contenu utilisateur n'apparaît dans les erreurs ni dans `Debug`.
 
-use crate::{KdfParams, NONCE_LEN, SALT_LEN, VaultError, open_payload, seal_payload};
+use crate::{
+    KEY_LEN, KdfParams, NONCE_LEN, SALT_LEN, VaultError, derive_key, open_payload,
+    open_payload_key, seal_payload, seal_payload_key,
+};
 use anon_core::entities::EntityKind;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -263,12 +267,7 @@ fn seal_library_params(
     nonce: [u8; NONCE_LEN],
 ) -> Result<Vec<u8>, VaultError> {
     // Un fichier scellé par ce code est au format de ce code.
-    let current = Library {
-        format_version: LIBRARY_FORMAT_VERSION,
-        ..library.clone()
-    };
-    let mut plain = Zeroizing::new(Vec::new());
-    ciborium::into_writer(&current, &mut *plain).map_err(|_| VaultError::Crypto)?;
+    let plain = plain_of(library)?;
     seal_payload(
         LIBRARY_MAGIC,
         plain.as_slice(),
@@ -277,6 +276,86 @@ fn seal_library_params(
         salt,
         nonce,
     )
+}
+
+/// Clé dérivée d'une bibliothèque, gardée en mémoire tant qu'elle est ouverte :
+/// chaque modification des listes réécrit le fichier sans refaire la
+/// dérivation Argon2id (environ 0,3 s), avec le même sel et les mêmes
+/// paramètres (le même en-tête) et un nonce neuf, tiré au hasard. La phrase de
+/// passe n'a plus besoin d'être gardée. Effacée à sa libération ; jamais
+/// affichée par `Debug`.
+pub struct LibraryKey {
+    key: Zeroizing<[u8; KEY_LEN]>,
+    params: KdfParams,
+    salt: [u8; SALT_LEN],
+}
+
+impl fmt::Debug for LibraryKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LibraryKey")
+    }
+}
+
+impl LibraryKey {
+    /// Clé d'une nouvelle bibliothèque : sel aléatoire, paramètres de production.
+    pub fn derive(password: &str) -> Result<Self, VaultError> {
+        let mut salt = [0u8; SALT_LEN];
+        getrandom::fill(&mut salt).map_err(|_| VaultError::Crypto)?;
+        Self::derive_params(password, KdfParams::PRODUCTION, salt)
+    }
+
+    fn derive_params(
+        password: &str,
+        params: KdfParams,
+        salt: [u8; SALT_LEN],
+    ) -> Result<Self, VaultError> {
+        let key = derive_key(password, &salt, params.validate()?)?;
+        Ok(Self { key, params, salt })
+    }
+
+    /// Scelle la bibliothèque avec cette clé et un nonce neuf.
+    pub fn seal(&self, library: &Library) -> Result<Vec<u8>, VaultError> {
+        let mut nonce = [0u8; NONCE_LEN];
+        getrandom::fill(&mut nonce).map_err(|_| VaultError::Crypto)?;
+        let plain = plain_of(library)?;
+        seal_payload_key(
+            LIBRARY_MAGIC,
+            plain.as_slice(),
+            &self.key,
+            self.params,
+            self.salt,
+            nonce,
+        )
+    }
+}
+
+/// CBOR d'une bibliothèque, au format de ce code, dans un tampon effacé à sa
+/// libération.
+fn plain_of(library: &Library) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    let current = Library {
+        format_version: LIBRARY_FORMAT_VERSION,
+        ..library.clone()
+    };
+    let mut plain = Zeroizing::new(Vec::new());
+    ciborium::into_writer(&current, &mut *plain).map_err(|_| VaultError::Crypto)?;
+    Ok(plain)
+}
+
+/// Comme [`open_library`], en gardant la clé dérivée pour les écritures suivantes.
+pub fn open_library_key(bytes: &[u8], password: &str) -> Result<(Library, LibraryKey), VaultError> {
+    let opened = open_payload_key(LIBRARY_MAGIC, bytes, password).map_err(|e| match e {
+        VaultError::NotAVault => VaultError::NotALibrary,
+        other => other,
+    })?;
+    let library: Library =
+        ciborium::from_reader(opened.plain.as_slice()).map_err(|_| VaultError::Corrupt)?;
+    library.check()?;
+    let key = LibraryKey {
+        key: opened.key,
+        params: opened.params,
+        salt: opened.salt,
+    };
+    Ok((library, key))
 }
 
 /// Ouvre un fichier `.anonlib`. Une clé `.anonmap`, ou tout autre fichier, est
@@ -536,6 +615,41 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/bibliotheque-v1.anonlib"
     );
+
+    /// Clé gardée en mémoire : deux écritures successives, sans nouvelle
+    /// dérivation, se relisent avec la phrase d'origine ; même sel et mêmes
+    /// paramètres (même en-tête hors nonce), nonce neuf à chaque écriture.
+    #[test]
+    fn a_kept_key_rewrites_files_that_the_phrase_still_opens() {
+        let first =
+            seal_library_params(&sample(), PASSWORD, FAST, [7; SALT_LEN], [1; NONCE_LEN]).unwrap();
+        let (opened, key) = open_library_key(&first, PASSWORD).unwrap();
+        assert_eq!(opened, sample());
+        assert_eq!(format!("{key:?}"), "LibraryKey");
+        let mut lib = opened;
+        lib.add_always("Anse Vata", EntityKind::Lieu, TODAY);
+        let second = key.seal(&lib).unwrap();
+        lib.add_never("Bonjour", TODAY);
+        let third = key.seal(&lib).unwrap();
+        assert_eq!(open_library(&second, PASSWORD).unwrap().always.len(), 2);
+        let back = open_library(&third, PASSWORD).unwrap();
+        assert_eq!(back, lib);
+        // Marque, version, paramètres et sel identiques ; nonces différents.
+        let head = 8 + 1 + 4 + 4 + 1 + SALT_LEN;
+        assert_eq!(first[..head], second[..head]);
+        assert_eq!(second[..head], third[..head]);
+        assert_ne!(
+            second[head..head + NONCE_LEN],
+            third[head..head + NONCE_LEN]
+        );
+        assert!(open_library(&third, "autre-phrase").is_err());
+        // Une clé neuve (nouvelle bibliothèque) écrit un fichier que sa phrase ouvre.
+        let fresh = LibraryKey::derive_params(PASSWORD, FAST, [9; SALT_LEN]).unwrap();
+        assert_eq!(
+            open_library(&fresh.seal(&lib).unwrap(), PASSWORD).unwrap(),
+            lib
+        );
+    }
 
     /// Protège la relecture des bibliothèques de la version 1 : si ce test échoue,
     /// le format a changé. Ne pas régénérer la référence ; incrémenter la version et

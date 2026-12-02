@@ -75,6 +75,14 @@ pub trait TextTransform: Sync {
     fn apply_uri<'a>(&self, uri: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(uri)
     }
+
+    /// Variante pour un nom de feuille de tableur : les crochets y sont
+    /// interdits, les balises s'écrivent sans eux (`Tag::bare`, `PERSONNE_1`).
+    /// La restauration y reconnaît la forme nue des balises de la clé. Par
+    /// défaut : texte inchangé.
+    fn apply_bare<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
+    }
 }
 
 /// Applique des remplacements triés et sans chevauchement.

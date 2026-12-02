@@ -11,7 +11,8 @@ use anon_core::text::apply_replacements;
 use anon_core::{
     AssessInput, AssessSettings, Assessment, BlockContext, BlockRole, DetectOptions, Detection,
     Detector, Fix, Goal, Handler, ImageProcessor, MediaTransform, PixelRect, Profile, Replacement,
-    Session, Tag, TextBlock, TextTransform, TransformOptions, Verdict, Warning, WarningCode,
+    Session, TableData, Tag, TextBlock, TextTransform, TransformOptions, Verdict, Warning,
+    WarningCode,
 };
 use anon_detect::{ColumnDetector, ListDetector, QuasiDetector, RuleDetector, merge};
 use anon_dict::DictionaryDetector;
@@ -916,7 +917,10 @@ impl Engine {
     }
 
     /// Texte anonymisé du fichier, blocs dans l'ordre (repli quand le contrôle
-    /// de fuite du fichier échoue). Les métadonnées sont omises.
+    /// de fuite du fichier échoue, et texte pour l'IA). Les métadonnées sont
+    /// omises. Un tableur ou un CSV est rendu en tableaux Markdown, feuille par
+    /// feuille sous un titre `## Nom de la feuille`, suivis de ses textes hors
+    /// cellules. Le texte entier passe le contrôle de fuite, bloquant.
     pub fn export_text(&self, file: &InputFile, session: &Session) -> Result<String, EngineError> {
         let handler = self.handler_of(file)?;
         if file.bytes.is_empty() {
@@ -924,13 +928,22 @@ impl Engine {
         }
         let ex = handler.extract(&file.bytes)?;
         let replacer = Replacer::new(session);
+        // Tableur et CSV : un tableau Markdown par feuille, puis les textes
+        // hors cellules (commentaires, en-têtes, zones de texte).
+        let tables = handler.tables(&file.bytes).unwrap_or_default();
         let mut out = Vec::with_capacity(ex.blocks.len());
+        for (i, t) in tables.iter().enumerate() {
+            out.push(markdown_table(t, i, &replacer));
+        }
+        let kept = |role: BlockRole| {
+            if tables.is_empty() {
+                !matches!(role, BlockRole::Metadata | BlockRole::Hyperlink)
+            } else {
+                TEXT_BESIDE_TABLES.contains(&role)
+            }
+        };
         let mut leaks = Vec::new();
-        for b in ex
-            .blocks
-            .iter()
-            .filter(|b| !matches!(b.ctx.role, BlockRole::Metadata | BlockRole::Hyperlink))
-        {
+        for b in ex.blocks.iter().filter(|b| kept(b.ctx.role)) {
             let text = replacer.apply(&b.text, &b.ctx).into_owned();
             for m in replacer.matches(&text) {
                 leaks.push(Leak {
@@ -940,10 +953,22 @@ impl Engine {
             }
             out.push(text);
         }
+        let separator = if tables.is_empty() { "\n" } else { "\n\n" };
+        let text = out.join(separator);
+        // Contrôle de fuite sur le texte entier, tableaux compris : bloquant.
+        for m in replacer.matches(&text) {
+            let leak = Leak {
+                tag: m.tag,
+                part: TEXT_FOR_AI_PART.to_owned(),
+            };
+            if !leaks.contains(&leak) {
+                leaks.push(leak);
+            }
+        }
         if !leaks.is_empty() {
             return Err(EngineError::Leak { leaks });
         }
-        Ok(out.join("\n"))
+        Ok(text)
     }
 
     /// Restaure un fichier anonymisé : valeurs réelles et images d'origine.
@@ -1078,6 +1103,87 @@ impl Engine {
         }
         undo
     }
+}
+
+/// Emplacement signalé pour une valeur restée dans le texte pour l'IA.
+const TEXT_FOR_AI_PART: &str = "texte pour l'IA";
+
+/// Textes d'un tableur gardés après ses tableaux dans le texte pour l'IA :
+/// tout ce qui n'est ni une cellule, ni une formule, ni une métadonnée, ni un
+/// lien, ni un nom de feuille.
+const TEXT_BESIDE_TABLES: &[BlockRole] = &[
+    BlockRole::Body,
+    BlockRole::Header,
+    BlockRole::Footer,
+    BlockRole::Comment,
+    BlockRole::Note,
+];
+
+/// Texte d'une cellule sur une ligne : sauts de ligne changés en espaces.
+fn one_line(text: &str) -> String {
+    text.split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Cellule d'un tableau Markdown : `|` échappée (jamais dans une balise).
+fn markdown_cell(text: &str) -> String {
+    text.replace('|', "\\|")
+}
+
+/// Tableau Markdown d'une feuille, sous un titre `## Nom de la feuille` (nom
+/// masqué comme le reste ; sans titre pour un CSV). Chaque cellule passe par
+/// le `Replacer`.
+fn markdown_table(t: &TableData, index: usize, replacer: &Replacer) -> String {
+    let ctx = |part: String, header: Option<&String>| BlockContext {
+        part,
+        role: BlockRole::Cell,
+        column_header: header.cloned(),
+    };
+    let mut out = String::new();
+    if !t.sheet.trim().is_empty() {
+        let flat = one_line(&t.sheet);
+        let sheet = replacer.apply(
+            &flat,
+            &BlockContext::new(format!("feuille {}", index + 1), BlockRole::Other),
+        );
+        out.push_str(&format!("## {}\n\n", markdown_cell(&sheet)));
+    }
+    let width = t
+        .rows
+        .iter()
+        .map(Vec::len)
+        .chain(std::iter::once(t.headers.len()))
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let row = |cells: &[String], header: Option<&[String]>| -> String {
+        let mut line = String::from("|");
+        for c in 0..width {
+            let text = cells.get(c).map_or("", String::as_str);
+            let h = header.and_then(|h| h.get(c));
+            // Une seule ligne d'abord : le remplacement voit le texte tel
+            // qu'il sera copié.
+            let flat = one_line(text);
+            let masked = replacer.apply(&flat, &ctx(format!("feuille {}", index + 1), h));
+            let cell = markdown_cell(&masked);
+            line.push(' ');
+            line.push_str(&cell);
+            line.push_str(" |");
+        }
+        line
+    };
+    out.push_str(&row(&t.headers, None));
+    out.push('\n');
+    out.push('|');
+    out.push_str(&" --- |".repeat(width));
+    for r in &t.rows {
+        out.push('\n');
+        out.push_str(&row(r, Some(&t.headers)));
+    }
+    out
 }
 
 /// Valeurs validées trouvées par la lecture exhaustive du fichier produit, moins

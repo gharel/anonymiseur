@@ -51,8 +51,8 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 | Crate | Rôle |
 |---|---|
 | `app` (`anonymiseur`) | Interface egui à la charte Skazy. Aucune logique métier. |
-| `crates/anon-engine` | Orchestration : analyse, vue document, évaluation et corrections, anonymisation, restauration, contrôle de fuite, fiche d'évaluation. Tests d'intégration pilotés par `exemples/attendu.json` et `exemples/evaluation.json`. |
-| `crates/anon-office` | Gestionnaires Word/Excel/PowerPoint (OOXML), ODF, texte brut. Pur Rust. |
+| `crates/anon-engine` | Orchestration : analyse, vue document, évaluation et corrections, anonymisation, restauration, contrôle de fuite, texte pour l'IA (tableaux Markdown, parties), fiche d'évaluation. Tests d'intégration pilotés par `exemples/attendu.json` et `exemples/evaluation.json`. |
+| `crates/anon-office` | Gestionnaires Word/Excel/PowerPoint (OOXML), ODF, texte brut, sous-titres, HTML, RTF ; documents neufs mis en forme (`.docx`, `.odt`). Pur Rust. |
 | `crates/anon-pdf` | PDF, images, OCR (MuPDF + Tesseract). Seul crate autorisé à utiliser `unsafe` (FFI). |
 | `crates/anon-ner` | Détection de noms et de visages (YuNet) par modèles ONNX. Optionnel (fonctionnalité `ia`). |
 | `crates/anon-assess` | Évaluation des trois critères du CEPD : tableaux, textes, images. |
@@ -67,7 +67,7 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 ### Contrats (`anon-core`)
 
 - `entities` : `EntityKind` (le préfixe de balise est figé), `Family`, `Tag`, `Detection`, `Source`.
-- `text` : `TextBlock`, `BlockContext`, `Replacement`, trait `TextTransform`.
+- `text` : `TextBlock`, `BlockContext`, `Replacement`, trait `TextTransform` (`apply`, `apply_uri` pour une cible de lien, `apply_bare` pour un nom de feuille).
 - `format` : trait `Handler` (`extract`, `deep_scan`, `transform`, `tables`), `TableData`, `MediaTransform`, `ImageProcessor`, `Warning`.
 - `detect` : trait `Detector`, `DetectOptions`, `Profile`.
 - `session` : `Session` (dont objectif, destinataire, dates de la clé), `Entity` — sérialisés dans `.anonmap`.

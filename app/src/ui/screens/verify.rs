@@ -208,7 +208,7 @@ pub fn rejected_banner(ui: &mut Ui, rejected: &[Rejected]) -> bool {
 
 /// Texte de la carte « Masquées dans tous les dossiers » : les termes durent
 /// jusqu'à la fermeture de l'application seulement si l'utilisateur a choisi
-/// « Seulement pour cette session ».
+/// « Ne pas conserver ».
 pub fn always_card_text(session_only: bool) -> String {
     let mut text = "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit). L'analyse est relancée à chaque modification.".to_owned();
     if session_only {

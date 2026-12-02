@@ -13,6 +13,7 @@
 //! `anon-office` et les détecteurs sans IA.
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+mod aitext;
 mod analysis;
 mod csv;
 mod document;
@@ -24,6 +25,7 @@ mod media;
 mod mentions;
 mod structure;
 
+pub use aitext::{AiText, LONG_TEXT_WORDS, approx_words, part_label, split_paragraphs, word_count};
 pub use analysis::{
     Analysis, AnalyzeOptions, AnalyzedImage, CONTEXT_CHARS, Candidate, FileAnalysis, ImageMask,
     SELECT_MIN_CONFIDENCE, is_ambiguous, leaves_visible_by_default,

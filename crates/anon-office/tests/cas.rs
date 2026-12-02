@@ -263,13 +263,13 @@ fn fixture_table_header_formula_and_caches() {
         .transform(&input, &r, &TransformOptions::anonymize())
         .unwrap();
     assert_well_formed(&out.bytes);
-    // Nom de feuille : signalé, jamais modifié.
+    // Nom de feuille : renommé (balise sans crochets, interdits par Excel), et signalé.
     assert!(
         out.warnings
             .iter()
             .any(|w| w.code == WarningCode::SheetNameSensitive)
     );
-    assert!(part(&out.bytes, "xl/workbook.xml").contains("name=\"Suivi Dupont\""));
+    assert!(part(&out.bytes, "xl/workbook.xml").contains("name=\"Suivi NOM_1\""));
     assert!(part(&out.bytes, "xl/workbook.xml").contains(">\"[NOM_1]\"</definedName>"));
 
     // En-tête, tableColumn et références structurées : exactement le même texte.
@@ -316,14 +316,9 @@ fn fixture_table_header_formula_and_caches() {
         part(&out.bytes, "docProps/custom.xml").contains("<vt:lpwstr>[PERSONNE_1]</vt:lpwstr>")
     );
 
-    // Seul le nom de feuille (signalé) reste.
+    // Plus rien ne reste, le nom de feuille compris.
     let found = leaks(&XlsxHandler.deep_scan(&out.bytes).unwrap(), &r);
-    assert!(
-        found
-            .iter()
-            .all(|f| f.contains("Dupont") && (f.contains("workbook.xml") || f.contains("app.xml"))),
-        "{found:?}"
-    );
+    assert!(found.is_empty(), "{found:?}");
 
     // Restauration : en-tête, colonne et formule reviennent ensemble.
     let back = XlsxHandler
@@ -335,6 +330,7 @@ fn fixture_table_header_formula_and_caches() {
         .unwrap()
         .bytes;
     assert!(part(&back, "xl/tables/table1.xml").contains("name=\"Contact Dupont\""));
+    assert!(part(&back, "xl/workbook.xml").contains("name=\"Suivi Dupont\""));
     assert!(part(&back, "xl/worksheets/sheet1.xml").contains("COUNTA(Tbl[Contact Dupont])"));
     assert!(part(&back, "xl/sharedStrings.xml").contains("Contact Dupont"));
 }

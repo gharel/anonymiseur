@@ -12,18 +12,26 @@
 //! - `part`, `ooxml`, `xlsx` : spécificités OOXML ;
 //! - `opc` : relations, types de contenu déclarés, parties non analysables ;
 //! - `textfile` : texte brut ;
+//! - `html` : pages HTML ;
+//! - `rtf` : documents RTF ;
 //! - `tables` : lecture des feuilles de calcul en tableaux (`Handler::tables`) ;
-//! - `newdoc` : document Word neuf, minimal (réponse restaurée en `.docx`).
+//! - `sheets` : noms de feuilles renommés et références qui les citent ;
+//! - `markdown`, `newdoc` : document neuf mis en forme à partir d'un texte
+//!   Markdown (réponse restaurée en `.docx` ou en `.odt`).
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+mod html;
 mod limits;
+mod markdown;
 mod newdoc;
 mod ooxml;
 mod opc;
 mod package;
 mod para;
 mod part;
+mod rtf;
 pub mod rules;
+mod sheets;
 mod tables;
 mod textfile;
 mod xlsx;
@@ -31,18 +39,22 @@ mod xml;
 
 use anon_core::Handler;
 
+pub use html::HtmlHandler;
 pub use limits::{
     DEEP_SCAN_CHUNK, MAX_EMBED_DEPTH, MAX_ENTRIES, MAX_ENTRY_UNCOMPRESSED, MAX_TABLE_CELLS,
     MAX_TOTAL_UNCOMPRESSED, MAX_XML_DEPTH,
 };
-pub use newdoc::text_to_docx;
+pub use newdoc::{text_to_docx, text_to_odt};
 pub use ooxml::{DocxHandler, OdfHandler, PptxHandler, XlsxHandler};
+pub use rtf::RtfHandler;
 pub use textfile::{CsvHandler, SubtitleHandler, TextHandler};
 
 static HANDLERS: &[&dyn Handler] = &[
     &TextHandler,
     &CsvHandler,
     &SubtitleHandler,
+    &HtmlHandler,
+    &RtfHandler,
     &DocxHandler,
     &XlsxHandler,
     &PptxHandler,

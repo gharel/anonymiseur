@@ -144,6 +144,15 @@ const KNOWN_NAMESPACES: &[(&str, &str)] = &[
         "calcext",
     ),
     ("http://www.w3.org/1999/xlink", "xlink"),
+    ("urn:oasis:names:tc:opendocument:xmlns:config:1.0", "config"),
+    (
+        "http://schemas.microsoft.com/office/drawing/2014/chartex",
+        "cx",
+    ),
+    (
+        "http://schemas.microsoft.com/office/drawing/2012/chart",
+        "c15",
+    ),
 ];
 
 /// Attribut d'une balise ouvrante.

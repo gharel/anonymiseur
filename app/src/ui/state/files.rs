@@ -14,6 +14,10 @@ pub enum FileFormat {
     Pdf,
     Text,
     Csv,
+    /// Page web (`.html`, `.htm`).
+    Html,
+    /// Document RTF.
+    Rtf,
     Image,
     /// Raccourci Google (`.gdoc`, `.gsheet`, `.gslides`) : pas de contenu local.
     GoogleShortcut,
@@ -37,6 +41,8 @@ impl FileFormat {
             "pdf" => FileFormat::Pdf,
             "txt" | "md" | "json" | "log" | "srt" | "vtt" => FileFormat::Text,
             "csv" | "tsv" => FileFormat::Csv,
+            "html" | "htm" => FileFormat::Html,
+            "rtf" => FileFormat::Rtf,
             "png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "webp" => FileFormat::Image,
             "gdoc" | "gsheet" | "gslides" => FileFormat::GoogleShortcut,
             _ => FileFormat::Unsupported,
@@ -54,6 +60,8 @@ impl FileFormat {
             FileFormat::Pdf => "PDF",
             FileFormat::Text => "Texte brut",
             FileFormat::Csv => "Tableau CSV",
+            FileFormat::Html => "Page web",
+            FileFormat::Rtf => "Document RTF",
             FileFormat::Image => "Image",
             FileFormat::GoogleShortcut => "Raccourci Google",
             FileFormat::Unsupported => "Format non pris en charge",
@@ -330,6 +338,10 @@ mod tests {
         assert_eq!(f("serveur.log"), FileFormat::Text);
         assert_eq!(f("reunion.srt"), FileFormat::Text);
         assert_eq!(f("REUNION.VTT"), FileFormat::Text);
+        assert_eq!(f("fiche.html"), FileFormat::Html);
+        assert_eq!(f("FICHE.HTM"), FileFormat::Html);
+        assert_eq!(f("courrier.rtf"), FileFormat::Rtf);
+        assert!(FileFormat::Html.is_supported() && FileFormat::Rtf.is_supported());
     }
 
     #[test]

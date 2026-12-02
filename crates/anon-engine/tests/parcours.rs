@@ -503,3 +503,77 @@ fn sous_titres_horodatages_intacts_locuteurs_masques() {
         }
     }
 }
+
+/// Texte pour l'IA d'un CSV : un tableau Markdown masqué, sans aucune valeur
+/// validée ; un classeur donne un tableau par feuille sous son titre.
+#[test]
+fn export_texte_tableaux_markdown() {
+    let engine = Engine::standard();
+    let file = input("export.csv");
+    let values: Vec<(EntityKind, String)> = attendu()
+        .into_iter()
+        .find(|f| f.name == "export.csv")
+        .unwrap()
+        .entities
+        .into_iter()
+        .filter(|e| !e.ocr)
+        .map(|e| (e.kind, e.value))
+        .collect();
+    let mut session = Session::new();
+    for (k, v) in &values {
+        session.intern(*k, v, Source::Manual);
+    }
+    let text = engine.export_text(&file, &session).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("| Nom | Prénom | Email |"), "{text}");
+    assert_eq!(lines[1], "| --- | --- | --- | --- | --- | --- | --- |");
+    assert!(
+        lines[2].starts_with("| [NOM_") || lines[2].starts_with("| [PERSONNE_"),
+        "{text}"
+    );
+    assert!(
+        lines
+            .iter()
+            .skip(2)
+            .all(|l| l.starts_with("| ") && l.ends_with(" |"))
+    );
+    assert!(!text.contains("## "), "un CSV n'a pas de nom de feuille");
+    let replacer = Replacer::new(&session);
+    assert!(replacer.matches(&text).is_empty(), "{text}");
+    for (_, v) in &values {
+        assert!(!text.contains(v.as_str()), "{v} subsiste");
+    }
+
+    // Classeur : un titre par feuille, puis son tableau.
+    let file = input("fichier-clients.xlsx");
+    let analysis = analyze(&engine, std::slice::from_ref(&file), Profile::Standard);
+    let mut session = Session::new();
+    engine.apply_selection(&analysis, &mut session);
+    let text = engine.export_text(&file, &session).unwrap();
+    assert!(text.starts_with("## Clients\n\n| "), "{text}");
+    assert!(text.contains("\n\n## Notes libres\n\n| "), "{text}");
+    assert!(Replacer::new(&session).matches(&text).is_empty());
+}
+
+/// CSV simple : seules les valeurs validées sont masquées, cellule par
+/// cellule ; un tableur OpenDocument donne lui aussi un titre par feuille.
+#[test]
+fn export_texte_tableau_csv_simple() {
+    let engine = Engine::standard();
+    let csv = "Nom;Ville\nDupont;Nouméa\nMartin;Païta\n";
+    let file = InputFile::new("liste.csv", csv.as_bytes().to_vec());
+    let mut session = Session::new();
+    session.intern(EntityKind::Nom, "Dupont", Source::Manual);
+    let text = engine.export_text(&file, &session).unwrap();
+    assert_eq!(
+        text,
+        "| Nom | Ville |\n| --- | --- |\n| [NOM_1] | Nouméa |\n| Martin | Païta |"
+    );
+    let file = input("planning.ods");
+    let analysis = analyze(&engine, std::slice::from_ref(&file), Profile::Standard);
+    let mut session = Session::new();
+    engine.apply_selection(&analysis, &mut session);
+    let text = engine.export_text(&file, &session).unwrap();
+    assert!(text.starts_with("## "), "{text}");
+    assert!(Replacer::new(&session).matches(&text).is_empty());
+}

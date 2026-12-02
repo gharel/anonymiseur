@@ -4369,6 +4369,221 @@
       ]
     },
     {
+      "fichier": "fiche-contact.html",
+      "langue": "fr",
+      "notes": "Page HTML : nom écrit en entités (H&eacute;l&egrave;ne), adresse en références numériques, titre, auteur, attributs alt et title, lien mailto, commentaire ; script et style jamais lus.",
+      "entites": [
+        {
+          "type": "PERSONNE",
+          "valeur": "Hélène Kaloï",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps",
+            "lien"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Martin Lefèvre",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "metadonnee",
+            "commentaire"
+          ]
+        },
+        {
+          "type": "SOCIETE",
+          "valeur": "Nautilus Pacifique SARL",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "metadonnee",
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "chargée de projet",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "EMAIL",
+          "valeur": "helene.kaloi@example.com",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "lien",
+            "corps"
+          ]
+        },
+        {
+          "type": "TEL",
+          "valeur": "+687 78 12 34",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Jean Dupont",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "gérant",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "TEL",
+          "valeur": "+687 12 34 56",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Pierre Garnier",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": [
+        "pierre angulaire"
+      ]
+    },
+    {
+      "fichier": "courrier-relance.rtf",
+      "langue": "fr",
+      "notes": "Courrier RTF : nom écrit en échappements \\'e9 et \\u239, lien mailto dans un champ, propriétés (auteur, société), pied de page, groupe facultatif jamais lu.",
+      "entites": [
+        {
+          "type": "PERSONNE",
+          "valeur": "Hélène Kaloï",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Martin Lefèvre",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "metadonnee"
+          ]
+        },
+        {
+          "type": "SOCIETE",
+          "valeur": "Atelier Bougainville SAS",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "metadonnee",
+            "pied"
+          ]
+        },
+        {
+          "type": "ADRESSE",
+          "valeur": "8 allée des Tilleuls, 69003 Lyon",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "pied"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Jean Dupont",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "gérant",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "SOCIETE",
+          "valeur": "Nautilus Pacifique SARL",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "TEL",
+          "valeur": "06 12 34 56 78",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "EMAIL",
+          "valeur": "jean.dupont@example.com",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "lien",
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Pierre Garnier",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "responsable technique",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": [
+        "pierre angulaire"
+      ]
+    },
+    {
       "fichier": "reponse-ia-exemple.md",
       "langue": "fr",
       "notes": "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99], et réécrites, restaurées avec réserve : forme nue PERSONNE_1, [PERSON_2], [COMPANY_1], [PERSONNE_1, PERSONNE_2], [PERSONNE_1 et SOCIETE_2]).",

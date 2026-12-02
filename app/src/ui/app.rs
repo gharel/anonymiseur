@@ -13,7 +13,7 @@ pub use about::{
     LITE_TIP, RELEASES_URL, SEE_RELEASES, edition, version_line,
 };
 pub use library::{
-    ASK_KEEP, ASK_SESSION, ASK_TEXT, ASK_TITLE, COPY_PHRASE, EXPORT, EXPORT_ADVICE, IMPORT,
+    ASK_DONT_KEEP, ASK_KEEP, ASK_TEXT, ASK_TITLE, COPY_PHRASE, EXPORT, EXPORT_ADVICE, IMPORT,
     LIBRARY_TITLE, MERGE, OPEN_LIBRARY, PHRASE_COPIED, UNLOCK,
 };
 
@@ -136,8 +136,11 @@ pub enum Effect {
     /// Masquer et enregistrer les documents (étape Envoyer).
     Anonymize,
     ExportText(String),
-    /// Copier le texte masqué des documents, avec la phrase d'explication pour l'IA.
+    /// Copier le texte masqué des documents, avec la phrase d'explication pour
+    /// l'IA (la première partie d'un long dossier).
     CopyTextForAi,
+    /// Long dossier : copier la partie suivante du texte pour l'IA.
+    CopyNextAiPart,
     /// Envoyé : montrer, en lecture seule, le texte que copiera
     /// « Copier le texte pour l'IA ».
     ShowCopyText,
@@ -199,7 +202,7 @@ pub enum Effect {
     PickKeyDir,
     /// Envoyer : enregistrer la fiche d'évaluation (Markdown ou PDF).
     SaveFiche,
-    /// Réponse : enregistrer la réponse restaurée (`.md` ou `.docx`).
+    /// Réponse : enregistrer la réponse restaurée (`.md`, `.docx` ou `.odt`).
     SaveRestored(RestoredFormat),
     /// Réponse : détruire la clé (après confirmation).
     DestroyKey,
@@ -210,6 +213,7 @@ pub enum Effect {
 pub enum RestoredFormat {
     Markdown,
     Word,
+    OpenDocument,
 }
 
 impl RestoredFormat {
@@ -217,7 +221,31 @@ impl RestoredFormat {
         match self {
             RestoredFormat::Markdown => "md",
             RestoredFormat::Word => "docx",
+            RestoredFormat::OpenDocument => "odt",
         }
+    }
+}
+
+/// Sous-titre de la fenêtre « Texte exact qui sera copié » : ce que copie le
+/// bouton, en combien de parties, et le nombre de mots.
+pub fn copy_preview_subtitle(ai: Option<&anon_engine::AiText>) -> String {
+    let Some(ai) = ai else {
+        return "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le \
+presse-papiers."
+            .to_owned();
+    };
+    let words = anon_engine::approx_words(ai.words);
+    if ai.is_split() {
+        format!(
+            "Lecture seule : c'est ce que « Copier en plusieurs parties » met dans le \
+presse-papiers, en {} parties ({words}).",
+            ai.parts.len()
+        )
+    } else {
+        format!(
+            "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le \
+presse-papiers ({words})."
+        )
     }
 }
 
@@ -1572,6 +1600,7 @@ impl AnonApp {
             Effect::Anonymize => self.anonymize_now(),
             Effect::ExportText(name) => self.export_text(&name),
             Effect::CopyTextForAi => self.copy_text_for_ai(ui.ctx()),
+            Effect::CopyNextAiPart => self.copy_next_ai_part(ui.ctx()),
             Effect::ShowCopyText => self.show_copy_text(),
             Effect::UndoableNotice(text) => self.toast_undo(text),
             Effect::PickResponses => {
@@ -1787,13 +1816,11 @@ impl AnonApp {
     /// pour l'IA », phrase d'explication comprise, gardé en mémoire le temps
     /// de la fenêtre.
     fn show_copy_text(&mut self) {
-        let (Some(engine), Some(report)) = (self.engine.clone(), self.anonymize.report.as_ref())
-        else {
+        let Some(ai) = self.ai_text() else {
             return;
         };
-        let (text, n) =
-            service::text_for_ai(&engine, &self.anonymize.inputs, report, &self.session);
-        if n == 0 {
+        let text = ai.parts.join("\n\n");
+        if ai.documents == 0 {
             self.toast(
                 ToastKind::Warning,
                 "Aucun texte à copier : joignez les fichiers à la conversation.",
@@ -1873,7 +1900,7 @@ impl AnonApp {
         }
     }
 
-    /// Enregistre la réponse restaurée en `.md` ou en `.docx`.
+    /// Enregistre la réponse restaurée en `.md`, `.docx` ou `.odt`.
     fn save_restored(&mut self, format: RestoredFormat) {
         let Some((text, _)) = self.deanonymize.text_result.clone() else {
             self.toast(ToastKind::Warning, "Collez d'abord la réponse de l'IA.");
@@ -1883,6 +1910,7 @@ impl AnonApp {
         let filter: &[(&str, &[&str])] = match format {
             RestoredFormat::Markdown => &[("Markdown", &["md"])],
             RestoredFormat::Word => &[("Document Word", &["docx"])],
+            RestoredFormat::OpenDocument => &[("Document OpenDocument", &["odt"])],
         };
         let start = self.deanonymize.out_dir.clone();
         let request = SaveRequest {
@@ -2008,28 +2036,76 @@ impl AnonApp {
         }
     }
 
+    /// Texte pour l'IA du dernier envoi : préparé avec le lot, sinon calculé.
+    fn ai_text(&self) -> Option<anon_engine::AiText> {
+        let engine = self.engine.as_ref()?;
+        let report = self.anonymize.report.as_ref()?;
+        Some(report.ai_text.clone().unwrap_or_else(|| {
+            service::text_for_ai(engine, &self.anonymize.inputs, report, &self.session)
+        }))
+    }
+
+    /// « Copier le texte pour l'IA », ou, pour un long dossier, « Copier en
+    /// plusieurs parties » : la première partie.
     fn copy_text_for_ai(&mut self, ctx: &egui::Context) {
-        let (Some(engine), Some(report)) = (self.engine.clone(), self.anonymize.report.as_ref())
-        else {
+        let Some(ai) = self.ai_text() else {
             return;
         };
-        let (text, n) =
-            service::text_for_ai(&engine, &self.anonymize.inputs, report, &self.session);
-        if n == 0 {
+        let Some(first) = ai.parts.first().filter(|_| ai.documents > 0) else {
             self.toast(
                 ToastKind::Warning,
                 "Aucun texte à copier : joignez les fichiers à la conversation.",
             );
             return;
+        };
+        ctx.copy_text(first.clone());
+        let split = ai.is_split();
+        if let Some(r) = self.anonymize.report.as_mut() {
+            r.ai_parts_copied = split.then_some(1);
         }
-        ctx.copy_text(text);
-        self.toast(
-            ToastKind::Success,
+        let text = if split {
+            format!(
+                "Partie 1 sur {} copiée : collez-la dans la conversation, puis copiez la partie \
+suivante.",
+                ai.parts.len()
+            )
+        } else {
             format!(
                 "Texte pour l'IA copié : {}.",
-                count_label(n, "document", "documents")
-            ),
-        );
+                count_label(ai.documents, "document", "documents")
+            )
+        };
+        self.toast(ToastKind::Success, text);
+    }
+
+    /// « Copier la partie suivante » du texte pour l'IA d'un long dossier.
+    fn copy_next_ai_part(&mut self, ctx: &egui::Context) {
+        let Some(ai) = self.ai_text() else {
+            return;
+        };
+        let Some(copied) = self
+            .anonymize
+            .report
+            .as_ref()
+            .and_then(|r| r.ai_parts_copied)
+        else {
+            return;
+        };
+        let Some(part) = ai.parts.get(copied) else {
+            return;
+        };
+        ctx.copy_text(part.clone());
+        let total = ai.parts.len();
+        let now = copied + 1;
+        if let Some(r) = self.anonymize.report.as_mut() {
+            r.ai_parts_copied = Some(now);
+        }
+        let text = if now >= total {
+            format!("Partie {now} sur {total} copiée : c'est la dernière.")
+        } else {
+            format!("Partie {now} sur {total} copiée.")
+        };
+        self.toast(ToastKind::Success, text);
     }
 
     /// Oublie le dossier et la clé en mémoire. Les listes « toujours masquer »
@@ -2907,6 +2983,12 @@ impl AnonApp {
         let Some(text) = self.copy_preview.as_deref() else {
             return;
         };
+        let ai = self
+            .anonymize
+            .report
+            .as_ref()
+            .and_then(|r| r.ai_text.as_ref());
+        let subtitle = copy_preview_subtitle(ai);
         let p = palette();
         let modal = egui::Modal::new(egui::Id::unique("texte-copie"))
             .backdrop_color(with_alpha(egui::Color32::BLACK, 0.4))
@@ -2937,12 +3019,9 @@ impl AnonApp {
                     })
                     .inner;
                 ui.label(
-                    RichText::new(
-                        "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le \
-presse-papiers.",
-                    )
-                    .font(font(Weight::Regular, p.text_xs))
-                    .color(p.text_secondary),
+                    RichText::new(&subtitle)
+                        .font(font(Weight::Regular, p.text_xs))
+                        .color(p.text_secondary),
                 );
                 let h = COPY_PREVIEW_MAX_H.min(ui.ctx().content_rect().height() - 260.0);
                 Frame::new()

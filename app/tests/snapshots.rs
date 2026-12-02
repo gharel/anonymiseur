@@ -747,7 +747,7 @@ fn parcours_complet_au_clavier() {
     assert!(!h.state().palette.open);
     assert_eq!(h.state().workspace.screen, Screen::Folder);
     assert_eq!(h.state().workspace.step, Step::Verify);
-    assert_eq!(h.state().anonymize.files.len(), 22);
+    assert_eq!(h.state().anonymize.files.len(), 24);
     let checked = h.state().anonymize.selected_count();
     assert!(checked > 10);
 
@@ -1364,7 +1364,7 @@ fn bouton_exemples_reutilise_le_meme_dossier() {
     h.get_by_label("Essayer avec des exemples").click();
     h.run();
     let files = h.state().anonymize.files.clone();
-    assert_eq!(files.len(), 22, "documents d'exemple seulement");
+    assert_eq!(files.len(), 24, "documents d'exemple seulement");
     assert!(files.iter().all(|f| f.path.starts_with(&dir)));
     assert!(
         files
@@ -1385,7 +1385,7 @@ fn bouton_exemples_reutilise_le_meme_dossier() {
     h.run();
     h.get_by_label("Essayer avec des exemples").click();
     h.run();
-    assert_eq!(h.state().anonymize.files.len(), 22);
+    assert_eq!(h.state().anonymize.files.len(), 24);
     assert_eq!(
         std::fs::read_to_string(dir.join("notes.txt")).unwrap(),
         "modifié"
@@ -1737,7 +1737,9 @@ fn copie_avec_notification_et_libelle_copie() {
     h.get_by_label(
         "Une phrase est ajoutée au début pour que l'IA recopie les mots entre crochets.",
     );
-    h.get_by_label("Copier le texte pour l'IA").click();
+    // Le nombre de mots est sur le bouton (plan 9.2).
+    h.get_by_label_contains("Copier le texte pour l'IA (environ ")
+        .click();
     h.run();
     let t = h.state().toasts.texts();
     assert!(
@@ -2943,13 +2945,41 @@ fn reponse_exportee_en_md_et_docx() {
     h.run();
     h.get_by_label("Document Word (.docx)").click();
     h.run();
+    h.get_by_label("Enregistrer la réponse restaurée").click();
+    h.run();
+    h.get_by_label("Document OpenDocument (.odt)").click();
+    h.run();
     let (text, _) = h.state().deanonymize.text_result.clone().unwrap();
     let md = std::fs::read_to_string(save.join("reponse-restauree.md")).unwrap();
     assert_eq!(md, text);
-    let docx = std::fs::read(save.join("reponse-restauree.docx")).unwrap();
-    let blocks = anon_office::DocxHandler.extract(&docx).unwrap().blocks;
+    // Word et OpenDocument : la mise en forme Markdown est appliquée (plan 9.4),
+    // le titre perd son « # », le gras ses astérisques.
     let first = text.lines().find(|l| !l.trim().is_empty()).unwrap();
-    assert!(blocks.iter().any(|b| b.text == first.trim_end()), "{first}");
+    let title = text.lines().find(|l| l.starts_with("# ")).unwrap();
+    for (name, handler) in [
+        (
+            "reponse-restauree.docx",
+            &anon_office::DocxHandler as &dyn Handler,
+        ),
+        ("reponse-restauree.odt", &anon_office::OdfHandler),
+    ] {
+        let bytes = std::fs::read(save.join(name)).unwrap();
+        let blocks = handler.extract(&bytes).unwrap().blocks;
+        assert!(
+            blocks.iter().any(|b| b.text == first.trim_end()),
+            "{name} : {first}"
+        );
+        assert!(
+            blocks
+                .iter()
+                .any(|b| b.text == title.trim_start_matches("# ").trim_end()),
+            "{name} : titre"
+        );
+        assert!(
+            !blocks.iter().any(|b| b.text.contains("**")),
+            "{name} : gras"
+        );
+    }
 }
 
 /// Écrans où l'évaluation ne conclut pas à l'anonymat (invariant 9).
@@ -4257,11 +4287,21 @@ fn vocabulary_screens() -> Vec<(String, Setup, Option<Act>)> {
         }),
         None,
     );
-    // Écrans du lot 9 : bibliothèque de termes (conservée, fermée, avec une copie
-    // exportée et une importation), « À propos », sur l'accueil : le plafond ne
-    // compte que leurs propres contrôles. La fenêtre « Conserver cette liste
-    // pour les prochaines fois ? » n'y est pas : son bouton « Seulement pour cette
-    // session » est le libellé voulu par le plan, avec un mot réservé.
+    // Écrans du lot 9 : bibliothèque de termes (proposition, conservée, fermée,
+    // avec une copie exportée et une importation), « À propos », sur l'accueil :
+    // le plafond ne compte que leurs propres contrôles. La fenêtre « Conserver
+    // cette liste pour les prochaines fois ? » y est : « Ne pas conserver » a
+    // remplacé « Seulement pour cette session », qui portait un mot réservé.
+    add(
+        "bibliothèque de termes, proposition",
+        Box::new(|app: &mut AnonApp| {
+            app.library.persistence = Persistence::Unasked;
+            app.library.path =
+                Some(PathBuf::from("C:/Documents/Anonymiseur").join(LIBRARY_FILE_NAME));
+            app.library.asking = true;
+        }),
+        None,
+    );
     add(
         "bibliothèque de termes",
         Box::new(|app: &mut AnonApp| {
@@ -4959,6 +4999,7 @@ const BUDGET: &[(&str, usize)] = &[
     ("bilan, panneau du destinataire", 25),
     ("vérifier, aperçu", 22),
     ("accueil, objectif anonymiser", 10),
+    ("bibliothèque de termes, proposition", 12),
     ("bibliothèque de termes", 18),
     ("bibliothèque de termes, fermée", 21),
     ("bibliothèque de termes, copie exportée", 20),
@@ -5720,7 +5761,7 @@ fn accueil_texte_a_balises() {
 fn liste_toujours_masquer_reprise_dans_le_dossier_suivant() {
     let _rendu = rendu();
     // Lot 9 : la bibliothèque de termes conserve la liste ; « jusqu'à la
-    // fermeture de l'application » ne s'ajoute que pour « Seulement pour cette session ».
+    // fermeture de l'application » ne s'ajoute que pour « Ne pas conserver ».
     assert_eq!(
         NEXT_FOLDERS_HINT,
         "Le masque partout, maintenant et dans les prochains dossiers"
@@ -5959,6 +6000,7 @@ fn dossier_depose_parcouru_recursivement() {
 use anonymiseur::ui::app::{COPY_PREVIEW_LINK, COPY_PREVIEW_TITLE, GOAL_CONFIRM_TEXT};
 use anonymiseur::ui::screens::document::KEPT_HINT;
 use anonymiseur::ui::screens::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, LEGEND_HINT};
+use anonymiseur::ui::screens::send::{COPY_IN_PARTS, COPY_NEXT_PART};
 use anonymiseur::ui::screens::verify::{KEEP_ALL, MASK_ALL, NEVER_MASK, keep_all_question};
 use anonymiseur::ui::state::workspace::recipient_summary;
 
@@ -6239,6 +6281,11 @@ fn envoye_montre_le_texte_exact_qui_sera_copie() {
     h.run();
     assert!(h.state().copy_preview_open());
     h.get_by_label(COPY_PREVIEW_TITLE);
+    // Le nombre de mots, comme sur le bouton (plan 9.2).
+    h.get_by_label_contains(
+        "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le presse-papiers \
+(environ ",
+    );
     // Le texte de « Copier le texte pour l'IA », phrase d'explication comprise.
     let instruction = anon_engine::ai_instruction().trim_end().to_owned();
     assert!(
@@ -6590,6 +6637,70 @@ fn verify_table_keep_all_confirm() {
     });
 }
 
+/// Long dossier (plan 9.2) : au-delà de `LONG_TEXT_WORDS` mots, « Copier en
+/// plusieurs parties » copie la première partie, puis « Copier la partie
+/// suivante » les autres, chacune avec la phrase pour l'IA et « Partie N sur M ».
+#[test]
+fn long_dossier_copie_en_plusieurs_parties() {
+    let _rendu = rendu();
+    let paragraph = |k: usize| {
+        (0..2_500)
+            .map(|i| format!("mot{k}x{i}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let long = (0..5).map(paragraph).collect::<Vec<_>>().join("\n");
+    let ai = anon_engine::AiText::new(&[long]);
+    assert_eq!(ai.parts.len(), 3);
+    let mut h = app(1280.0, 1600.0, |app| {
+        anonymize_all(app, out_dir("texte-en-parties"));
+        neutralize_paths(app);
+        if let Some(r) = app.anonymize.report.as_mut() {
+            r.ai_text = Some(ai.clone());
+        }
+    });
+    h.run();
+    let words = anon_engine::approx_words(ai.words);
+    assert_eq!(words, "environ 12 500 mots");
+    assert!(h.query_by_label(COPY_NEXT_PART).is_none());
+    h.get_by_label(&format!("{COPY_IN_PARTS} ({words})"))
+        .click();
+    h.run();
+    assert!(
+        toast_texts(&h).contains("Partie 1 sur 3 copiée : collez-la"),
+        "{}",
+        toast_texts(&h)
+    );
+    assert!(has_text(&h, "Partie 1 sur 3 copiée."));
+    shot(&mut h, "dossier_3j_copie_en_plusieurs_parties");
+    h.get_by_label(COPY_NEXT_PART).click();
+    h.run();
+    assert!(has_text(&h, "Partie 2 sur 3 copiée."));
+    h.get_by_label(COPY_NEXT_PART).click();
+    h.run();
+    assert!(toast_texts(&h).contains("Partie 3 sur 3 copiée : c'est la dernière."));
+    assert!(has_text(&h, "Partie 3 sur 3 copiée."));
+    assert!(
+        h.query_by_label(COPY_NEXT_PART).is_none(),
+        "plus de partie à copier"
+    );
+    // La fenêtre « Texte exact qui sera copié » le dit aussi.
+    h.get_by_label(COPY_PREVIEW_LINK).click();
+    h.run();
+    assert!(has_text(
+        &h,
+        &format!(
+            "Lecture seule : c'est ce que « Copier en plusieurs parties » met dans le \
+presse-papiers, en 3 parties ({words})."
+        )
+    ));
+    // Chaque partie commence par la phrase pour l'IA.
+    for (i, part) in ai.parts.iter().enumerate() {
+        assert!(part.starts_with(anon_engine::ai_instruction().trim_end()));
+        assert!(part.contains(&format!("Partie {} sur 3.", i + 1)));
+    }
+}
+
 #[test]
 fn sent_copy_preview() {
     let _rendu = rendu();
@@ -6633,7 +6744,7 @@ fn home_with_resumable_folder() {
 
 use anon_vault::library::{LIBRARY_FILE_NAME, LIBRARY_KEY_ID, Library, open_library};
 use anonymiseur::ui::app::{
-    ABOUT_TITLE, ASK_SESSION, ASK_TEXT, ASK_TITLE, COPY_LINK, COPY_PHRASE, EXPORT, IMPORT,
+    ABOUT_TITLE, ASK_DONT_KEEP, ASK_TEXT, ASK_TITLE, COPY_LINK, COPY_PHRASE, EXPORT, IMPORT,
     LIBRARY_TITLE, LINK_COPIED, LITE_PILL, LITE_TIP, MERGE, PHRASE_COPIED, RELEASES_URL,
     SEE_RELEASES, UNLOCK, edition, version_line,
 };
@@ -6791,7 +6902,7 @@ fn bibliotheque_proposee_a_la_premiere_valeur_puis_conservee() {
 }
 
 #[test]
-fn seulement_pour_cette_session_ne_garde_rien_sur_le_disque() {
+fn ne_pas_conserver_ne_garde_rien_sur_le_disque() {
     let _rendu = rendu();
     let path = library_file("session");
     // Carte « Masquées dans tous les dossiers » : sans choix, rien sur la fermeture.
@@ -6806,7 +6917,7 @@ fn seulement_pour_cette_session_ne_garde_rien_sur_le_disque() {
     h.get_by_label("Ajouter à la liste").click();
     h.run();
     assert!(h.state().library.asking);
-    h.get_by_label(ASK_SESSION).click();
+    h.get_by_label(ASK_DONT_KEEP).click();
     h.run();
     assert_eq!(h.state().library.persistence, Persistence::SessionOnly);
     assert!(!h.state().library.asking && !path.exists());

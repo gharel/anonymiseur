@@ -5,10 +5,11 @@ use crate::para::{Edits, PRESERVE_ATTR, Para};
 use crate::rules::{
     COLUMN_NAME_ATTRIBUTES, ElementRule, FIELD_INSTRUCTION_ATTRIBUTES, NEUTRAL_TEMPLATE,
     NUMERIC_CACHE_ATTRIBUTES, NUMERIC_CACHE_POINTS, ODF_LINK_ATTRIBUTES, ODF_PARAGRAPH_ELEMENTS,
-    ODF_SENDER_PREFIX, ODF_VALUE_ATTRIBUTES, ODF_VIRTUAL_ELEMENTS, PARAGRAPH_ELEMENTS,
-    RUN_TEXT_ELEMENTS, SCRUBBED_ATTRIBUTES, TEXT_ATTRIBUTES, TEXT_ELEMENTS, VIRTUAL_ELEMENTS,
-    VML_TEXT_ELEMENTS,
+    ODF_SENDER_PREFIX, ODF_SHEET_REF_ATTRIBUTES, ODF_VALUE_ATTRIBUTES, ODF_VIRTUAL_ELEMENTS,
+    PARAGRAPH_ELEMENTS, RUN_TEXT_ELEMENTS, SCRUBBED_ATTRIBUTES, SHEET_NAME_ATTRIBUTES,
+    SHEET_REF_ATTRIBUTES, TEXT_ATTRIBUTES, TEXT_ELEMENTS, VIRTUAL_ELEMENTS, VML_TEXT_ELEMENTS,
 };
+use crate::sheets::{rename_in_excel_formula, rename_in_odf_ref, rename_title};
 use crate::xlsx::{
     col_letters, date_to_serial, formula_replacements, is_canonical_number, parent_of,
     parse_formula, parse_fr_date, serial_to_date, x_decode, x_encode,
@@ -48,6 +49,9 @@ pub(crate) struct XlsxEnv {
     pub shared_part: Option<String>,
     /// Noms de colonnes de tableaux renommés (ancien → nouveau), transformation.
     pub columns: HashMap<String, String>,
+    /// Noms de feuilles renommés (ancien → nouveau), transformation : Excel
+    /// et OpenDocument.
+    pub sheets: HashMap<String, String>,
 }
 
 /// Dialecte d'une partie.
@@ -95,6 +99,9 @@ enum Kind {
     Formula,
     Scrub,
     NumCache,
+    /// Nom de feuille, ou nom défini préfixé de sa feuille : renommé comme la
+    /// feuille (titres des parties d'Excel, feuille active d'OpenDocument).
+    SheetTitle,
 }
 
 /// Quels nœuds de texte appartiennent au paragraphe.
@@ -540,15 +547,19 @@ impl State<'_, '_> {
             return Some((kind, Capture::Holders));
         }
         let (rule, titles) = text_element(name, parent)?;
-        if titles
-            && (self.cx.dialect == Dialect::Excel || !stack.iter().any(|s| s == "ep:TitlesOfParts"))
-        {
+        let in_titles = stack.iter().any(|s| s == "ep:TitlesOfParts");
+        if titles && self.cx.dialect == Dialect::Excel && in_titles {
+            // Pour Excel, les titres des parties sont les noms des feuilles.
+            return Some((Kind::SheetTitle, Capture::Own));
+        }
+        if titles && (self.cx.dialect == Dialect::Excel || !in_titles) {
             return None;
         }
         let kind = match rule {
             ElementRule::Text(role) => Kind::Text(role),
             ElementRule::Formula => Kind::Formula,
             ElementRule::Scrub => Kind::Scrub,
+            ElementRule::SheetName => Kind::SheetTitle,
         };
         Some((kind, Capture::Own))
     }
@@ -719,11 +730,28 @@ impl State<'_, '_> {
             }
             (Kind::Formula, Op::Transform { tr, .. }) => {
                 let ctx = self.ctx(label, BlockRole::Formula);
-                let (reps, n) = formula_replacements(&p.para.text, tr, &ctx, &self.cx.xlsx.columns);
+                let (reps, n) = formula_replacements(
+                    &p.para.text,
+                    tr,
+                    &ctx,
+                    &self.cx.xlsx.columns,
+                    &self.cx.xlsx.sheets,
+                );
                 if !reps.is_empty() {
                     self.apply_edits(&p, &reps);
                 }
                 self.out.count += n;
+            }
+            (Kind::SheetTitle, Op::Extract) => {}
+            (Kind::SheetTitle, Op::Transform { .. }) => {
+                if let Some(new) = rename_title(&p.para.text, &self.cx.xlsx.sheets) {
+                    let rep = Replacement {
+                        start: 0,
+                        end: p.para.text.len(),
+                        with: new,
+                    };
+                    self.apply_edits(&p, &[rep]);
+                }
             }
             (Kind::NumCache, Op::Extract) => {}
             (Kind::NumCache, Op::Transform { tr, .. }) => {
@@ -1004,23 +1032,49 @@ impl State<'_, '_> {
                     }
                 }
             }
-            let sheet_name = (tag.name == "x:sheet" && a.name == "name")
-                || (tag.name == "table:table" && a.name == "table:name");
-            if sheet_name {
-                match op {
-                    Op::Extract => self.block(
-                        format!("{label} (nom de feuille)"),
-                        BlockRole::Other,
-                        &a.value,
-                    ),
-                    Op::Transform { tr, .. } => {
-                        let ctx = self.ctx(label.clone(), BlockRole::Other);
-                        if !tr.replacements(&a.value, &ctx).is_empty() {
-                            self.warn(
-                                WarningCode::SheetNameSensitive,
-                                "Un nom de feuille contient une valeur sensible ; il est laissé tel quel.",
-                            );
-                        }
+            self.sheet_attr(tag, a);
+        }
+    }
+
+    /// Noms de feuilles et références qui les citent : renommés comme la
+    /// feuille (`XlsxEnv::sheets`). Le nom d'une feuille est aussi un bloc à
+    /// l'extraction, pour la détection.
+    fn sheet_attr(&mut self, tag: &Tag, a: &Attr) {
+        let pair = (tag.name.as_str(), a.name.as_str());
+        let name_attr = SHEET_NAME_ATTRIBUTES.contains(&pair);
+        let excel_ref = SHEET_REF_ATTRIBUTES.contains(&pair);
+        let odf_ref = self.odf() && ODF_SHEET_REF_ATTRIBUTES.contains(&a.name.as_str());
+        if !(name_attr || excel_ref || odf_ref) {
+            return;
+        }
+        let declared = pair == ("x:sheet", "name") || pair == ("table:table", "table:name");
+        match self.cx.op {
+            Op::Extract => {
+                if declared {
+                    let part = format!("{} (nom de feuille)", self.cx.label);
+                    self.block(part, BlockRole::Other, &a.value);
+                }
+            }
+            Op::Transform { restore, .. } => {
+                let sheets = &self.cx.xlsx.sheets;
+                let new = if name_attr {
+                    sheets.get(&a.value).cloned()
+                } else if excel_ref {
+                    rename_in_excel_formula(&a.value, sheets)
+                } else {
+                    rename_in_odf_ref(&a.value, sheets)
+                };
+                let Some(new) = new else {
+                    return;
+                };
+                self.patch(a.raw.clone(), escape_attr(&new));
+                if declared {
+                    self.out.count += 1;
+                    if !restore {
+                        self.warn(
+                            WarningCode::SheetNameSensitive,
+                            "Nom de feuille contenant une valeur masquée : renommé, et les formules qui le citent avec lui.",
+                        );
                     }
                 }
             }

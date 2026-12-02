@@ -16,8 +16,9 @@ use anon_core::{
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TextHandler;
 
+/// Encodage d'un fichier texte, gardé pour l'écriture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Encoding {
+pub(crate) enum Encoding {
     Utf8 { bom: bool },
     Utf16Le,
     Utf16Be,
@@ -26,14 +27,16 @@ enum Encoding {
 
 /// Caractères Windows-1252 des octets 0x80 à 0x9F (les octets non définis
 /// correspondent aux caractères de contrôle C1 de même valeur).
-const CP1252_HIGH: [char; 32] = [
+pub(crate) const CP1252_HIGH: [char; 32] = [
     '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
     '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}', '\u{8F}',
     '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
     '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}', '\u{178}',
 ];
 
-fn decode(input: &[u8]) -> Result<(String, Encoding), FormatError> {
+/// Texte d'un fichier : UTF-8 (avec ou sans BOM), UTF-16 avec BOM, sinon
+/// Windows-1252.
+pub(crate) fn decode(input: &[u8]) -> Result<(String, Encoding), FormatError> {
     if let Some(rest) = input.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         let s = std::str::from_utf8(rest)
             .map_err(|_| FormatError::corrupt("texte", "UTF-8 invalide"))?;
@@ -72,7 +75,8 @@ fn utf16(bytes: &[u8], f: fn([u8; 2]) -> u16) -> Result<String, FormatError> {
         .map_err(|_| FormatError::corrupt("texte", "UTF-16 invalide"))
 }
 
-fn encode(s: &str, enc: Encoding) -> Result<Vec<u8>, FormatError> {
+/// Octets de `s` dans l'encodage du fichier d'origine.
+pub(crate) fn encode(s: &str, enc: Encoding) -> Result<Vec<u8>, FormatError> {
     Ok(match enc {
         Encoding::Utf8 { bom } => {
             let mut v = if bom {

@@ -41,7 +41,8 @@ pub enum WarningCode {
     EmbeddedBinary,
     /// Macros VBA présentes, non analysées.
     MacroPresent,
-    /// Nom de feuille contenant une valeur sensible, laissé tel quel.
+    /// Nom de feuille contenant une valeur sensible : renommé (balise sans
+    /// crochets), avec les références qui le citent.
     SheetNameSensitive,
     /// Valeur sensible trouvée dans une zone non modifiable (signalée, pas remplacée).
     UntouchedLocation,

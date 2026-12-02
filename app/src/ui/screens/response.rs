@@ -39,6 +39,7 @@ pub const INSTRUCTION: &str = "Collez la réponse de l'IA : les vrais noms revie
 pub const SAVE_LABEL: &str = "Enregistrer";
 pub const SAVE_WORD: &str = "Document Word (.docx)";
 pub const SAVE_MARKDOWN: &str = "Texte Markdown (.md)";
+pub const SAVE_ODT: &str = "Document OpenDocument (.odt)";
 /// Largeur à partir de laquelle les deux colonnes sont côte à côte.
 const TWO_COLUMNS: f32 = 720.0;
 /// Côté de l'icône d'un titre de colonne.
@@ -341,6 +342,9 @@ fn save_menu(response: &egui::Response) -> Option<RestoredFormat> {
         ui.set_min_width(240.0);
         if ui.selectable_label(false, SAVE_WORD).clicked() {
             chosen = Some(RestoredFormat::Word);
+        }
+        if ui.selectable_label(false, SAVE_ODT).clicked() {
+            chosen = Some(RestoredFormat::OpenDocument);
         }
         if ui.selectable_label(false, SAVE_MARKDOWN).clicked() {
             chosen = Some(RestoredFormat::Markdown);

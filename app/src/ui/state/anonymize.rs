@@ -600,7 +600,7 @@ pub struct AnonymizeState {
     pub always_term: String,
     pub always_kind: EntityKind,
     pub always_error: Option<ManualTermError>,
-    /// L'utilisateur a choisi « Seulement pour cette session » : les listes de
+    /// L'utilisateur a choisi « Ne pas conserver » : les listes de
     /// termes durent jusqu'à la fermeture de l'application (texte des
     /// infobulles et de la carte). Fixé par la fenêtre à chaque image.
     pub terms_session_only: bool,

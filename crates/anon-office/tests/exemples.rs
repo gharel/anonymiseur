@@ -15,6 +15,8 @@ const TEXT_FILES: &[&str] = &[
     "brief.md",
     "informe-es.txt",
     "reponse-ia-exemple.md",
+    "fiche-contact.html",
+    "courrier-relance.rtf",
 ];
 const OFFICE_FILES: &[&str] = &[
     "contrat-prestation.docx",

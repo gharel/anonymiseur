@@ -85,7 +85,7 @@ const EXCERPT_LINE_HEIGHT: f32 = 22.0;
 /// Infobulle de « Masquer aussi dans les prochains dossiers » : la liste est
 /// conservée par la bibliothèque de termes.
 pub const NEXT_FOLDERS_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers";
-/// La même, quand l'utilisateur a choisi « Seulement pour cette session ».
+/// La même, quand l'utilisateur a choisi « Ne pas conserver ».
 pub const NEXT_FOLDERS_SESSION_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers, jusqu'à la fermeture de l'application";
 /// Chevrons de la file en panneau (fenêtre de moins de 1280 px) : noms
 /// accessibles, repris en infobulle.

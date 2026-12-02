@@ -421,13 +421,15 @@ pub(crate) fn escape_struct(s: &str) -> String {
 }
 
 /// Remplacements à appliquer à une formule : littéraux passés par `tr`,
-/// noms de colonnes renommés selon `columns`. Renvoie aussi le nombre de
-/// remplacements de texte effectués.
+/// noms de colonnes renommés selon `columns`, références de feuilles
+/// renommées selon `sheets`. Renvoie aussi le nombre de remplacements de
+/// texte effectués.
 pub(crate) fn formula_replacements(
     formula: &str,
     tr: &dyn TextTransform,
     ctx: &BlockContext,
     columns: &HashMap<String, String>,
+    sheets: &HashMap<String, String>,
 ) -> (Vec<Replacement>, usize) {
     let parts = parse_formula(formula);
     let mut reps = Vec::new();
@@ -457,6 +459,12 @@ pub(crate) fn formula_replacements(
                 with: escape_struct(new),
             });
         }
+    }
+    if !sheets.is_empty() && formula.contains('!') {
+        reps.extend(crate::sheets::ref_replacements(
+            &crate::sheets::excel_sheet_refs(formula),
+            sheets,
+        ));
     }
     reps.sort_by_key(|r| r.start);
     (reps, count)

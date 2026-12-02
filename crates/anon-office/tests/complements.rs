@@ -482,7 +482,7 @@ fn ods_cells_dates_repeats_and_round_trip() {
             .any(|w| w.code == WarningCode::SheetNameSensitive)
     );
     let c = part(&out.bytes, "content.xml");
-    assert!(c.contains("table:name=\"Clients Dupont\""));
+    assert!(c.contains("table:name=\"Clients NOM_1\""));
     assert!(
         c.contains(r#"<table:table-cell office:value-type="string" calcext:value-type="string"><text:p>[DATE_NAISS_1]</text:p>"#),
         "{c}"
@@ -491,12 +491,7 @@ fn ods_cells_dates_repeats_and_round_trip() {
     assert!(c.contains("table:number-columns-repeated=\"1048576\""));
     assert!(out.bytes.len() < input.len() * 2);
     let found = leaks(&OdfHandler.deep_scan(&out.bytes).unwrap(), &r);
-    assert!(
-        found
-            .iter()
-            .all(|f| f.contains("Dupont") && f.contains("content.xml")),
-        "{found:?}"
-    );
+    assert!(found.is_empty(), "{found:?}");
 
     let back = OdfHandler
         .transform(&out.bytes, &Restorer::new(&s), &TransformOptions::restore())

@@ -257,6 +257,24 @@ fn open_payload(
     bytes: &[u8],
     password: &str,
 ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    open_payload_key(magic, bytes, password).map(|opened| opened.plain)
+}
+
+/// Conteneur ouvert : texte en clair, et de quoi le réécrire sans refaire la
+/// dérivation (clé, paramètres et sel de son en-tête).
+pub(crate) struct Opened {
+    pub plain: Zeroizing<Vec<u8>>,
+    pub key: Zeroizing<[u8; KEY_LEN]>,
+    pub params: KdfParams,
+    pub salt: [u8; SALT_LEN],
+}
+
+/// Comme [`open_payload`], en gardant la clé dérivée.
+pub(crate) fn open_payload_key(
+    magic: &[u8; 8],
+    bytes: &[u8],
+    password: &str,
+) -> Result<Opened, VaultError> {
     let (params, salt, nonce) = parse_header_with(magic, bytes)?;
     let argon_params = params.validate()?;
     let header = bytes.get(..HEADER_LEN).ok_or(VaultError::Corrupt)?;
@@ -264,7 +282,6 @@ fn open_payload(
 
     let key = derive_key(password, &salt, argon_params)?;
     let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| VaultError::Crypto)?;
-    drop(key);
     let plain = cipher
         .decrypt(
             &Nonce::from(nonce),
@@ -274,7 +291,12 @@ fn open_payload(
             },
         )
         .map_err(|_| VaultError::WrongPassword)?;
-    Ok(Zeroizing::new(plain))
+    Ok(Opened {
+        plain: Zeroizing::new(plain),
+        key,
+        params,
+        salt,
+    })
 }
 
 /// Variante déterministe (sel et nonce fournis), paramètres de production.
@@ -328,6 +350,20 @@ fn seal_payload(
     nonce: [u8; NONCE_LEN],
 ) -> Result<Vec<u8>, VaultError> {
     let argon_params = params.validate()?;
+    let key = derive_key(password, &salt, argon_params)?;
+    seal_payload_key(magic, plain, &key, params, salt, nonce)
+}
+
+/// Comme [`seal_payload`], avec une clé déjà dérivée de `params` et `salt`
+/// (écrits dans l'en-tête, pour que la phrase de passe rouvre le fichier).
+pub(crate) fn seal_payload_key(
+    magic: &[u8; 8],
+    plain: &[u8],
+    key: &[u8; KEY_LEN],
+    params: KdfParams,
+    salt: [u8; SALT_LEN],
+    nonce: [u8; NONCE_LEN],
+) -> Result<Vec<u8>, VaultError> {
     let mut out = Vec::with_capacity(HEADER_LEN + plain.len() + TAG_LEN);
     out.extend_from_slice(magic);
     out.push(CONTAINER_VERSION);
@@ -337,9 +373,7 @@ fn seal_payload(
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
 
-    let key = derive_key(password, &salt, argon_params)?;
     let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| VaultError::Crypto)?;
-    drop(key);
     let body = cipher
         .encrypt(
             &Nonce::from(nonce),
@@ -353,7 +387,7 @@ fn seal_payload(
     Ok(out)
 }
 
-fn derive_key(
+pub(crate) fn derive_key(
     password: &str,
     salt: &[u8; SALT_LEN],
     params: Params,

@@ -125,16 +125,17 @@ fn status_row(ui: &mut Ui, name: &str, status: FileStatus) {
 pub fn format_style(format: FileFormat) -> (Icon, Tinted) {
     let p = palette();
     match format {
-        FileFormat::Word | FileFormat::OdfText => (Icon::FileText, p.dev),
+        FileFormat::Word | FileFormat::OdfText | FileFormat::Rtf => (Icon::FileText, p.dev),
         FileFormat::Excel | FileFormat::OdfSheet | FileFormat::Csv => {
             (Icon::FileSpreadsheet, p.graphisme)
         }
         FileFormat::PowerPoint | FileFormat::OdfSlides => (Icon::Presentation, p.ia),
         FileFormat::Pdf => (Icon::File, p.gestion),
         FileFormat::Image => (Icon::Image, p.bureautique),
-        FileFormat::Text | FileFormat::GoogleShortcut | FileFormat::Unsupported => {
-            (Icon::File, p.neutral)
-        }
+        FileFormat::Text
+        | FileFormat::Html
+        | FileFormat::GoogleShortcut
+        | FileFormat::Unsupported => (Icon::File, p.neutral),
     }
 }
 

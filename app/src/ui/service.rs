@@ -13,8 +13,8 @@ use crate::ui::state::bilan::BilanState;
 use crate::ui::state::images::FileMask;
 use anon_core::{AssessSettings, Assessment, EntityKind, Goal, Session, Warning};
 use anon_engine::{
-    Analysis, AnonymizeOptions, Anonymized, Engine, EngineError, FicheMeta, FixUndo, InputFile,
-    Progress, RestoreReport, render_markdown,
+    AiText, Analysis, AnonymizeOptions, Anonymized, Engine, EngineError, FicheMeta, FixUndo,
+    InputFile, Progress, RestoreReport, render_markdown,
 };
 use anon_replace::SessionExt;
 use anon_vault::keychain::{SecretStore, key_id};
@@ -56,10 +56,12 @@ pub const EXAMPLES: &[ExampleFile] = &[
     example!("compte-rendu.odt", true),
     example!("contrat-prestation.docx", true),
     example!("courrier-arret-maladie.txt", true),
+    example!("courrier-relance.rtf", true),
     example!("courrier-scanne.pdf", true),
     example!("entretien-equipe.vtt", true),
     example!("export.csv", true),
     example!("facture.pdf", true),
+    example!("fiche-contact.html", true),
     example!("fiche-liaison-sociale.txt", true),
     example!("fichier-clients.xlsx", true),
     example!("informe-es.txt", true),
@@ -425,6 +427,13 @@ pub struct BatchReport {
     /// Erreur bloquante : rien n'a été écrit.
     pub fatal: Option<String>,
     pub cancelled: bool,
+    /// Texte pour l'IA des documents livrés (consigne comprise, en une ou
+    /// plusieurs parties), préparé sur le fil de travail : le bouton de copie
+    /// affiche son nombre de mots. En mémoire seulement, jamais écrit.
+    pub ai_text: Option<AiText>,
+    /// Texte pour l'IA en plusieurs parties : nombre de parties déjà copiées
+    /// (`None` avant « Copier en plusieurs parties »).
+    pub ai_parts_copied: Option<usize>,
 }
 
 impl BatchReport {
@@ -749,6 +758,10 @@ pub fn anonymize_batch_tracked(
             f.outcome = outcome;
         }
     }
+    let ai = text_for_ai(engine, inputs, &report, session);
+    if ai.documents > 0 {
+        report.ai_text = Some(ai);
+    }
     report
 }
 
@@ -771,12 +784,13 @@ pub fn fiche_bytes(markdown: &str, path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Réponse restaurée dans le format du chemin choisi : document Word pour
-/// `.docx`, texte (Markdown) sinon.
+/// `.docx`, OpenDocument pour `.odt` (Markdown mis en forme : titres, gras,
+/// listes, tableaux), texte (Markdown) sinon.
 pub fn restored_bytes(text: &str, path: &Path) -> Result<Vec<u8>, String> {
-    if extension(path) == "docx" {
-        anon_office::text_to_docx(text).map_err(|e| sentence(&e.to_string()))
-    } else {
-        Ok(text.as_bytes().to_vec())
+    match extension(path).as_str() {
+        "docx" => anon_office::text_to_docx(text).map_err(|e| sentence(&e.to_string())),
+        "odt" => anon_office::text_to_odt(text).map_err(|e| sentence(&e.to_string())),
+        _ => Ok(text.as_bytes().to_vec()),
     }
 }
 
@@ -890,18 +904,17 @@ pub fn unused_tags(report: &RestoreReport) -> Vec<String> {
 }
 
 /// Texte masqué des documents livrés, précédé de l'explication pour l'IA :
-/// prêt à coller dans une conversation. Les documents sont numérotés, sans
-/// leur nom (il peut désigner une personne). Chaque texte passe la
-/// vérification finale (`Engine::export_text`) ; un document sans texte ou
-/// bloqué est omis. Renvoie le texte et le nombre de documents inclus.
+/// prêt à coller dans une conversation, en plusieurs parties au-delà de
+/// `LONG_TEXT_WORDS` mots. Les documents sont numérotés, sans leur nom (il peut
+/// désigner une personne). Chaque texte passe la vérification finale
+/// (`Engine::export_text`) ; un document sans texte ou bloqué est omis.
 pub fn text_for_ai(
     engine: &Engine,
     inputs: &[InputFile],
     report: &BatchReport,
     session: &Session,
-) -> (String, usize) {
-    let mut out = anon_engine::ai_instruction().trim_end().to_owned();
-    let mut included = 0;
+) -> AiText {
+    let mut documents = Vec::new();
     for f in &report.files {
         if !matches!(f.outcome, Outcome::Written { .. }) {
             continue;
@@ -915,12 +928,9 @@ pub fn text_for_ai(
         if text.trim().is_empty() {
             continue;
         }
-        included += 1;
-        out.push_str(&format!("\n\n--- Document {included} ---\n\n"));
-        out.push_str(text.trim_end());
+        documents.push(text);
     }
-    out.push('\n');
-    (out, included)
+    AiText::new(&documents)
 }
 
 /// Nombre de types distincts (pour le résumé d'une clé).
@@ -1163,6 +1173,13 @@ mod tests {
         assert!(pdf.starts_with(b"%PDF"));
         let docx = restored_bytes("Bonjour Hélène.", Path::new("reponse.docx")).unwrap_or_default();
         assert!(docx.starts_with(b"PK"), "paquet zip");
+        let odt = restored_bytes("# Titre\n\nBonjour **Hélène**.", Path::new("reponse.odt"))
+            .unwrap_or_default();
+        let blocks = anon_core::Handler::extract(&anon_office::OdfHandler, &odt).map(|e| e.blocks);
+        assert!(
+            blocks.is_ok_and(|b| b.iter().any(|x| x.text == "Bonjour Hélène.")),
+            "document OpenDocument relu"
+        );
         assert_eq!(
             restored_bytes("Bonjour.", Path::new("reponse.md")),
             Ok(b"Bonjour.".to_vec())
@@ -1195,8 +1212,11 @@ mod tests {
             None,
             &anon_engine::NoProgress,
         );
-        let (text, n) = text_for_ai(&engine, &inputs, &report, &session);
-        assert_eq!(n, 1);
+        let ai = text_for_ai(&engine, &inputs, &report, &session);
+        assert_eq!(ai.documents, 1);
+        assert_eq!(report.ai_text.as_ref(), Some(&ai), "préparé avec le lot");
+        assert_eq!(ai.parts.len(), 1);
+        let text = &ai.parts[0];
         assert!(text.starts_with(anon_engine::ai_instruction().trim_end()));
         assert!(text.contains("--- Document 1 ---"));
         assert!(text.contains("[EMAIL_1]"), "{text}");

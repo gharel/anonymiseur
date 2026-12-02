@@ -1118,6 +1118,96 @@ intro
     chemin.write_text(t, encoding="utf-8", newline="\n")
 
 
+def _entites_html(texte: str) -> str:
+    """Lettres accentuées écrites en entités nommées (`&eacute;`)."""
+    from html.entities import codepoint2name
+
+    return "".join(f"&{codepoint2name[ord(c)]};" if ord(c) > 127 else c for c in texte)
+
+
+def _references_html(texte: str) -> str:
+    """Point et arobase écrits en références numériques (`&#64;`)."""
+    return texte.replace(".", "&#46;").replace("@", "&#64;")
+
+
+def construire_html(d: Fiche, chemin: Path) -> None:
+    """Page HTML enregistrée depuis un navigateur : nom écrit en entités nommées,
+    adresse en références numériques, titre, auteur, attributs `alt` et `title`,
+    lien `mailto:`, commentaire ; le script et le style ne sont jamais lus."""
+    E = d.e
+    hk = _entites_html(E("PERSONNE", HK, "corps", "lien"))
+    t = f"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="author" content="{E('PERSONNE', ML, 'metadonnee')}">
+<title>Fiche contact {E('SOCIETE', SOC_N, 'metadonnee', 'corps')}</title>
+<style>
+  body {{ font-family: Arial, sans-serif; }}
+</style>
+</head>
+<body>
+<p><em>{MENTION}</em></p>
+<h1>Fiche contact</h1>
+<p>Interlocutrice : <strong>{hk}</strong>, {E('FONCTION', FONC[HK], 'corps')} chez {SOC_N}.</p>
+<p>Courriel : <a href="mailto:{E('EMAIL', EM[HK], 'lien', 'corps')}" title="&Eacute;crire &agrave; {hk}">{_references_html(EM[HK])}</a></p>
+<p>T&eacute;l&eacute;phone : {E('TEL', TEL_HK, 'corps')}</p>
+<p>Dossier suivi par {E('PERSONNE', JD, 'corps')}, {E('FONCTION', FONC[JD], 'corps')}, joignable au {E('TEL', TEL_JD_NC, 'corps')}.</p>
+<p><img src="photo.png" alt="Photo de M. {E('PERSONNE', PG, 'corps')}"> Cette fiche est la {d.p('pierre angulaire')} du suivi.</p>
+<!-- Relu par {E('PERSONNE', ML, 'commentaire')} -->
+<script>
+  document.title = document.title.trim();
+</script>
+</body>
+</html>
+"""
+    chemin.write_text(t, encoding="utf-8", newline="\n")
+
+
+def _rtf(texte: str) -> str:
+    """Texte écrit en RTF : caractères hors ASCII en `\\'hh` (Windows-1252)."""
+    out = []
+    for c in texte:
+        if c in "\\{}":
+            out.append("\\" + c)
+        elif ord(c) < 128:
+            out.append(c)
+        else:
+            out.append("\\'" + c.encode("cp1252").hex())
+    return "".join(out)
+
+
+def construire_rtf(d: Fiche, chemin: Path) -> None:
+    """Courrier RTF enregistré par un traitement de texte : nom écrit en
+    échappements `\\'e9` et `\\u239`, lien `mailto:` dans un champ, propriétés,
+    pied de page, groupe facultatif `\\*` jamais lu."""
+    E = d.e
+    hk = E("PERSONNE", HK, "corps")
+    hk_rtf = _rtf(hk[:-1]) + "\\u239\\'ef"
+    t = (
+        "{\\rtf1\\ansi\\ansicpg1252\\deff0\\nouicompat{\\fonttbl{\\f0\\fswiss\\fcharset0 Arial;}}\n"
+        "{\\*\\generator Exemples Anonymiseur;}\n"
+        f"{{\\info{{\\title Relance}}{{\\author {_rtf(E('PERSONNE', ML, 'metadonnee'))}}}"
+        f"{{\\*\\company {_rtf(E('SOCIETE', SOC_A, 'metadonnee', 'pied'))}}}}}\n"
+        f"{{\\footer\\pard\\f0\\fs16 Imprim\\'e9 chez {_rtf(SOC_A)} \\endash  {_rtf(E('ADRESSE', ADR_A, 'pied'))}\\par}}\n"
+        f"\\viewkind4\\uc1\\pard\\f0\\fs22 {_rtf(MENTION)}\\par\n"
+        "\\par\n"
+        f"Madame {{\\b {hk_rtf}}},\\par\n"
+        "\\par\n"
+        f"Nous revenons vers vous au sujet du dossier suivi par {_rtf(E('PERSONNE', JD, 'corps'))}, "
+        f"{_rtf(E('FONCTION', FONC[JD], 'corps'))} de {_rtf(E('SOCIETE', SOC_N, 'corps'))}. "
+        f"Vous pouvez le joindre au {E('TEL', TEL_JD_FR, 'corps')} ou \\'e0 l'adresse "
+        f"{{\\field{{\\*\\fldinst{{HYPERLINK \"mailto:{E('EMAIL', EM[JD], 'lien', 'corps')}\"}}}}"
+        f"{{\\fldrslt{{\\ul {EM[JD]}}}}}}}.\\par\n"
+        "\\par\n"
+        f"La relecture reste la {_rtf(d.p('pierre angulaire'))} du projet.\\par\n"
+        "\\par\n"
+        f"{_rtf(E('PERSONNE', PG, 'corps'))}, {_rtf(E('FONCTION', FONC[PG], 'corps'))}\\par\n"
+        "}\n"
+    )
+    chemin.write_text(t, encoding="ascii", newline="\n")
+
+
 def construire_reponse_ia(d: Fiche, chemin: Path) -> None:
     d.p("[PERSONNE_1]")
     d.p("[SOCIETE_1]")
@@ -1330,6 +1420,8 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `fiche-liaison-sociale.txt` | noms kanak, wallisiens et polynésiens après une civilité ou un prénom ; tribu (« Saint-Louis ») et lieu (« Wé ») qui ne sont pas des personnes |
 | `releve-identifiants.txt` | identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes en ligne, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter |
 | `reunion-equipe.srt`, `entretien-equipe.vtt` | transcriptions de visioconférence : numéros de séquence et horodatages ni détectés ni modifiés, nom du locuteur détecté (`Jean Dupont : …` ou `<v Marie-Claire de La Fontaine>`) |
+| `fiche-contact.html` | page HTML : nom écrit en entités (`H&eacute;l&egrave;ne`), adresse en références numériques (`&#64;`), titre, auteur, attributs `alt` et `title`, lien `mailto:`, commentaire ; script et style jamais lus |
+| `courrier-relance.rtf` | courrier RTF : nom écrit en échappements (`H\\'e9l\\'e8ne`, `\\u239`), lien `mailto:` dans un champ, propriétés, pied de page |
 | `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées, réécrites (restaurées avec réserve) et inventée |
 
 Les mêmes sociétés et les mêmes sept personnes reviennent d'un fichier à l'autre : Jean Dupont (écrit aussi
@@ -1456,12 +1548,28 @@ def pdf_texte(data: bytes) -> tuple[str, str]:
     return "\n".join(morceaux), meta
 
 
+def rtf_texte(t: str) -> str:
+    """Texte d'un RTF, échappements décodés (contrôle seulement)."""
+    t = re.sub(r"\\u(-?\d+)(?:\\'[0-9a-fA-F]{2}|\?)", lambda m: chr(int(m.group(1)) % 65536), t)
+    t = re.sub(r"\\'([0-9a-fA-F]{2})", lambda m: bytes([int(m.group(1), 16)]).decode("cp1252"), t)
+    t = re.sub(r"\\[a-z]+-?\d* ?", " ", t)
+    return re.sub(r"\s+", " ", t.replace("{", "").replace("}", ""))
+
+
 def seaux(chemin: Path) -> dict[str, str] | None:
     """Extrait le texte par emplacement. None pour les images pures."""
     ext = chemin.suffix.lower()
     if ext in (".txt", ".csv", ".md", ".srt", ".vtt"):
         t = chemin.read_text(encoding="utf-8")
         return {k: t for k in ("corps", "cellule", "lien", "note", "commentaire")}
+    if ext == ".html":
+        t = chemin.read_text(encoding="utf-8")
+        texte = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t)))
+        tout = html.unescape(t) + "\n" + texte
+        return {k: tout for k in ("corps", "lien", "metadonnee", "commentaire")}
+    if ext == ".rtf":
+        t = rtf_texte(chemin.read_text(encoding="ascii"))
+        return {k: t for k in ("corps", "lien", "metadonnee", "pied")}
     if ext == ".pdf":
         corps, meta = pdf_texte(chemin.read_bytes())
         return {"corps": corps, "metadonnee": meta}
@@ -1628,6 +1736,10 @@ def main() -> int:
          "Transcription SubRip : numéros de séquence et horodatages à ne jamais détecter, nom du locuteur en tête de ligne (« Jean Dupont : »)."),
         ("entretien-equipe.vtt", "fr", construire_vtt,
          "Transcription WebVTT : en-tête, note, identifiant de séquence, réglages de position, nom du locuteur dans la balise <v …>."),
+        ("fiche-contact.html", "fr", construire_html,
+         "Page HTML : nom écrit en entités (H&eacute;l&egrave;ne), adresse en références numériques, titre, auteur, attributs alt et title, lien mailto, commentaire ; script et style jamais lus."),
+        ("courrier-relance.rtf", "fr", construire_rtf,
+         "Courrier RTF : nom écrit en échappements \\'e9 et \\u239, lien mailto dans un champ, propriétés (auteur, société), pied de page, groupe facultatif jamais lu."),
         ("reponse-ia-exemple.md", "fr", construire_reponse_ia,
          "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99], et réécrites, restaurées avec réserve : forme nue PERSONNE_1, [PERSON_2], [COMPANY_1], [PERSONNE_1, PERSONNE_2], [PERSONNE_1 et SOCIETE_2])."),
     ]

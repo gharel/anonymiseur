@@ -77,6 +77,9 @@ pub enum ElementRule {
     Formula,
     /// Vidé quand `scrub_metadata` ; bloc `Metadata` à l'extraction.
     Scrub,
+    /// Nom de feuille (ou nom défini préfixé de sa feuille) : renommé comme la
+    /// feuille, jamais lu à l'extraction.
+    SheetName,
 }
 
 /// Éléments dont tout le texte forme un bloc : nom, parent direct exigé,
@@ -130,6 +133,12 @@ pub const TEXT_ELEMENTS: &[(&str, Option<&str>, ElementRule)] = &[
     ("xm:f", None, ElementRule::Formula),
     ("x:calculatedColumnFormula", None, ElementRule::Formula),
     ("x:totalsRowFormula", None, ElementRule::Formula),
+    // Graphiques : plages de données (`'Suivi'!$B$2:$B$5`).
+    ("c:f", None, ElementRule::Formula),
+    ("c15:f", None, ElementRule::Formula),
+    ("cx:f", None, ElementRule::Formula),
+    // OpenDocument : réglages (`settings.xml`), feuille active.
+    ("config:config-item", None, ElementRule::SheetName),
     // Excel : en-têtes et pieds d'impression.
     ("x:oddHeader", None, ElementRule::Text(BlockRole::Header)),
     ("x:evenHeader", None, ElementRule::Text(BlockRole::Header)),
@@ -189,6 +198,39 @@ pub const NUMERIC_CACHE_ATTRIBUTES: &[(&str, &str)] = &[("x:n", "v")];
 /// Attributs d'instruction de champ : seuls les littéraux entre guillemets
 /// passent par `tr` (par `apply_uri` pour un champ `HYPERLINK`).
 pub const FIELD_INSTRUCTION_ATTRIBUTES: &[(&str, &str)] = &[("w:fldSimple", "w:instr")];
+
+/// Attributs qui portent exactement un nom de feuille : renommés comme la
+/// feuille. Les deux premiers sont aussi lus à l'extraction (détection).
+pub const SHEET_NAME_ATTRIBUTES: &[(&str, &str)] = &[
+    ("x:sheet", "name"),
+    ("table:table", "table:name"),
+    ("x:worksheetSource", "sheet"),
+    ("config:config-item-map-entry", "config:name"),
+];
+
+/// Attributs Excel qui portent une référence de cellule (`'Suivi'!A1`) : la
+/// feuille citée est renommée.
+pub const SHEET_REF_ATTRIBUTES: &[(&str, &str)] = &[("x:hyperlink", "location")];
+
+/// Attributs OpenDocument qui portent une formule ou une adresse de plage
+/// (`[$'Suivi'.A1]`, `'Suivi'.A1:'Suivi'.B4`) : la feuille citée est renommée.
+pub const ODF_SHEET_REF_ATTRIBUTES: &[&str] = &[
+    "table:formula",
+    "table:cell-range-address",
+    "table:base-cell-address",
+    "table:target-range-address",
+    "table:print-ranges",
+    "table:cell-address",
+    "table:condition",
+    "table:expression",
+    "table:source-cell-range-addresses",
+    "chart:values-cell-range-address",
+    "chart:label-cell-address",
+    "draw:notify-on-update-of-ranges",
+    "calcext:target-range-address",
+    "calcext:base-cell-address",
+    "calcext:value",
+];
 
 /// Attributs de lien OpenDocument : passent par `apply_uri` s'ils portent un
 /// schéma (`mailto:`, `https:`…), jamais s'ils désignent une partie du paquet.

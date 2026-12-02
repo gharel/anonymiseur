@@ -14,7 +14,8 @@
 use anon_core::EntityKind;
 use anon_vault::keychain::SecretStore;
 use anon_vault::library::{
-    LIBRARY_KEY_ID, Library, is_library, open_library, seal_library, write_atomic,
+    LIBRARY_KEY_ID, Library, LibraryKey, is_library, open_library, open_library_key, seal_library,
+    write_atomic,
 };
 use anon_vault::{DEFAULT_PASSPHRASE_WORDS, VaultError, try_generate_passphrase};
 use std::path::{Path, PathBuf};
@@ -28,8 +29,8 @@ pub enum Persistence {
     /// Rien n'a été proposé : la fenêtre « Conserver cette liste ? » s'ouvre à
     /// la première valeur ajoutée.
     Unasked,
-    /// « Seulement pour cette session » : les listes durent jusqu'à la
-    /// fermeture de l'application.
+    /// « Ne pas conserver » : les listes durent jusqu'à la fermeture de
+    /// l'application.
     SessionOnly,
     /// Fichier et phrase de passe connus : chaque modification est écrite.
     Stored,
@@ -86,8 +87,11 @@ pub struct LibraryState {
     /// Emplacement du fichier, s'il est connu.
     pub path: Option<PathBuf>,
     pub persistence: Persistence,
-    /// Phrase de passe de la bibliothèque, tenue en mémoire pour la réécrire.
-    password: Option<String>,
+    /// Clé dérivée à l'ouverture ou à la création, tenue en mémoire pour
+    /// réécrire le fichier sans refaire la dérivation Argon2id : l'interface ne
+    /// se fige pas à chaque modification. Effacée à sa libération ; la phrase
+    /// de passe, elle, n'est pas gardée.
+    key: Option<LibraryKey>,
     /// Listes de l'application telles que la bibliothèque les a vues.
     synced: (AlwaysList, Vec<String>),
     /// Fenêtre « Conserver cette liste pour les prochaines fois ? » ouverte.
@@ -119,7 +123,7 @@ impl Default for LibraryState {
             library: Library::new(),
             path: None,
             persistence: Persistence::Unasked,
-            password: None,
+            key: None,
             synced: (Vec::new(), Vec::new()),
             asking: false,
             open: false,
@@ -178,11 +182,11 @@ impl LibraryState {
         let Some(phrase) = phrase else {
             return Startup::Locked;
         };
-        match open_library(&bytes, phrase.as_str()) {
-            Ok(library) => {
+        match open_library_key(&bytes, phrase.as_str()) {
+            Ok((library, key)) => {
                 self.synced = (library.always_terms(), library.never_terms());
                 self.library = library;
-                self.password = Some(phrase.as_str().to_owned());
+                self.key = Some(key);
                 self.persistence = Persistence::Stored;
                 Startup::Loaded
             }
@@ -216,14 +220,15 @@ impl LibraryState {
     }
 
     /// Réécrit le fichier si la bibliothèque est conservée ; sans effet sinon.
+    /// Avec la clé gardée en mémoire : pas de nouvelle dérivation.
     pub fn persist(&self) -> Result<(), String> {
         if self.persistence != Persistence::Stored {
             return Ok(());
         }
-        let (Some(path), Some(phrase)) = (&self.path, &self.password) else {
+        let (Some(path), Some(key)) = (&self.path, &self.key) else {
             return Ok(());
         };
-        let bytes = seal_library(&self.library, phrase).map_err(|e| message(&e))?;
+        let bytes = key.seal(&self.library).map_err(|e| message(&e))?;
         write_atomic(path, &bytes).map_err(|_| WRITE_FAILED.to_owned())
     }
 
@@ -235,7 +240,8 @@ impl LibraryState {
             return Err("Un fichier existe déjà à cet emplacement.".to_owned());
         }
         let phrase = try_generate_passphrase(DEFAULT_PASSPHRASE_WORDS).map_err(|e| message(&e))?;
-        let bytes = seal_library(&self.library, &phrase).map_err(|e| message(&e))?;
+        let key = LibraryKey::derive(&phrase).map_err(|e| message(&e))?;
+        let bytes = key.seal(&self.library).map_err(|e| message(&e))?;
         store
             .remember(LIBRARY_KEY_ID, &phrase)
             .map_err(|e| message(&e))?;
@@ -244,13 +250,13 @@ impl LibraryState {
             return Err(WRITE_FAILED.to_owned());
         }
         self.path = Some(path);
-        self.password = Some(phrase);
+        self.key = Some(key);
         self.persistence = Persistence::Stored;
         self.asking = false;
         Ok(())
     }
 
-    /// « Seulement pour cette session ».
+    /// « Ne pas conserver ».
     pub fn session_only(&mut self) {
         self.asking = false;
         if self.persistence == Persistence::Unasked {
@@ -269,10 +275,10 @@ impl LibraryState {
     ) -> Result<Option<String>, String> {
         let path = self.path.clone().ok_or_else(|| READ_FAILED.to_owned())?;
         let bytes = std::fs::read(&path).map_err(|_| READ_FAILED.to_owned())?;
-        let mut merged = open_library(&bytes, phrase).map_err(|e| message(&e))?;
+        let (mut merged, key) = open_library_key(&bytes, phrase).map_err(|e| message(&e))?;
         merged.merge(&self.library);
         self.library = merged;
-        self.password = Some(phrase.to_owned());
+        self.key = Some(key);
         self.persistence = Persistence::Stored;
         self.unlock_error = None;
         self.unlock_phrase.clear();
@@ -377,6 +383,45 @@ mod tests {
         assert!(s.should_offer());
         s.keep(path.to_path_buf(), Some(store)).unwrap();
         s
+    }
+
+    /// Deux écritures successives (clé gardée en mémoire, sans nouvelle
+    /// dérivation) se relisent avec la phrase d'origine du trousseau ; une
+    /// bibliothèque rouverte au démarrage s'écrit de même.
+    #[test]
+    fn successive_writes_open_with_the_original_phrase() {
+        let d = dir("ecritures");
+        let path = d.join(LIBRARY_FILE_NAME);
+        let store = MemoryStore::new();
+        let mut s = kept(&path, &store);
+        let phrase = store.recall(LIBRARY_KEY_ID).unwrap().unwrap();
+        let (mut always, mut never) = lists();
+        always.push(("Koné".to_owned(), EntityKind::Lieu));
+        assert!(s.sync(&always, &never, TODAY));
+        s.persist().unwrap();
+        let first = std::fs::read(&path).unwrap();
+        assert_eq!(open_library(&first, phrase.as_str()).unwrap(), s.library);
+        never.push("Merci".to_owned());
+        assert!(s.sync(&always, &never, TODAY));
+        s.persist().unwrap();
+        let second = std::fs::read(&path).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(open_library(&second, phrase.as_str()).unwrap(), s.library);
+        // Rouverte au démarrage, la bibliothèque s'écrit encore avec sa phrase.
+        let mut again = LibraryState::default();
+        assert_eq!(
+            again.startup(Some(path.clone()), Some(&store)),
+            Startup::Loaded
+        );
+        always.remove(0);
+        assert!(again.sync(&always, &never, TODAY));
+        again.persist().unwrap();
+        let third = std::fs::read(&path).unwrap();
+        assert_eq!(
+            open_library(&third, phrase.as_str()).unwrap(),
+            again.library
+        );
+        assert!(!format!("{again:?}").contains(phrase.as_str()));
     }
 
     #[test]

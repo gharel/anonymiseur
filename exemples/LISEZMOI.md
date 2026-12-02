@@ -25,6 +25,8 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `fiche-liaison-sociale.txt` | noms kanak, wallisiens et polynésiens après une civilité ou un prénom ; tribu (« Saint-Louis ») et lieu (« Wé ») qui ne sont pas des personnes |
 | `releve-identifiants.txt` | identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes en ligne, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter |
 | `reunion-equipe.srt`, `entretien-equipe.vtt` | transcriptions de visioconférence : numéros de séquence et horodatages ni détectés ni modifiés, nom du locuteur détecté (`Jean Dupont : …` ou `<v Marie-Claire de La Fontaine>`) |
+| `fiche-contact.html` | page HTML : nom écrit en entités (`H&eacute;l&egrave;ne`), adresse en références numériques (`&#64;`), titre, auteur, attributs `alt` et `title`, lien `mailto:`, commentaire ; script et style jamais lus |
+| `courrier-relance.rtf` | courrier RTF : nom écrit en échappements (`H\'e9l\'e8ne`, `\u239`), lien `mailto:` dans un champ, propriétés, pied de page |
 | `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées, réécrites (restaurées avec réserve) et inventée |
 
 Les mêmes sociétés et les mêmes sept personnes reviennent d'un fichier à l'autre : Jean Dupont (écrit aussi

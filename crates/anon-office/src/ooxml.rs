@@ -5,6 +5,7 @@ use crate::limits::{DEEP_SCAN_CHUNK, MAX_EMBED_DEPTH, MAX_TOTAL_UNCOMPRESSED};
 use crate::opc::{PackageInfo, PartKind, find_part, shared_strings_part, workbook_part};
 use crate::package::{Action, Package, label};
 use crate::part::{Dialect, Op, PartCtx, PartOut, XlsxEnv, process};
+use crate::sheets::rename_sheets;
 use crate::tables;
 use crate::xlsx::{date_styles, split_ref, workbook_date1904, x_decode};
 use crate::xml::{Item, Walker, all_strings, apply_patches};
@@ -276,6 +277,13 @@ fn xlsx_env(
         && let Some(s) = read_part(pkg, wb, budget)?
     {
         env.date1904 = workbook_date1904(&s)?;
+        if let Mode::Transform { tr, .. } = mode {
+            let names: Vec<String> = tables::workbook_sheets(&s)?
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            env.sheets = rename_sheets(&names, *tr);
+        }
     }
     if let Some(name) = shared_strings_part(pkg, workbook.as_deref(), budget)?
         && let Some(s) = read_part(pkg, &name, budget)?
@@ -323,6 +331,34 @@ fn xlsx_env(
             }
         }
     }
+    Ok(env)
+}
+
+/// Contexte d'un paquet OpenDocument en transformation : noms des tableaux
+/// (feuilles) renommés.
+fn odf_env(
+    pkg: &mut Package<'_>,
+    mode: &Mode<'_>,
+    budget: &mut u64,
+) -> Result<XlsxEnv, FormatError> {
+    let mut env = XlsxEnv::default();
+    let Mode::Transform { tr, .. } = mode else {
+        return Ok(env);
+    };
+    let Some(s) = read_part(pkg, "content.xml", budget)? else {
+        return Ok(env);
+    };
+    let mut names = Vec::new();
+    let mut w = Walker::new(&s, "content.xml");
+    while let Some(item) = w.next_item()? {
+        if let Item::Start(t) | Item::Empty(t) = item
+            && t.name == "table:table"
+            && let Some(name) = t.attr_value("table:name")
+        {
+            names.push(name.to_string());
+        }
+    }
+    env.sheets = rename_sheets(&names, *tr);
     Ok(env)
 }
 
@@ -430,10 +466,10 @@ fn run(
         }
         Some(PackageInfo::read(&mut pkg, budget)?)
     };
-    let env = if flavor == Flavor::Excel {
-        xlsx_env(&mut pkg, mode, prefix, budget)?
-    } else {
-        XlsxEnv::default()
+    let env = match flavor {
+        Flavor::Excel => xlsx_env(&mut pkg, mode, prefix, budget)?,
+        Flavor::Odf => odf_env(&mut pkg, mode, budget)?,
+        Flavor::Word | Flavor::PowerPoint => XlsxEnv::default(),
     };
     let scrub = matches!(mode, Mode::Transform { scrub: true, .. });
     let mut out = RunOut::default();

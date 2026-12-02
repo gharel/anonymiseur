@@ -47,6 +47,10 @@ pub fn busy_card(
             format!("{title} : {label}")
         };
         ui.add(ProgressBar::new(progress.fraction(), &line));
+        // Longue lecture par OCR : sa durée, mesurée sur les premières pages.
+        if let Some(estimate) = progress.estimate_label() {
+            muted(ui, &estimate);
+        }
         if !names.is_empty() {
             let list_h = (names.len() as f32 * STATUS_ROW_H).min(STATUS_LIST_MAX_H);
             egui::ScrollArea::vertical()

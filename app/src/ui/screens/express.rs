@@ -115,14 +115,28 @@ pub fn notification(ui: &mut Ui, notice: &Notice) {
     live.widget_info(|| egui::WidgetInfo::labeled(role, true, &notice.text));
 }
 
-/// Raccourcis de la vérification : M, V, S, P, Entrée, Échap.
+/// Zone de la file à la dernière image : les touches d'une lettre y agissent.
+fn queue_area_id() -> egui::Id {
+    egui::Id::unique("zone-file-presse-papiers")
+}
+
+/// Raccourcis de la vérification : M, V, S, P, Entrée, Échap. Les touches
+/// d'une lettre (WCAG 2.1.4) n'agissent que si le focus est dans la file ou
+/// nulle part (le texte copié n'a pas de contrôle), et si la préférence
+/// « Raccourcis d'une seule touche » est cochée.
 fn handle_keys(ui: &Ui, r: &mut ExpressReview) -> ReviewOutcome {
+    let ctx = ui.ctx();
+    let queue = ctx.data(|d| d.get_temp::<egui::Rect>(queue_area_id()));
+    let letters =
+        r.single_keys && !ctx.text_edit_focused() && super::review::focus_nowhere_or_in(ctx, queue);
     let (m, v, s, p, enter, escape) = ui.input_mut(|i| {
+        let [m, v, s, p] = [Key::M, Key::V, Key::S, Key::P]
+            .map(|key| letters && i.consume_key(Modifiers::NONE, key));
         (
-            i.consume_key(Modifiers::NONE, Key::M),
-            i.consume_key(Modifiers::NONE, Key::V),
-            i.consume_key(Modifiers::NONE, Key::S),
-            i.consume_key(Modifiers::NONE, Key::P),
+            m,
+            v,
+            s,
+            p,
             i.consume_key(Modifiers::NONE, Key::Enter),
             i.consume_key(Modifiers::NONE, Key::Escape),
         )
@@ -187,6 +201,8 @@ pub fn review(ui: &mut Ui, r: &mut ExpressReview) -> ReviewOutcome {
                     .layout(Layout::top_down(Align::Min)),
                 |ui| queue_panel(ui, r),
             );
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(queue_area_id(), queue_rect));
             ui.advance_cursor_after_rect(rest);
         },
     );

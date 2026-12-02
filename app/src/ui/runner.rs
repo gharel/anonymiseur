@@ -46,6 +46,9 @@ pub struct Shared {
     failed: Mutex<Vec<usize>>,
     /// Début du traitement.
     started: Mutex<Option<Instant>>,
+    /// Durée annoncée d'une longue lecture par OCR (« Lecture des pages
+    /// scannées : environ 3 minutes »).
+    estimate: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -93,6 +96,11 @@ impl Shared {
         }
     }
 
+    /// Durée annoncée d'une longue lecture par OCR, s'il y en a une.
+    pub fn estimate_label(&self) -> Option<String> {
+        self.estimate.lock().ok().and_then(|e| e.clone())
+    }
+
     /// Secondes écoulées depuis le début du traitement (0 s'il n'a pas démarré).
     pub fn elapsed_secs(&self) -> u64 {
         self.started
@@ -114,6 +122,9 @@ impl Shared {
         }
         if let Ok(mut s) = self.started.lock() {
             *s = Some(Instant::now());
+        }
+        if let Ok(mut e) = self.estimate.lock() {
+            *e = None;
         }
     }
 }
@@ -138,6 +149,12 @@ impl Progress for Shared {
 
     fn cancelled(&self) -> bool {
         self.is_cancel_requested()
+    }
+
+    fn estimate(&self, remaining: std::time::Duration) {
+        if let Ok(mut e) = self.estimate.lock() {
+            *e = Some(anon_engine::ocr_estimate_label(remaining));
+        }
     }
 }
 
@@ -299,6 +316,21 @@ mod tests {
         assert!(s.cancelled());
         s.reset();
         assert!(!s.cancelled());
+    }
+
+    /// Longue lecture par OCR : la durée annoncée par le moteur est affichée,
+    /// puis oubliée au traitement suivant.
+    #[test]
+    fn ocr_estimate_shown_then_reset() {
+        let s = Shared::default();
+        assert_eq!(s.estimate_label(), None);
+        s.estimate(std::time::Duration::from_secs(150));
+        assert_eq!(
+            s.estimate_label().as_deref(),
+            Some("Lecture des pages scannées : environ 3 minutes")
+        );
+        s.reset();
+        assert_eq!(s.estimate_label(), None);
     }
 
     #[test]

@@ -24,6 +24,12 @@ pub enum Command {
     Find,
     /// Panneau des raccourcis.
     Help,
+    /// Agrandir toute l'interface d'un pas (Ctrl+plus, Ctrl+molette).
+    ZoomIn,
+    /// La réduire d'un pas (Ctrl+moins, Ctrl+molette).
+    ZoomOut,
+    /// Revenir à la taille normale (Ctrl+0).
+    ZoomReset,
 }
 
 /// Raccourci : modificateur « commande » (Ctrl ou Cmd), Maj, et touche.
@@ -97,6 +103,9 @@ fn key_name(key: Key) -> &'static str {
         Key::ArrowUp => "↑",
         Key::ArrowDown => "↓",
         Key::F1 => "F1",
+        Key::Plus | Key::Equals => "plus",
+        Key::Minus => "moins",
+        Key::Num0 => "0",
         Key::F => "F",
         Key::K => "K",
         Key::O => "O",
@@ -121,6 +130,21 @@ pub const REDO_ALT: Shortcut = Shortcut::cmd(Key::Y);
 pub const PASTE: Shortcut = Shortcut::cmd(Key::V);
 pub const FIND: Shortcut = Shortcut::cmd(Key::F);
 pub const HELP: Shortcut = Shortcut::plain(Key::F1);
+/// Échelle de l'interface. Ctrl+= agrandit aussi : sur un clavier où « + »
+/// demande Maj, c'est la même touche.
+pub const ZOOM_IN: Shortcut = Shortcut::cmd(Key::Plus);
+pub const ZOOM_IN_ALT: Shortcut = Shortcut::cmd(Key::Equals);
+pub const ZOOM_OUT: Shortcut = Shortcut::cmd(Key::Minus);
+pub const ZOOM_RESET: Shortcut = Shortcut::cmd(Key::Num0);
+
+/// Molette avec Ctrl (Cmd) : « Ctrl+molette ».
+pub fn wheel_label() -> String {
+    wheel_label_for(cfg!(target_os = "macos"))
+}
+
+pub fn wheel_label_for(mac: bool) -> String {
+    format!("{}molette", if mac { "Cmd+" } else { "Ctrl+" })
+}
 
 /// Un groupe du panneau « Raccourcis » : titre et lignes (touches, action).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,10 +153,16 @@ pub struct HelpGroup {
     pub rows: Vec<(String, &'static str)>,
 }
 
-/// Titres des trois groupes du panneau « Raccourcis ».
+/// Titres des quatre groupes du panneau « Raccourcis ».
 pub const GROUP_EVERYWHERE: &str = "Partout";
 pub const GROUP_VERIFY: &str = "Pendant la vérification";
+pub const GROUP_ZOOM: &str = "Taille de l'affichage";
 pub const GROUP_OTHER_APP: &str = "Depuis une autre application";
+
+/// Préférence du panneau F1 : les touches M, V, S et P (WCAG 2.1.4).
+pub const SINGLE_KEY_LABEL: &str = "Raccourcis d'une seule touche";
+/// Ce que fait la préférence, en infobulle.
+pub const SINGLE_KEY_HINT: &str = "M, V, S et P n'agissent que dans le document ou dans la file « À décider ». Décochez pour les désactiver, par exemple avec un lecteur d'écran.";
 
 /// Groupes affichés dans le panneau « Raccourcis ».
 pub fn help_groups() -> Vec<HelpGroup> {
@@ -179,6 +209,17 @@ pub fn help_groups() -> Vec<HelpGroup> {
             ],
         },
         HelpGroup {
+            title: GROUP_ZOOM,
+            rows: vec![
+                // Une touche par ligne : deux dans la même pastille la
+                // rendaient plus large que la colonne des touches.
+                (ZOOM_IN.label(), "Agrandir toute l'interface, jusqu'à 200 %"),
+                (ZOOM_OUT.label(), "Réduire toute l'interface, jusqu'à 80 %"),
+                (wheel_label(), "Agrandir ou réduire, par pas de 10 %"),
+                (ZOOM_RESET.label(), "Revenir à la taille normale"),
+            ],
+        },
+        HelpGroup {
             title: GROUP_OTHER_APP,
             rows: vec![
                 (
@@ -214,11 +255,14 @@ pub fn with_shortcut(text: &str, s: Shortcut) -> String {
 ///   le champ garde son propre historique de saisie.
 /// - Échap n'est pris que si aucun champ n'a le focus et qu'aucun menu n'est
 ///   ouvert : sinon il ferme le menu ou quitte le champ, comme d'habitude.
+/// - Ctrl+molette agrandit ou réduit d'un pas par cran (le zoom intégré
+///   d'egui est coupé : il ne connaît ni les bornes ni les préférences).
 pub fn read(ctx: &egui::Context) -> Vec<Command> {
     let mut out = Vec::new();
     let popup_open = egui::Popup::is_any_open(ctx);
     let focused = ctx.memory(|m| m.focused().is_some());
     let typing = ctx.text_edit_focused();
+    let mut wheel = 0.0f32;
     ctx.input_mut(|i| {
         if i.consume_shortcut(&PALETTE.egui()) {
             out.push(Command::Palette);
@@ -246,9 +290,56 @@ pub fn read(ctx: &egui::Context) -> Vec<Command> {
         if !popup_open && !focused && i.consume_shortcut(&BACK.egui()) {
             out.push(Command::Back);
         }
+        if i.consume_shortcut(&ZOOM_RESET.egui()) {
+            out.push(Command::ZoomReset);
+        }
+        if i.consume_shortcut(&ZOOM_IN.egui()) || i.consume_shortcut(&ZOOM_IN_ALT.egui()) {
+            out.push(Command::ZoomIn);
+        }
+        if i.consume_shortcut(&ZOOM_OUT.egui()) {
+            out.push(Command::ZoomOut);
+        }
+        // Ctrl+molette : les événements bruts, un pas par cran (le facteur de
+        // zoom d'egui est lissé sur plusieurs images, il compterait plusieurs
+        // pas). Les petits défilements d'un pavé tactile s'additionnent.
+        let notches: f32 = i
+            .raw
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } if modifiers.command => Some(match unit {
+                    egui::MouseWheelUnit::Line => delta.y,
+                    egui::MouseWheelUnit::Point => delta.y / WHEEL_POINTS_PER_STEP,
+                    egui::MouseWheelUnit::Page => delta.y.signum(),
+                }),
+                _ => None,
+            })
+            .sum();
+        wheel = notches;
     });
+    if wheel != 0.0 {
+        let id = egui::Id::unique("zoom-molette");
+        let mut acc = ctx.data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0) + wheel;
+        while acc >= 1.0 {
+            out.push(Command::ZoomIn);
+            acc -= 1.0;
+        }
+        while acc <= -1.0 {
+            out.push(Command::ZoomOut);
+            acc += 1.0;
+        }
+        ctx.data_mut(|d| d.insert_temp(id, acc));
+    }
     out
 }
+
+/// Défilement en points d'un pavé tactile qui vaut un cran de molette.
+const WHEEL_POINTS_PER_STEP: f32 = 50.0;
 
 #[cfg(test)]
 mod tests {
@@ -270,6 +361,10 @@ mod tests {
         assert_eq!(REDO.label_for(false), "Ctrl+Maj+Z");
         assert_eq!(REDO_ALT.label_for(false), "Ctrl+Y");
         assert_eq!(PASTE.label_for(true), "Cmd+V");
+        assert_eq!(ZOOM_IN.label_for(false), "Ctrl+plus");
+        assert_eq!(ZOOM_OUT.label_for(true), "Cmd+moins");
+        assert_eq!(ZOOM_RESET.label_for(false), "Ctrl+0");
+        assert_eq!(wheel_label_for(false), "Ctrl+molette");
         assert_eq!(
             with_shortcut("Continuer", NEXT),
             format!("Continuer ({})", NEXT.label())
@@ -277,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn help_has_three_titled_groups() {
+    fn help_has_four_titled_groups() {
         let groups = help_groups();
         let titles: Vec<&str> = groups.iter().map(|g| g.title).collect();
         assert_eq!(
@@ -285,23 +380,31 @@ mod tests {
             [
                 "Partout",
                 "Pendant la vérification",
+                "Taille de l'affichage",
                 "Depuis une autre application"
             ]
         );
         assert!(groups.iter().all(|g| !g.rows.is_empty()));
-        assert_eq!(help_line_count(), 3 + rows().len());
+        assert_eq!(help_line_count(), 4 + rows().len());
     }
 
     #[test]
     fn help_lists_every_shortcut() {
         let rows = rows();
-        assert_eq!(rows.len(), 15);
+        assert_eq!(rows.len(), 19);
+        assert!(
+            rows.iter().any(|(k, _)| *k == wheel_label()),
+            "molette absente"
+        );
         assert!(rows.iter().all(|(k, a)| !k.is_empty() && !a.is_empty()));
         assert!(
             rows.iter().all(|(k, _)| !k.contains('?')),
             "touche sans nom"
         );
-        for s in [PALETTE, UNDO, REDO, REDO_ALT, PASTE, NEXT, HELP, OPEN, FIND] {
+        for s in [
+            PALETTE, UNDO, REDO, REDO_ALT, PASTE, NEXT, HELP, OPEN, FIND, ZOOM_IN, ZOOM_OUT,
+            ZOOM_RESET,
+        ] {
             assert!(
                 rows.iter().any(|(k, _)| k.contains(&s.label())),
                 "{} absent du panneau",
@@ -379,6 +482,48 @@ mod tests {
             read_events(vec![key(Key::Z, Modifiers::COMMAND)]),
             vec![Command::Undo]
         );
+    }
+
+    #[test]
+    fn zoom_by_keyboard_and_ctrl_wheel() {
+        assert_eq!(
+            read_events(vec![key(Key::Plus, Modifiers::COMMAND)]),
+            vec![Command::ZoomIn]
+        );
+        assert_eq!(
+            read_events(vec![key(Key::Equals, Modifiers::COMMAND)]),
+            vec![Command::ZoomIn]
+        );
+        assert_eq!(
+            read_events(vec![key(Key::Minus, Modifiers::COMMAND)]),
+            vec![Command::ZoomOut]
+        );
+        assert_eq!(
+            read_events(vec![key(Key::Num0, Modifiers::COMMAND)]),
+            vec![Command::ZoomReset]
+        );
+        // Sans Ctrl, plus, moins et 0 restent du texte.
+        assert!(read_events(vec![key(Key::Plus, Modifiers::NONE)]).is_empty());
+        let wheel = |y: f32, modifiers| egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, y),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers,
+        };
+        // Un cran, un pas ; deux crans, deux pas ; sans Ctrl, la molette défile.
+        assert_eq!(
+            read_events(vec![wheel(1.0, Modifiers::COMMAND)]),
+            vec![Command::ZoomIn]
+        );
+        assert_eq!(
+            read_events(vec![
+                wheel(-1.0, Modifiers::COMMAND),
+                wheel(-1.0, Modifiers::COMMAND)
+            ]),
+            vec![Command::ZoomOut, Command::ZoomOut]
+        );
+        assert!(read_events(vec![wheel(1.0, Modifiers::NONE)]).is_empty());
     }
 
     #[test]

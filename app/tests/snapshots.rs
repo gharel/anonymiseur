@@ -2074,20 +2074,44 @@ fn every_screen() -> Vec<(&'static str, Setup)> {
     ]
 }
 
+/// Tout contrôle (bouton, case, choix, champ, onglet, lien…) a un nom lu par
+/// les lecteurs d'écran, sur chaque écran du parcours et sur ceux des lots 6
+/// à 10 (bibliothèque, « Mes clés », « À propos », fiche et registre…).
 #[test]
 fn chaque_bouton_a_un_nom() {
     let _rendu = rendu();
-    for (screen, setup) in every_screen() {
+    let mut screens: Vec<(String, Setup, Option<Act>)> = every_screen()
+        .into_iter()
+        .map(|(n, s)| (n.to_owned(), s, None))
+        .collect();
+    screens.extend(vocabulary_screens());
+    let mut faults = Vec::new();
+    for (screen, setup, act) in screens {
         let mut h = app(1280.0, 2400.0, setup);
         h.run();
-        for n in h.get_all_by_role(Role::Button) {
-            let label = n.accesskit_node().label().unwrap_or_default();
-            assert!(
-                !label.trim().is_empty(),
-                "{screen} : bouton sans nom : {n:?}"
-            );
+        if let Some(act) = act {
+            act(&mut h);
+            h.run();
+        }
+        for n in h.root().children_recursive() {
+            let node = n.accesskit_node();
+            if !is_control(node.role()) {
+                continue;
+            }
+            let label = node.label().unwrap_or_default();
+            if label.trim().is_empty() {
+                faults.push(format!("{screen} : {:?} sans nom : {n:?}", node.role()));
+            }
         }
     }
+    assert!(
+        faults.is_empty(),
+        "{}",
+        faults.join(
+            "
+"
+        )
+    );
 }
 
 /// Tous les textes lus par les lecteurs d'écran (libellés et valeurs).
@@ -5068,6 +5092,9 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// « Détruire » par clé), et sa confirmation (+2), « À propos » avec les
 /// réglages d'organisation (aucun contrôle de plus), la bibliothèque commune
 /// fermée (sa phrase et « Ouvrir »).
+///
+/// Lot 11 : +1 sur « raccourcis » (la case « Raccourcis d'une seule touche »,
+/// qui désactive M, V, S et P, plan 11.3, WCAG 2.1.4).
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 11),
     ("vérifier", 24),
@@ -5079,7 +5106,7 @@ const BUDGET: &[(&str, usize)] = &[
     ("réponse", 18),
     ("clé à ouvrir", 16),
     ("palette", 24),
-    ("raccourcis", 13),
+    ("raccourcis", 14),
     ("bilan, tableau", 18),
     ("envoyer sans clé", 14),
     ("envoyé sans clé", 16),
@@ -8111,4 +8138,225 @@ fn bibliotheque_commune_fermee_puis_ouverte() {
         .unwrap()
         .map(|p| p.to_string());
     assert_eq!(kept.as_deref(), Some(PASSWORD));
+}
+
+// --- Lot 11 : zoom, touches d'une lettre, noms accessibles ----------------------
+
+use anonymiseur::ui::shortcuts::{GROUP_ZOOM, SINGLE_KEY_LABEL};
+
+/// Retire le focus clavier : la page elle-même.
+fn drop_focus(h: &mut Harness<'_, AnonApp>) {
+    h.ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+    h.run();
+}
+
+/// M, V, S et P n'agissent que dans le document, dans la file « À décider »
+/// ou sans focus ; jamais sur un autre contrôle ; plus du tout quand la
+/// préférence du panneau F1 est décochée (WCAG 2.1.4).
+#[test]
+fn touches_d_une_lettre_seulement_dans_le_document_ou_la_file() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["planning.ods"]));
+    h.run();
+    let queue = h.state().anonymize.queue();
+    assert!(queue.len() >= 2, "{} valeurs à décider", queue.len());
+    let (first, second) = (queue[0], queue[1]);
+    let current = |h: &Harness<'_, AnonApp>| h.state().anonymize.review.current;
+    let decided = h.state().anonymize.decided.len();
+    // Focus sur un autre contrôle (la puce du dossier, dans l'en-tête) : rien.
+    h.get_by_label(CHIP).focus();
+    h.run();
+    assert!(h.get_by_label(CHIP).is_focused());
+    for k in [Key::S, Key::P, Key::M, Key::V] {
+        h.key_press(k);
+        h.run();
+        assert_eq!(current(&h), Some(first), "{k:?} sur la puce du dossier");
+    }
+    assert_eq!(h.state().anonymize.decided.len(), decided);
+    // Focus dans la file (« Suivante ») : S passe à la valeur suivante.
+    h.get_by_label("Suivante").focus();
+    h.run();
+    h.key_press(Key::S);
+    h.run();
+    assert_eq!(current(&h), Some(second), "S dans la file");
+    // Sans focus : P revient à la précédente.
+    drop_focus(&mut h);
+    h.key_press(Key::P);
+    h.run();
+    assert_eq!(current(&h), Some(first), "P sans focus");
+    // Préférence décochée dans le panneau F1 : plus rien, même sans focus.
+    h.key_press(Key::F1);
+    h.run();
+    h.get_by_label(SINGLE_KEY_LABEL).click();
+    h.run();
+    assert!(!h.state().prefs.single_key_shortcuts);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().show_shortcuts);
+    drop_focus(&mut h);
+    for k in [Key::S, Key::M, Key::V] {
+        h.key_press(k);
+        h.run();
+        assert_eq!(current(&h), Some(first), "{k:?} désactivée");
+    }
+    assert_eq!(h.state().anonymize.decided.len(), decided);
+    // Recochée : M masque la valeur courante.
+    h.state_mut().prefs.single_key_shortcuts = true;
+    h.run();
+    h.key_press(Key::M);
+    h.run();
+    assert!(is_masked(&h, first));
+    assert_eq!(h.state().anonymize.decided.len(), decided + 1);
+}
+
+/// Fenêtre du presse-papiers : les touches d'une lettre suivent la même
+/// préférence.
+#[test]
+fn presse_papiers_touches_d_une_lettre_desactivables() {
+    let _rendu = rendu();
+    let mut h = review_window(ThemeChoice::Light);
+    let first = h.state().1.current;
+    assert!(first.is_some());
+    let pending = h.state().1.prepared.pending_count();
+    // Préférence décochée : M ne décide rien.
+    h.state_mut().1.single_keys = false;
+    h.run();
+    h.key_press(Key::M);
+    h.run();
+    assert_eq!(h.state().1.current, first, "M désactivée");
+    assert_eq!(h.state().1.prepared.pending_count(), pending);
+    // Cochée : M masque la valeur courante et passe à la suivante.
+    h.state_mut().1.single_keys = true;
+    h.run();
+    h.key_press(Key::M);
+    h.run();
+    assert_ne!(h.state().1.current, first, "M active");
+}
+
+/// Zoom de toute l'interface : Ctrl+plus, Ctrl+moins, Ctrl+0, entre 80 % et
+/// 200 %, retenu dans les préférences ; le zoom intégré d'egui est coupé.
+#[test]
+fn zoom_au_clavier_borne_et_retenu() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    let zoom = |h: &Harness<'_, AnonApp>| (h.state().prefs.zoom, h.ctx.zoom_factor());
+    assert_eq!(zoom(&h), (1.0, 1.0));
+    assert!(!h.ctx.options(|o| o.zoom_with_keyboard));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Plus);
+    h.run();
+    assert_eq!(zoom(&h), (1.1, 1.1));
+    for _ in 0..15 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Plus);
+        h.run();
+    }
+    assert_eq!(zoom(&h), (2.0, 2.0), "plafond de 200 %");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
+    h.run();
+    assert_eq!(zoom(&h), (1.0, 1.0));
+    for _ in 0..5 {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Minus);
+        h.run();
+    }
+    assert_eq!(zoom(&h), (0.8, 0.8), "plancher de 80 %");
+    // Le panneau F1 a son groupe ; la palette, ses trois entrées.
+    h.key_press(Key::F1);
+    h.run();
+    h.get_by_label(GROUP_ZOOM);
+    h.key_press(Key::Escape);
+    h.run();
+    let labels: Vec<String> = h
+        .state()
+        .palette_entries()
+        .into_iter()
+        .map(|e| e.label)
+        .collect();
+    for l in ["Agrandir", "Réduire", "Taille normale"] {
+        assert!(
+            labels.iter().any(|x| x == l),
+            "« {l} » absent de la palette"
+        );
+    }
+}
+
+/// Contrôles visibles qui se chevauchent sur l'écran (rectangles de plus d'un
+/// point carré en commun), hors contenu des documents.
+fn overlapping_controls(h: &Harness<'_, AnonApp>, screen: egui::Rect) -> Vec<String> {
+    let content: Vec<String> = document_content(h.state())
+        .into_iter()
+        .filter(|c| c.chars().count() >= 4)
+        .collect();
+    let controls: Vec<(String, egui::Rect)> = h
+        .root()
+        .children_recursive()
+        .filter(|n| is_control(n.accesskit_node().role()))
+        .map(|n| {
+            (
+                n.accesskit_node().label().unwrap_or_default().to_string(),
+                n.rect(),
+            )
+        })
+        .filter(|(l, r)| {
+            let lower = l.to_lowercase();
+            screen.contains_rect(*r)
+                && !is_row_control(l)
+                && !content.iter().any(|c| lower.contains(c.as_str()))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (i, (a, ra)) in controls.iter().enumerate() {
+        for (b, rb) in controls.iter().skip(i + 1) {
+            let common = ra.intersect(*rb);
+            let nested = ra.contains_rect(*rb) || rb.contains_rect(*ra);
+            if common.is_positive() && common.area() > 1.0 && !nested {
+                out.push(format!("« {a} » {ra:?} et « {b} » {rb:?}"));
+            }
+        }
+    }
+    out
+}
+
+/// À 150 % dans une fenêtre de 1280 × 800 (853 × 533 points), l'accueil et
+/// Vérifier restent utilisables : aucun contrôle n'en chevauche un autre, et
+/// le bouton principal est entièrement visible.
+#[test]
+fn zoom_150_accueil_et_verifier_utilisables() {
+    let _rendu = rendu();
+    let screens: [(&str, Setup); 2] = [
+        ("accueil", Box::new(|_: &mut AnonApp| {})),
+        (
+            "verifier",
+            Box::new(|app: &mut AnonApp| analyze_these(app, &["notes.txt"])),
+        ),
+    ];
+    let mut results = SnapshotResults::new();
+    for (name, setup) in screens {
+        let mut h = app(1280.0, 800.0, |app| {
+            setup(app);
+            app.prefs.zoom = 1.5;
+        });
+        h.run();
+        assert_eq!(h.ctx.zoom_factor(), 1.5);
+        let screen = h.ctx.content_rect();
+        assert!(screen.width() < 860.0, "{name} : {screen:?}");
+        let primary = if name == "accueil" {
+            "Choisir des fichiers".to_owned()
+        } else {
+            review_remaining_label(h.state().facts().undecided)
+        };
+        let r = h.get_by_label(&primary).rect();
+        assert!(
+            screen.contains_rect(r),
+            "{name} : « {primary} » {r:?} hors de l'écran {screen:?}"
+        );
+        let overlaps = overlapping_controls(&h, screen);
+        assert!(overlaps.is_empty(), "{name} : {}", overlaps.join("\n"));
+        shot(&mut h, format!("{name}_zoom_150_1280x800"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
 }

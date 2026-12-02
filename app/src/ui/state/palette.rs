@@ -7,6 +7,7 @@ use super::anonymize::fold;
 use super::express;
 use super::workspace::{FolderFacts, Screen, Step, blocker};
 use crate::ui::hotkeys;
+use crate::ui::prefs::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
 use crate::ui::shortcuts::{self, Shortcut};
 use crate::ui::theme::ThemeChoice;
 use anon_core::{Goal, Recipient};
@@ -44,6 +45,10 @@ pub enum Action {
     Clipboard(express::Action),
     /// Activer (`true`) ou désactiver les raccourcis globaux du presse-papiers.
     GlobalHotkeys(bool),
+    /// Agrandir (`1`) ou réduire (`-1`) toute l'interface d'un pas de 10 %.
+    Zoom(i32),
+    /// Revenir à la taille normale de l'interface.
+    ZoomReset,
 }
 
 /// Une ligne de la palette.
@@ -104,6 +109,8 @@ pub struct Context {
     pub hotkeys_fixed: bool,
     /// Une clé est ouverte : le presse-papiers peut être restauré.
     pub key_open: bool,
+    /// Échelle actuelle de l'interface, en pour cent (100 : taille normale).
+    pub zoom_percent: u32,
 }
 
 const NOTHING_TO_UNDO: &str = "Aucune décision à annuler.";
@@ -122,6 +129,16 @@ pub const NOTHING_TO_FIX: &str = "Le bilan ne propose aucune correction.";
 pub const HOTKEYS_FIXED: &str = "Fixé par votre organisation : raccourcis globaux désactivés.";
 /// Raison : aucune clé ouverte pour restaurer le presse-papiers.
 pub const NO_OPEN_KEY: &str = "Aucune clé ouverte : masquez d'abord un texte copié.";
+
+/// Échelle de l'interface en pour cent, arrondie.
+pub fn zoom_percent(zoom: f32) -> u32 {
+    (zoom * 100.0).round().max(0.0) as u32
+}
+
+/// Raisons : l'échelle est déjà à sa borne.
+pub const ZOOM_AT_MAX: &str = "L'interface est déjà à sa taille maximale (200 %).";
+pub const ZOOM_AT_MIN: &str = "L'interface est déjà à sa taille minimale (80 %).";
+pub const ZOOM_AT_DEFAULT: &str = "L'interface est déjà à sa taille normale.";
 
 /// Toutes les actions, dans l'ordre d'affichage, avec leur état.
 pub fn entries(c: &Context) -> Vec<Entry> {
@@ -229,6 +246,34 @@ pub fn entries(c: &Context) -> Vec<Entry> {
             .blocked(same),
         );
     }
+    let (min, max) = (zoom_percent(ZOOM_MIN), zoom_percent(ZOOM_MAX));
+    v.push(
+        Entry::new(
+            Action::Zoom(1),
+            "Agrandir",
+            "zoom taille texte plus grand loupe accessibilité échelle",
+        )
+        .key(shortcuts::ZOOM_IN)
+        .blocked((c.zoom_percent >= max).then_some(ZOOM_AT_MAX)),
+    );
+    v.push(
+        Entry::new(
+            Action::Zoom(-1),
+            "Réduire",
+            "zoom taille texte plus petit échelle",
+        )
+        .key(shortcuts::ZOOM_OUT)
+        .blocked((c.zoom_percent <= min).then_some(ZOOM_AT_MIN)),
+    );
+    v.push(
+        Entry::new(
+            Action::ZoomReset,
+            "Taille normale",
+            "zoom taille texte normale 100 réinitialiser échelle",
+        )
+        .key(shortcuts::ZOOM_RESET)
+        .blocked((c.zoom_percent == zoom_percent(ZOOM_DEFAULT)).then_some(ZOOM_AT_DEFAULT)),
+    );
     v.push(
         Entry::new(
             Action::Undo,
@@ -453,6 +498,7 @@ mod tests {
             global_hotkeys: true,
             hotkeys_fixed: false,
             key_open: false,
+            zoom_percent: 100,
         }
     }
 
@@ -501,6 +547,42 @@ mod tests {
                 assert!(entries(&c).iter().any(|e| e.action == a && e.enabled()));
             }
         }
+    }
+
+    /// Agrandir, Réduire, Taille normale : avec leur raccourci, bloquées à leur borne.
+    #[test]
+    fn zoom_entries_with_shortcuts_and_bounds() {
+        let at = |zoom: f32| {
+            let mut c = ctx();
+            c.zoom_percent = zoom_percent(zoom);
+            entries(&c)
+        };
+        let get = |list: &[Entry], a: Action| list.iter().find(|e| e.action == a).cloned();
+        let normal = at(1.0);
+        let bigger = get(&normal, Action::Zoom(1)).expect("Agrandir");
+        assert_eq!(bigger.label, "Agrandir");
+        assert_eq!(bigger.shortcut, Some(shortcuts::ZOOM_IN.label()));
+        assert!(bigger.enabled());
+        let smaller = get(&normal, Action::Zoom(-1)).expect("Réduire");
+        assert_eq!(smaller.label, "Réduire");
+        assert_eq!(smaller.shortcut, Some(shortcuts::ZOOM_OUT.label()));
+        let reset = get(&normal, Action::ZoomReset).expect("Taille normale");
+        assert_eq!(reset.label, "Taille normale");
+        assert_eq!(reset.blocker, Some(ZOOM_AT_DEFAULT));
+        let max = at(2.0);
+        assert_eq!(
+            get(&max, Action::Zoom(1)).and_then(|e| e.blocker),
+            Some(ZOOM_AT_MAX)
+        );
+        assert!(get(&max, Action::ZoomReset).is_some_and(|e| e.enabled()));
+        let min = at(0.8);
+        assert_eq!(
+            get(&min, Action::Zoom(-1)).and_then(|e| e.blocker),
+            Some(ZOOM_AT_MIN)
+        );
+        // Trouvées par « zoom » et par « taille ».
+        assert_eq!(labels(&normal, "zoom").len(), 3);
+        assert!(labels(&normal, "taille").contains(&"Taille normale".to_owned()));
     }
 
     #[test]

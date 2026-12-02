@@ -4,7 +4,7 @@
 //! bibliothèque de termes quand l'utilisateur l'a déplacée, taille de groupe
 //! minimale du Bilan, modèle de la fiche d'évaluation (organisation, base
 //! légale, finalité), registre des traitements, dernière vérification des
-//! clés échues.
+//! clés échues, échelle de l'interface (zoom) et raccourcis d'une seule touche.
 //!
 //! Petit fichier JSON dans le dossier de configuration du système
 //! (`%APPDATA%\Anonymiseur\preferences.json` sous Windows). Il ne contient
@@ -32,6 +32,24 @@ const FILE_NAME: &str = "preferences.json";
 /// Plus petite et plus grande taille de fenêtre retenue (points).
 pub const WINDOW_MIN: [f32; 2] = [900.0, 650.0];
 const WINDOW_MAX: f32 = 8192.0;
+
+/// Échelle de l'interface (`zoom_factor` d'egui) : de 80 % à 200 %, par pas de 10 %.
+pub const ZOOM_MIN: f32 = 0.8;
+pub const ZOOM_MAX: f32 = 2.0;
+pub const ZOOM_STEP: f32 = 0.1;
+pub const ZOOM_DEFAULT: f32 = 1.0;
+
+/// Échelle suivante (`steps` pas de 10 %, négatif pour réduire), arrondie au
+/// dixième et ramenée entre [`ZOOM_MIN`] et [`ZOOM_MAX`].
+pub fn zoom_step(current: f32, steps: i32) -> f32 {
+    let current = if current.is_finite() {
+        current
+    } else {
+        ZOOM_DEFAULT
+    };
+    let next = current + ZOOM_STEP * steps as f32;
+    ((next * 10.0).round() / 10.0).clamp(ZOOM_MIN, ZOOM_MAX)
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -65,6 +83,12 @@ pub struct Preferences {
     /// plus une fois par jour, et le nombre trouvé.
     pub keys_checked_on: Option<String>,
     pub keys_expired: usize,
+    /// Échelle de toute l'interface (Ctrl+plus, Ctrl+moins, Ctrl+0,
+    /// Ctrl+molette) ; 1.0 : taille normale.
+    pub zoom: f32,
+    /// Touches d'une seule lettre de la vérification (M, V, S, P) : activées
+    /// par défaut, désactivables dans le panneau F1 (WCAG 2.1.4).
+    pub single_key_shortcuts: bool,
 }
 
 /// Modèle de la fiche d'évaluation : prérempli à chaque fiche, modifiable.
@@ -98,6 +122,8 @@ impl Default for Preferences {
             register_path: None,
             keys_checked_on: None,
             keys_expired: 0,
+            zoom: ZOOM_DEFAULT,
+            single_key_shortcuts: true,
         }
     }
 }
@@ -113,6 +139,16 @@ impl Preferences {
             w.clamp(WINDOW_MIN[0], WINDOW_MAX),
             h.clamp(WINDOW_MIN[1], WINDOW_MAX),
         ])
+    }
+
+    /// Échelle retenue, ramenée entre [`ZOOM_MIN`] et [`ZOOM_MAX`] (un fichier
+    /// modifié à la main ne rend pas l'interface illisible).
+    pub fn zoom_factor(&self) -> f32 {
+        if self.zoom.is_finite() {
+            self.zoom.clamp(ZOOM_MIN, ZOOM_MAX)
+        } else {
+            ZOOM_DEFAULT
+        }
     }
 
     /// Lit les préférences ; tout problème donne les réglages par défaut.
@@ -177,6 +213,8 @@ mod tests {
             register_path: Some(PathBuf::from("D:/Registre/registre.csv")),
             keys_checked_on: Some("2026-12-02".into()),
             keys_expired: 2,
+            zoom: 1.5,
+            single_key_shortcuts: false,
         };
         assert!(p.save(&path));
         assert_eq!(Preferences::load(&path), p);
@@ -204,6 +242,11 @@ mod tests {
         assert_eq!(p.k_min, 5, "absent : la recommandation");
         assert!(!p.register, "absent : pas de registre");
         assert_eq!(p.fiche, FicheTemplate::default());
+        assert_eq!(p.zoom, 1.0, "absent : taille normale");
+        assert!(
+            p.single_key_shortcuts,
+            "absent : touches d'une lettre activées"
+        );
         if let Some(d) = path.parent().and_then(Path::parent) {
             let _ = std::fs::remove_dir_all(d);
         }
@@ -251,6 +294,8 @@ mod tests {
             "register_path",
             "keys_checked_on",
             "keys_expired",
+            "zoom",
+            "single_key_shortcuts",
         ]
         .to_vec();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
@@ -268,6 +313,30 @@ mod tests {
             serde_json::json!({"organization": "", "legal_basis": "", "purpose": ""})
         );
         assert_eq!(value["register"], serde_json::Value::Bool(false));
+    }
+
+    #[test]
+    fn zoom_steps_by_ten_percent_between_80_and_200() {
+        assert_eq!(zoom_step(1.0, 1), 1.1);
+        assert_eq!(zoom_step(1.0, -1), 0.9);
+        assert_eq!(zoom_step(0.8, -1), ZOOM_MIN);
+        assert_eq!(zoom_step(2.0, 1), ZOOM_MAX);
+        // Dix pas depuis 100 % : 200 % ; les erreurs d'arrondi ne s'accumulent pas.
+        let mut z = 1.0;
+        for _ in 0..10 {
+            z = zoom_step(z, 1);
+        }
+        assert_eq!(z, 2.0);
+        assert_eq!(zoom_step(1.04, 1), 1.1);
+        assert_eq!(zoom_step(f32::NAN, 1), 1.1);
+        let p = |zoom| Preferences {
+            zoom,
+            ..Default::default()
+        };
+        assert_eq!(p(5.0).zoom_factor(), ZOOM_MAX);
+        assert_eq!(p(0.1).zoom_factor(), ZOOM_MIN);
+        assert_eq!(p(f32::INFINITY).zoom_factor(), 1.0);
+        assert_eq!(p(1.3).zoom_factor(), 1.3);
     }
 
     #[test]

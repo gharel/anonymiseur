@@ -513,3 +513,83 @@ fn apercu_des_images_analysees() {
         .collect();
     assert_eq!(masked, zones[0]);
 }
+
+// --- Longue lecture par OCR (plan 11.4) ---------------------------------------
+
+/// Avancement qui note les estimations et annule après `cancel_after` images lues.
+struct Watch {
+    calls: Arc<Mutex<Calls>>,
+    cancel_after: Option<usize>,
+    estimates: Mutex<Vec<std::time::Duration>>,
+}
+
+impl anon_engine::Progress for Watch {
+    fn step(&self, _done: usize, _total: usize, _label: &str) {}
+    fn cancelled(&self) -> bool {
+        self.cancel_after
+            .is_some_and(|n| self.calls.lock().unwrap().ocr >= n)
+    }
+    fn estimate(&self, remaining: std::time::Duration) {
+        self.estimates.lock().unwrap().push(remaining);
+    }
+}
+
+fn scanned_pack(pages: usize) -> InputFile {
+    let images = vec![image(WORDS); pages];
+    InputFile::new("scan.pack", join("Pages scannées.", &images))
+}
+
+#[test]
+fn longue_lecture_ocr_annoncee_une_fois() {
+    use anon_engine::{OCR_SAMPLE_PAGES, OCR_WARN_PAGES, ocr_estimate_label};
+    for (pages, announced) in [(OCR_WARN_PAGES, false), (OCR_WARN_PAGES + 5, true)] {
+        let (e, calls) = engine(false);
+        let watch = Watch {
+            calls: calls.clone(),
+            cancel_after: None,
+            estimates: Mutex::new(Vec::new()),
+        };
+        let a = e.analyze(
+            &[scanned_pack(pages)],
+            &AnalyzeOptions::default(),
+            &Session::new(),
+            &watch,
+        );
+        assert!(a.files[0].error.is_none());
+        assert_eq!(calls.lock().unwrap().ocr, pages);
+        let estimates = watch.estimates.lock().unwrap().len();
+        assert_eq!(estimates, usize::from(announced), "{pages} pages");
+    }
+    const { assert!(OCR_SAMPLE_PAGES < OCR_WARN_PAGES) };
+    // Une minute au moins, arrondi au-dessus, au singulier pour une minute.
+    let d = std::time::Duration::from_secs;
+    assert_eq!(
+        ocr_estimate_label(d(5)),
+        "Lecture des pages scannées : environ 1 minute"
+    );
+    assert_eq!(
+        ocr_estimate_label(d(121)),
+        "Lecture des pages scannées : environ 3 minutes"
+    );
+}
+
+/// Échap pendant une longue lecture : l'OCR s'arrête à l'image suivante, sans
+/// attendre la fin du fichier.
+#[test]
+fn longue_lecture_ocr_annulable_entre_deux_pages() {
+    let (e, calls) = engine(false);
+    let watch = Watch {
+        calls: calls.clone(),
+        cancel_after: Some(4),
+        estimates: Mutex::new(Vec::new()),
+    };
+    let a = e.analyze(
+        &[scanned_pack(30)],
+        &AnalyzeOptions::default(),
+        &Session::new(),
+        &watch,
+    );
+    assert!(a.cancelled);
+    assert!(matches!(a.files[0].error, Some(EngineError::Cancelled)));
+    assert_eq!(calls.lock().unwrap().ocr, 4);
+}

@@ -14,7 +14,10 @@ cargo test -p anon-core                                  # un seul crate
 cargo run -p anonymiseur                                 # lancer l'application
 uv run --project tools tools/make_examples.py            # régénérer les faux fichiers d'exemple
 uv run --project tools tools/import_charte.py            # régénérer assets/charte depuis design-skazy
+cargo run -p anonymiseur --release --example perf -- generer <dossier hors dépôt>   # gros fichiers fictifs (docs/PERFORMANCE.md)
 ```
+
+Mesures de performance (Windows, temps et mémoire maximale) : `.\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf` (`-Lite` pour l'édition Lite).
 
 Environnement Windows (PowerShell, à la racine) : `mupdf-sys` a besoin de libclang, sans LLVM installé.
 

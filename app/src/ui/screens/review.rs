@@ -99,11 +99,38 @@ pub fn active(st: &AnonymizeState) -> bool {
     st.analysis.is_some() && st.busy.is_none() && st.review.mode == VerifyMode::Document
 }
 
-/// Raccourcis de la file : S, P, M, V. Ignorés pendant une saisie, un menu ou
-/// une fenêtre ouverte.
+/// Zone de la file « À décider » à la dernière image (colonne de droite ou
+/// panneau au-dessus du texte) : les touches d'une lettre y agissent.
+fn queue_area_id() -> egui::Id {
+    egui::Id::unique("zone-file-a-decider")
+}
+
+/// Retient la zone de la file dessinée à cette image.
+fn remember_queue_area(ctx: &egui::Context, rect: Rect) {
+    ctx.data_mut(|d| d.insert_temp(queue_area_id(), rect));
+}
+
+/// Vrai si le focus clavier est sur un contrôle de la zone `area` (dernière
+/// image connue), ou nulle part : la page elle-même.
+pub fn focus_nowhere_or_in(ctx: &egui::Context, area: Option<Rect>) -> bool {
+    let Some(id) = ctx.memory(|m| m.focused()) else {
+        return true;
+    };
+    match (area, ctx.read_response(id)) {
+        (Some(a), Some(r)) => a.expand(0.5).contains_rect(r.rect),
+        _ => false,
+    }
+}
+
+/// Raccourcis de la file : S, P, M, V (WCAG 2.1.4). Ils n'agissent que si le
+/// focus est dans le document, dans la file « À décider » ou nulle part :
+/// jamais pendant une saisie, sur un autre contrôle, dans un menu ou une
+/// fenêtre ouverte, ni quand la préférence « Raccourcis d'une seule touche »
+/// est décochée.
 fn handle_keys(ui: &Ui, st: &mut AnonymizeState, session: &Session) {
     let ctx = ui.ctx();
-    if ctx.text_edit_focused()
+    if !st.review.single_keys
+        || ctx.text_edit_focused()
         || egui::Popup::is_any_open(ctx)
         || ctx.memory(|m| m.top_modal_layer().is_some())
     {
@@ -111,6 +138,10 @@ fn handle_keys(ui: &Ui, st: &mut AnonymizeState, session: &Session) {
     }
     let doc = st.review_document_name().unwrap_or_default();
     let in_text = document::has_focus(ctx, &doc);
+    let queue = ctx.data(|d| d.get_temp::<Rect>(queue_area_id()));
+    if !in_text && !focus_nowhere_or_in(ctx, queue) {
+        return;
+    }
     let (next, previous, mask, keep) = ctx.input_mut(|i| {
         (
             i.consume_key(Modifiers::NONE, Key::S),
@@ -901,6 +932,7 @@ impl ValueList {
 /// les listes se partagent le reste.
 fn queue_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
     let p = palette();
+    remember_queue_area(ui.ctx(), ui.max_rect());
     padded(ui, p.space(4), p.space(4), |ui| {
         let total_h = ui.available_height();
         let toggle_h = CONTROL_SM + p.space(4);
@@ -1400,7 +1432,7 @@ fn list_section(
 /// File « À décider » en panneau repliable (moins de 1280 px).
 fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
     let p = palette();
-    egui::Frame::new()
+    let panel = egui::Frame::new()
         .fill(p.surface)
         .stroke(Stroke::new(1.0, p.border))
         .corner_radius(radius(p.radius_lg))
@@ -1554,6 +1586,7 @@ fn queue_panel(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
                 list_section(ui, st, session, ValueList::Kept, Some(MASKED_LIST_MAX_H));
             }
         });
+    remember_queue_area(ui.ctx(), panel.response.rect);
 }
 
 #[cfg(test)]

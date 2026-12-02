@@ -451,6 +451,8 @@ pub struct ExpressReview {
     pub preview: bool,
     /// Choix de l'aperçu fait dans la fenêtre, à retenir dans les préférences.
     pub preview_chosen: Option<bool>,
+    /// Touches d'une seule lettre (M, V, S, P) actives : préférence du panneau F1.
+    pub single_keys: bool,
     /// Balise de chaque valeur cochée (celle que l'enregistrement produira).
     tags: HashMap<usize, Tag>,
     /// Choix fait dans la fenêtre, à traiter par l'application.
@@ -485,6 +487,7 @@ impl ExpressReview {
             reveal: true,
             preview: false,
             preview_chosen: None,
+            single_keys: true,
             outcome: ReviewOutcome::None,
         };
         r.current = r.queue().into_iter().find(|id| r.prepared.is_pending(*id));

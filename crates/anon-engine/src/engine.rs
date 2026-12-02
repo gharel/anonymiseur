@@ -19,6 +19,7 @@ use anon_dict::DictionaryDetector;
 use anon_replace::{Replacer, RestoreReport, Restorer};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::time::{Duration, Instant};
 
 /// Fichier à traiter : nom (avec extension, sans chemin) et contenu.
 #[derive(Clone, PartialEq, Eq)]
@@ -56,6 +57,27 @@ pub trait Progress: Sync {
     fn step(&self, done: usize, total: usize, label: &str);
     fn cancelled(&self) -> bool {
         false
+    }
+    /// Lecture par OCR de plus de [`OCR_WARN_PAGES`] images : durée restante
+    /// estimée sur les [`OCR_SAMPLE_PAGES`] premières (voir [`ocr_estimate_label`]).
+    fn estimate(&self, remaining: Duration) {
+        let _ = remaining;
+    }
+}
+
+/// Au-delà de ce nombre d'images à lire par OCR dans un fichier (pages
+/// scannées d'un PDF, le plus souvent), l'analyse annonce sa durée.
+pub const OCR_WARN_PAGES: usize = 20;
+/// Images lues avant d'estimer le débit de l'OCR.
+pub const OCR_SAMPLE_PAGES: usize = 3;
+/// « Lecture des pages scannées : environ 3 minutes » (une minute au moins,
+/// arrondi au-dessus).
+pub fn ocr_estimate_label(remaining: Duration) -> String {
+    let minutes = remaining.as_secs().div_ceil(60).max(1);
+    if minutes == 1 {
+        "Lecture des pages scannées : environ 1 minute".to_owned()
+    } else {
+        format!("Lecture des pages scannées : environ {minutes} minutes")
     }
 }
 
@@ -435,7 +457,7 @@ impl Engine {
             .ok_or(EngineError::Unsupported { extension: ext })
     }
 
-    fn load(&self, file: &InputFile) -> Result<Loaded, EngineError> {
+    fn load(&self, file: &InputFile, progress: &dyn Progress) -> Result<Loaded, EngineError> {
         let handler = self.handler_of(file)?;
         if file.bytes.is_empty() {
             return Err(EngineError::Empty);
@@ -447,7 +469,18 @@ impl Engine {
         let faces = |bytes: &[u8]| self.face_finder.as_deref().and_then(|f| f.faces(bytes));
         match self.image_processor.as_deref() {
             Some(p) => {
-                for m in &ex.media {
+                // Longue lecture : la durée est estimée sur les premières
+                // images, et l'annulation est vérifiée avant chacune.
+                let started = Instant::now();
+                let count = ex.media.len();
+                for (k, m) in ex.media.iter().enumerate() {
+                    if progress.cancelled() {
+                        return Err(EngineError::Cancelled);
+                    }
+                    if count > OCR_WARN_PAGES && k == OCR_SAMPLE_PAGES {
+                        let per_page = started.elapsed() / OCR_SAMPLE_PAGES as u32;
+                        progress.estimate(per_page.saturating_mul((count - k) as u32));
+                    }
                     match p.ocr(&m.bytes) {
                         Ok(page) => {
                             if !page.words.is_empty() && page.mean_confidence() < LOW_OCR_CONFIDENCE
@@ -672,6 +705,9 @@ impl Engine {
                     store.push(loaded.data);
                 }
                 Err(e) => {
+                    // Annulée pendant la lecture d'un fichier (OCR) : les
+                    // suivants ne sont pas lus.
+                    cancelled |= matches!(e, EngineError::Cancelled);
                     files.push(FileAnalysis {
                         name: name.clone(),
                         blocks: 0,
@@ -696,7 +732,10 @@ impl Engine {
     }
 
     /// Analyse un lot de fichiers. Un fichier illisible n'interrompt pas les
-    /// autres ; l'annulation est vérifiée avant chaque fichier.
+    /// autres ; l'annulation est vérifiée avant chaque fichier et avant chaque
+    /// image lue par OCR. Les fichiers sont lus l'un après l'autre : une
+    /// lecture sur plusieurs fils a été mesurée sans gain suffisant
+    /// (docs/PERFORMANCE.md).
     pub fn analyze(
         &self,
         files: &[InputFile],
@@ -706,7 +745,7 @@ impl Engine {
     ) -> Analysis {
         let names = files.iter().map(|f| f.name.clone()).collect();
         let load = |i: usize| match files.get(i) {
-            Some(f) => self.load(f),
+            Some(f) => self.load(f, progress),
             None => Err(EngineError::Cancelled),
         };
         self.analyze_with(names, &load, opts, session, progress)

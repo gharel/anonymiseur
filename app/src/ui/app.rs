@@ -108,6 +108,10 @@ pub const TAGGED_PASTE_DOCUMENT: &str = "L'ajouter comme document";
 const CANCEL_FOCUSED: &str = "focus-annuler-confirmation";
 /// Largeur du logo dans l'en-tête.
 const LOGO_W: f32 = 110.0;
+/// En deçà de cette largeur (points), atteinte seulement avec le zoom (la
+/// fenêtre ne descend pas sous 900 points à 100 %), le logo de l'en-tête laisse
+/// sa place aux étapes d'un dossier ouvert.
+const LOGO_HIDDEN_BELOW_W: f32 = prefs::WINDOW_MIN[0];
 /// Hauteur d'une ligne du panneau des raccourcis (touche et écart).
 const SHORTCUT_ROW_H: f32 = 40.0;
 /// Largeur de la colonne des touches du panneau des raccourcis.
@@ -603,6 +607,7 @@ impl AnonApp {
             global_hotkeys: self.prefs.clipboard_hotkeys && !self.org.hotkeys_forbidden(),
             hotkeys_fixed: self.org.hotkeys_forbidden(),
             key_open: self.deanonymize.is_unlocked(),
+            zoom_percent: pal::zoom_percent(self.prefs.zoom_factor()),
         }
     }
 
@@ -658,8 +663,11 @@ impl AnonApp {
     fn track_prefs(&mut self, ctx: &egui::Context) {
         self.prefs.recipient = self.workspace.recipient;
         self.track_dossier_prefs();
+        // Taille à l'échelle 100 % : la fenêtre rouverte ne grandit ni ne
+        // rétrécit avec le zoom.
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
-            self.prefs.window = Some([r.width(), r.height()]);
+            let z = ctx.zoom_factor();
+            self.prefs.window = Some([r.width() * z, r.height() * z]);
         }
         let changed = Preferences {
             window: self.saved_prefs.window,
@@ -1055,6 +1063,22 @@ impl AnonApp {
     /// Raccourcis clavier de cette image.
     fn run_commands(&mut self, commands: Vec<Command>, fx: &mut Vec<Effect>) {
         for c in commands {
+            // Taille de l'interface : partout, même une fenêtre ouverte.
+            match c {
+                Command::ZoomIn => {
+                    self.zoom_by(1);
+                    continue;
+                }
+                Command::ZoomOut => {
+                    self.zoom_by(-1);
+                    continue;
+                }
+                Command::ZoomReset => {
+                    self.prefs.zoom = prefs::ZOOM_DEFAULT;
+                    continue;
+                }
+                _ => {}
+            }
             if self.tagged_paste.is_some() {
                 // Fenêtre modale : Échap la ferme sans rien ajouter.
                 if c == Command::Back {
@@ -1145,6 +1169,7 @@ impl AnonApp {
                 Command::Undo => fx.push(Effect::Undo),
                 Command::Redo => fx.push(Effect::Redo),
                 Command::Find => fx.push(Effect::Find),
+                Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {}
             }
         }
     }
@@ -2295,6 +2320,7 @@ suivante.",
         let recipient = self.workspace.recipient.label();
         let chip_name = format!("Objectif et destinataire : {goal} · {recipient}");
         let narrow = ui.ctx().content_rect().width() < CHIP_COMPACT_W;
+        let logo_shown = !in_folder || ui.ctx().content_rect().width() >= LOGO_HIDDEN_BELOW_W;
         Panel::top("entete")
             .exact_size(HEADER_H)
             .resizable(false)
@@ -2335,7 +2361,8 @@ suivante.",
                 } else {
                     p.space(4)
                 };
-                let left_edge = full.min.x + LOGO_W + after_logo;
+                let logo_w = if logo_shown { LOGO_W } else { 0.0 };
+                let left_edge = full.min.x + logo_w + after_logo;
                 let room = |w: f32| full.max.x - w - p.space(4) - left_edge;
                 let first = usize::from(narrow);
                 let chosen = variants
@@ -2351,11 +2378,13 @@ suivante.",
                     2.0 * CONTROL_MD + gap
                 };
                 ui.horizontal_centered(|ui| {
-                    ui.add(
-                        egui::Image::new(logo)
-                            .fit_to_exact_size(vec2(LOGO_W, 36.0))
-                            .alt_text("Skazy Formation"),
-                    );
+                    if logo_shown {
+                        ui.add(
+                            egui::Image::new(logo)
+                                .fit_to_exact_size(vec2(LOGO_W, 36.0))
+                                .alt_text("Skazy Formation"),
+                        );
+                    }
                     if crate::moteur::EDITION_LITE {
                         ui.add_space(LITE_PILL_GAP);
                         ui.add(Badge::warning(LITE_PILL).tiny())
@@ -2806,7 +2835,8 @@ suivante.",
                 // Petite fenêtre : la liste défile, le titre et « Fermer » restent.
                 let groups = shortcuts::help_groups();
                 let list_h = (ui.ctx().content_rect().height() - SHORTCUTS_CHROME_H).max(160.0);
-                let content_h = shortcuts::help_line_count() as f32 * SHORTCUT_ROW_H;
+                // Lignes, plus la case « Raccourcis d'une seule touche ».
+                let content_h = (shortcuts::help_line_count() + 1) as f32 * SHORTCUT_ROW_H;
                 ScrollArea::vertical()
                     .id_salt("defilement-raccourcis")
                     .max_height(list_h)
@@ -2844,6 +2874,20 @@ suivante.",
                                         .wrap(),
                                     );
                                 });
+                            }
+                            // Les touches d'une lettre se désactivent ici (WCAG 2.1.4).
+                            if group.title == shortcuts::GROUP_VERIFY {
+                                let mut on = self.prefs.single_key_shortcuts;
+                                if super::widgets::checkbox::toggle(
+                                    ui,
+                                    &mut on,
+                                    shortcuts::SINGLE_KEY_LABEL,
+                                )
+                                .on_hover_text(shortcuts::SINGLE_KEY_HINT)
+                                .changed()
+                                {
+                                    self.prefs.single_key_shortcuts = on;
+                                }
                             }
                         }
                     });
@@ -3183,6 +3227,26 @@ suivante.",
             }
             A::Clipboard(a) => self.express_run(a),
             A::GlobalHotkeys(on) => self.set_global_hotkeys(on),
+            A::Zoom(steps) => self.zoom_by(steps),
+            A::ZoomReset => self.prefs.zoom = prefs::ZOOM_DEFAULT,
+        }
+    }
+
+    /// Agrandit (`steps` positif) ou réduit toute l'interface, entre 80 % et
+    /// 200 % ; l'échelle est appliquée à l'image suivante et retenue.
+    fn zoom_by(&mut self, steps: i32) {
+        self.prefs.zoom = prefs::zoom_step(self.prefs.zoom_factor(), steps);
+    }
+
+    /// Applique l'échelle choisie au contexte (effective à l'image suivante).
+    /// Le zoom intégré d'egui est coupé : il ignore les bornes et les préférences.
+    fn apply_zoom(&mut self, ctx: &egui::Context) {
+        if ctx.options(|o| o.zoom_with_keyboard) {
+            ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        }
+        let zoom = self.prefs.zoom_factor();
+        if (ctx.zoom_factor() - zoom).abs() > f32::EPSILON {
+            ctx.set_zoom_factor(zoom);
         }
     }
 
@@ -3276,6 +3340,7 @@ suivante.",
     pub fn show(&mut self, ui: &mut Ui) {
         self.now = ui.input(|i| i.time);
         self.apply_theme(ui.ctx());
+        self.apply_zoom(ui.ctx());
         theme::sync(ui);
         let p = palette();
         self.poll();
@@ -3318,6 +3383,7 @@ suivante.",
             .frame(Frame::new().fill(p.page))
             .show(ui, |ui| {
                 if in_document {
+                    self.anonymize.review.single_keys = self.prefs.single_key_shortcuts;
                     screens::review::show(ui, &mut self.anonymize, &self.session);
                     return;
                 }

@@ -7,7 +7,8 @@
 #     packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-macos-arm64
 #     packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-Lite-macos-x64 Lite
 #
-# Variables : VERSION (sinon lue dans Cargo.toml), MACOSX_DEPLOYMENT_TARGET (défaut 13.4).
+# Variables : VERSION (sinon lue dans Cargo.toml), MACOSX_DEPLOYMENT_TARGET (défaut 13.4),
+# CODESIGN_IDENTITY (identité Developer ID ; absente : signature ad hoc).
 # Non vérifié sur un Mac au moment de l'écriture : exécuté par .github/workflows/release.yml.
 set -euo pipefail
 
@@ -72,9 +73,17 @@ for taille in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Anonymiseur.icns"
 
-# Signature ad hoc du paquet entier (pas de certificat Apple) : obligatoire sur Apple Silicon
-# une fois le paquet modifié. Gatekeeper affichera tout de même l'avertissement (README).
-codesign --force --deep --sign - "$app"
+# Signature. Avec CODESIGN_IDENTITY (identité « Developer ID Application » du trousseau,
+# posée par release.yml quand les secrets Apple existent) : runtime renforcé et horodatage,
+# exigés par la notarisation (docs/SIGNATURE.md). Sinon, signature ad hoc du paquet entier :
+# obligatoire sur Apple Silicon une fois le paquet modifié, et Gatekeeper affichera tout de
+# même l'avertissement (README).
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$CODESIGN_IDENTITY"     "$app/Contents/MacOS/Anonymiseur"
+  codesign --force --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$app"
+else
+  codesign --force --deep --sign - "$app"
+fi
 codesign --verify --deep --strict "$app"
 
 # Archive : ditto garde les attributs étendus et la structure du paquet.

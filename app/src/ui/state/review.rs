@@ -213,6 +213,8 @@ pub struct Review {
     pub search: String,
     /// Aperçu « Ce que l'IA verra » : le texte avec ses balises, en lecture seule.
     pub preview: bool,
+    /// Touches d'une seule lettre (M, V, S, P) actives : préférence du panneau F1.
+    pub single_keys: bool,
     /// Vue du document `doc`, et ce qu'une décision y a rendu périmé.
     view: Option<(usize, DocumentView)>,
     dirty: Dirty,
@@ -242,6 +244,7 @@ impl Default for Review {
             show_images: None,
             search: String::new(),
             preview: false,
+            single_keys: true,
             view: None,
             dirty: Dirty::Clean,
             pending_blocks: Vec::new(),

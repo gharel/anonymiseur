@@ -33,8 +33,8 @@ pub use analysis::{
 pub use document::{DocBlock, DocumentView, Span};
 pub use engine::{
     AnonymizeOptions, Anonymized, Engine, EngineBuilder, FILE_NAME_PART, FaceFinder, FileReport,
-    HandlerLookup, InputFile, NoProgress, Progress, Restored, RestoredMark, masked_file_name,
-    output_file_name,
+    HandlerLookup, InputFile, NoProgress, OCR_SAMPLE_PAGES, OCR_WARN_PAGES, Progress, Restored,
+    RestoredMark, masked_file_name, ocr_estimate_label, output_file_name,
 };
 pub use error::{EngineError, Leak};
 pub use evaluation::{

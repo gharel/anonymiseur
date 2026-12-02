@@ -10,6 +10,16 @@ name: Release
 # tools/ort/SHA256SUMS : le dépôt microsoft/onnxruntime, dont tools/build-ort.ps1 compile les
 # sources, est introuvable sur GitHub depuis novembre 2026. La compilation reste le repli.
 # Lancé à la main (workflow_dispatch), le workflow construit et teste tout sans rien publier.
+#
+# Signature (docs/SIGNATURE.md) : préparée, active seulement quand ses secrets existent.
+#   Windows : WINDOWS_CERT_PFX (certificat .pfx en base64) et WINDOWS_CERT_PASSWORD ;
+#             Authenticode par signtool, horodatage RFC 3161, avant le calcul des empreintes.
+#   macOS   : APPLE_CERT_P12 (certificat Developer ID Application .p12 en base64),
+#             APPLE_CERT_PASSWORD, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (mot de passe
+#             d'application) ; codesign avec le runtime renforcé, notarytool, stapler.
+# Sans ces secrets, rien ne change : exécutables Windows non signés, signature ad hoc sous macOS.
+# Un secret ne se teste pas dans `if:` : sa présence passe par une variable d'environnement
+# de tâche (SIGNER_WINDOWS, SIGNER_MACOS) ; sa valeur n'est donnée qu'à l'étape qui l'utilise.
 
 on:
   push:
@@ -36,6 +46,8 @@ jobs:
     # Visual Studio 2022 requis par tools/build-ort.ps1 ; windows-latest n'a que Visual Studio 2026.
     runs-on: windows-2022
     timeout-minutes: 300
+    env:
+      SIGNER_WINDOWS: ${{ secrets.WINDOWS_CERT_PFX != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +122,39 @@ jobs:
           cargo test -p anonymiseur --release --locked --target-dir target-dist --test moteur
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Avant l'envoi des exécutables : les empreintes SHA-256 de la publication sont
+      # calculées sur les fichiers signés. Le certificat n'existe sur le disque que le
+      # temps de l'étape ; ni lui ni son mot de passe ne sont affichés.
+      - name: Signer les exécutables (Authenticode)
+        if: env.SIGNER_WINDOWS == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          # Serveur d'horodatage RFC 3161 de l'autorité qui a délivré le certificat.
+          TIMESTAMP_URL: http://timestamp.digicert.com
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pfx = Join-Path $env:RUNNER_TEMP "signature.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw "signtool.exe introuvable." }
+            foreach ($exe in @("dist\Anonymiseur.exe", "dist\Anonymiseur-Lite.exe")) {
+              & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD `
+                /tr $env:TIMESTAMP_URL /td SHA256 /d "Anonymiseur" /du "https://gharel.github.io/anonymiseur/" $exe | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "Échec de la signature de $exe" }
+              & $signtool.FullName verify /pa /tw $exe | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "Signature ou horodatage invalide : $exe" }
+              Write-Host "Signé et horodaté : $exe"
+            }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+          # Les exécutables ont changé : DLL revérifiées, dist\SHA256SUMS recalculé.
+          ./tools/build-release.ps1 -CheckOnly
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x64
@@ -124,6 +169,7 @@ jobs:
     timeout-minutes: 120
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.4"
+      SIGNER_MACOS: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_CERT_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -150,11 +196,67 @@ jobs:
       - name: Tester l'IA
         run: cargo test -p anonymiseur --release --locked --test moteur
 
+      # Certificat Developer ID dans un trousseau temporaire : bundle.sh signe alors avec
+      # cette identité (CODESIGN_IDENTITY) au lieu de la signature ad hoc.
+      - name: Certificat Developer ID
+        if: env.SIGNER_MACOS == 'true'
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          trousseau="$RUNNER_TEMP/signature.keychain-db"
+          mdp_trousseau="$(openssl rand -hex 24)"
+          echo "::add-mask::$mdp_trousseau"
+          p12="$RUNNER_TEMP/signature.p12"
+          printf '%s' "$APPLE_CERT_P12" | base64 --decode > "$p12"
+          security create-keychain -p "$mdp_trousseau" "$trousseau"
+          security set-keychain-settings -lut 21600 "$trousseau"
+          security unlock-keychain -p "$mdp_trousseau" "$trousseau"
+          security import "$p12" -k "$trousseau" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign > /dev/null
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$mdp_trousseau" "$trousseau" > /dev/null
+          security list-keychains -d user -s "$trousseau" $(security list-keychains -d user | tr -d '"')
+          identite="$(security find-identity -v -p codesigning "$trousseau" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identite" ]; then
+            echo "::error::Aucune identité « Developer ID Application » dans le certificat."
+            exit 1
+          fi
+          echo "CODESIGN_IDENTITY=$identite" >> "$GITHUB_ENV"
+          echo "SIGNATURE_KEYCHAIN=$trousseau" >> "$GITHUB_ENV"
+
       # Sur une étiquette, la version vient de l'étiquette ; lancé à la main, de Cargo.toml.
       - name: Paquet .app
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
           packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-macos-arm64
+
+      # Notarisation de l'archive, ticket agrafé au paquet, archive refaite avec le ticket.
+      - name: Notariser
+        if: env.SIGNER_MACOS == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          app="dist/Anonymiseur.app"
+          archive="dist/Anonymiseur-macos-arm64.zip"
+          resultat="$(xcrun notarytool submit "$archive" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
+          echo "$resultat" | jq '{id, status}'
+          if ! echo "$resultat" | jq -e '.status == "Accepted"' > /dev/null; then
+            echo "::error::Notarisation refusée : voir xcrun notarytool log avec l'identifiant ci-dessus."
+            exit 1
+          fi
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose "$app"
+          rm -f "$archive"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+
+      - name: Retirer le trousseau temporaire
+        if: always() && env.SIGNER_MACOS == 'true'
+        run: |
+          if [ -n "${SIGNATURE_KEYCHAIN:-}" ]; then security delete-keychain "$SIGNATURE_KEYCHAIN" || true; fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -168,6 +270,7 @@ jobs:
     timeout-minutes: 120
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.4"
+      SIGNER_MACOS: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_CERT_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,10 +286,66 @@ jobs:
       - name: Construire
         run: cargo build -p anonymiseur --release --locked --no-default-features
 
+      # Certificat Developer ID dans un trousseau temporaire : bundle.sh signe alors avec
+      # cette identité (CODESIGN_IDENTITY) au lieu de la signature ad hoc.
+      - name: Certificat Developer ID
+        if: env.SIGNER_MACOS == 'true'
+        env:
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          trousseau="$RUNNER_TEMP/signature.keychain-db"
+          mdp_trousseau="$(openssl rand -hex 24)"
+          echo "::add-mask::$mdp_trousseau"
+          p12="$RUNNER_TEMP/signature.p12"
+          printf '%s' "$APPLE_CERT_P12" | base64 --decode > "$p12"
+          security create-keychain -p "$mdp_trousseau" "$trousseau"
+          security set-keychain-settings -lut 21600 "$trousseau"
+          security unlock-keychain -p "$mdp_trousseau" "$trousseau"
+          security import "$p12" -k "$trousseau" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign > /dev/null
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$mdp_trousseau" "$trousseau" > /dev/null
+          security list-keychains -d user -s "$trousseau" $(security list-keychains -d user | tr -d '"')
+          identite="$(security find-identity -v -p codesigning "$trousseau" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identite" ]; then
+            echo "::error::Aucune identité « Developer ID Application » dans le certificat."
+            exit 1
+          fi
+          echo "CODESIGN_IDENTITY=$identite" >> "$GITHUB_ENV"
+          echo "SIGNATURE_KEYCHAIN=$trousseau" >> "$GITHUB_ENV"
+
       - name: Paquet .app
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
           packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-Lite-macos-x64 Lite
+
+      # Notarisation de l'archive, ticket agrafé au paquet, archive refaite avec le ticket.
+      - name: Notariser
+        if: env.SIGNER_MACOS == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          app="dist/Anonymiseur Lite.app"
+          archive="dist/Anonymiseur-Lite-macos-x64.zip"
+          resultat="$(xcrun notarytool submit "$archive" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
+          echo "$resultat" | jq '{id, status}'
+          if ! echo "$resultat" | jq -e '.status == "Accepted"' > /dev/null; then
+            echo "::error::Notarisation refusée : voir xcrun notarytool log avec l'identifiant ci-dessus."
+            exit 1
+          fi
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose "$app"
+          rm -f "$archive"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+
+      - name: Retirer le trousseau temporaire
+        if: always() && env.SIGNER_MACOS == 'true'
+        run: |
+          if [ -n "${SIGNATURE_KEYCHAIN:-}" ]; then security delete-keychain "$SIGNATURE_KEYCHAIN" || true; fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -202,6 +361,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      SIGNER_WINDOWS: ${{ secrets.WINDOWS_CERT_PFX != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
+      SIGNER_MACOS: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_CERT_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -216,7 +378,17 @@ jobs:
           {
             echo "Page de téléchargement : https://gharel.github.io/anonymiseur/"
             echo
-            echo "Exécutables non signés : voir la section « Premier lancement » du README."
+            if [ "$SIGNER_WINDOWS" = "true" ]; then
+              echo "Windows : exécutables signés (Authenticode, horodatés)."
+            else
+              echo "Windows : exécutables non signés, voir la section « Premier lancement » du README."
+            fi
+            echo
+            if [ "$SIGNER_MACOS" = "true" ]; then
+              echo "macOS : paquets signés (Developer ID) et notarisés par Apple."
+            else
+              echo "macOS : paquets non notarisés, voir la section « Premier lancement » du README."
+            fi
             echo
             echo "| Fichier | SHA-256 |"
             echo "|---|---|"

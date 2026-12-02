@@ -73,7 +73,7 @@ Sur macOS avec processeur Intel, seule l'édition Lite est prévue.
 
 ## Premier lancement
 
-L'exécutable n'est pas signé. Votre système l'affichera avec un avertissement : c'est attendu.
+L'exécutable n'est pas signé. Votre système l'affichera avec un avertissement : c'est attendu. La signature est préparée dans la publication ; ses options, son coût et ses démarches sont décrits dans [docs/SIGNATURE.md](docs/SIGNATURE.md).
 
 - **Windows** : à l'avertissement SmartScreen, cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ». Si Smart App Control bloque le fichier, faites un clic droit sur le fichier, Propriétés, cochez « Débloquer », puis validez.
 - **macOS 15 et suivants** : ouvrez Réglages Système, Confidentialité et sécurité, puis cliquez sur « Ouvrir quand même » à côté du message concernant l'application.
@@ -86,7 +86,8 @@ L'exécutable n'est pas signé. Votre système l'affichera avec un avertissement
 - **L'OCR lit mal l'écriture manuscrite**, et le détecteur de visages peut manquer un visage de profil ou caché. Sur un scan ou une photo, vérifiez le résultat à l'œil.
 - **Casse des variantes.** Si une valeur apparaît sous une variante de casse, la restauration la remet sous sa forme canonique, pas sous la casse d'origine.
 - **Noms de feuilles de tableur.** Une feuille dont le nom contient une valeur masquée (« Suivi Dupont ») est renommée : la balise y est écrite sans crochets, qu'Excel interdit (« Suivi NOM_1 »), en 31 caractères au plus, et un nom déjà pris reçoit un suffixe (« NOM_1 (2) »). Les formules, les noms définis, les graphiques, les liens internes et les tableaux croisés qui citent la feuille suivent, ainsi que les références OpenDocument ; la restauration redonne le nom d'origine. Un nom défini (une plage nommée) qui contient lui-même une valeur n'est pas renommé : la vérification finale bloque alors le classeur.
-- **Ce qui n'a pas été vérifié.** L'application n'a pas été testée sur macOS. Les fichiers Word, Excel et PowerPoint produits n'ont pas été ouverts dans Microsoft Office lui-même : ils ont été relus avec des bibliothèques tierces (python-docx, openpyxl, python-pptx). Le glisser-déposer réel et les lecteurs d'écran n'ont pas non plus été vérifiés.
+- **Ce qui n'a pas été vérifié.** L'application n'a pas été testée sur macOS. Les fichiers Word, Excel et PowerPoint produits n'ont pas été ouverts dans Microsoft Office lui-même : ils ont été relus avec des bibliothèques tierces (python-docx, openpyxl, python-pptx), et la CI fait ouvrir ceux des exemples par LibreOffice. Le glisser-déposer réel et les lecteurs d'écran n'ont pas non plus été vérifiés : les recettes à dérouler avant chaque version sont [docs/RECETTE-WINDOWS.md](docs/RECETTE-WINDOWS.md) (avec NVDA) et [docs/RECETTE-MACOS.md](docs/RECETTE-MACOS.md) (avec VoiceOver).
+- **Gros fichiers.** Mesures sur un PDF de 100 pages, un classeur de 100 000 lignes et un document Word de 200 pages : [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Un PDF de 100 pages ou un document Word de 200 pages demande une à deux minutes ; un classeur, davantage, car son temps croît comme le carré de son nombre de lignes : 2 à 3 minutes pour 5 000 lignes, plusieurs heures pour 100 000. Avant une longue lecture de pages scannées, l'analyse annonce sa durée (« Lecture des pages scannées : environ 3 minutes ») ; Échap l'arrête entre deux pages.
 
 Détails sur les données et leur protection : [CONFIDENTIALITE.md](CONFIDENTIALITE.md).
 
@@ -106,21 +107,25 @@ Le bouton « Essayer avec des exemples » charge en un clic de faux fichiers, en
 | Ctrl+Z | Annuler une décision ou une correction |
 | Ctrl+Y ou Ctrl+Maj+Z | Rétablir |
 | Ctrl+F | Rechercher dans le document ou le tableau |
-| M, V | Masquer, laisser visible la valeur à décider |
-| S, P | Valeur à décider suivante, précédente |
+| M, V | Masquer, laisser visible la valeur à décider (dans le document ou la file « À décider ») |
+| S, P | Valeur à décider suivante, précédente (idem) |
 | ← → ↑ ↓, Espace | Parcourir les valeurs du texte ou du tableau, les masquer ou les laisser visibles |
 | Maj+← → | Étendre la sélection d'un mot, pour la masquer partout |
+| Ctrl+plus, Ctrl+moins, Ctrl+molette | Agrandir ou réduire toute l'interface, de 80 % à 200 % |
+| Ctrl+0 | Revenir à la taille normale |
 | Ctrl+Alt+M | Masquer le texte copié, même application en arrière-plan |
 | Ctrl+Alt+R | Restaurer le texte copié, même application en arrière-plan |
-| F1 | Afficher les raccourcis, en trois groupes : « Partout », « Pendant la vérification », « Depuis une autre application » (aussi en pied de page) |
+| F1 | Afficher les raccourcis, en quatre groupes : « Partout », « Pendant la vérification », « Taille de l'affichage », « Depuis une autre application » (aussi en pied de page) |
 
 Aucune touche n'est dessinée sur les boutons : le raccourci d'un bouton est dans son infobulle (« Voir le bilan (Ctrl+Entrée) »). Les étapes se cliquent dans l'en-tête.
+
+Les touches d'une seule lettre (M, V, S, P) n'agissent que si le focus est dans le document ou dans la file « À décider », jamais dans un champ ni sur un autre bouton. La case « Raccourcis d'une seule touche » du panneau F1 les désactive, par exemple avec un lecteur d'écran (critère 2.1.4 des WCAG).
 
 Sous macOS, Cmd remplace Ctrl, et Option remplace Alt.
 
 ## Thème et préférences
 
-Le bouton en haut à droite choisit le thème : Système (par défaut, suit le réglage de l'ordinateur), Clair ou Sombre. Le thème, le dernier destinataire, la taille de la fenêtre et l'activation des raccourcis du presse-papiers sont retenus d'une session à l'autre dans un petit fichier `preferences.json` du dossier de configuration (`%APPDATA%\Anonymiseur` sous Windows, `~/Library/Application Support/Anonymiseur` sous macOS). Ce fichier ne contient aucun chemin de fichier ni aucun contenu de vos documents.
+Le bouton en haut à droite choisit le thème : Système (par défaut, suit le réglage de l'ordinateur), Clair ou Sombre. Le thème, le dernier destinataire, la taille de la fenêtre, la taille de l'interface (zoom), l'activation des raccourcis du presse-papiers et celle des touches d'une seule lettre sont retenus d'une session à l'autre dans un petit fichier `preferences.json` du dossier de configuration (`%APPDATA%\Anonymiseur` sous Windows, `~/Library/Application Support/Anonymiseur` sous macOS). Ce fichier ne contient aucun chemin de fichier ni aucun contenu de vos documents.
 
 ## Compiler depuis les sources
 

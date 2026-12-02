@@ -16,6 +16,17 @@
 //! occurrence structurelle n'en compense qu'une, donc une occurrence de contenu
 //! (texte, attribut hors liste, cache de tableau croisé, valeur d'une cellule
 //! OpenDocument) reste toujours comptée. Toute anomalie de lecture ne retire rien.
+//!
+//! Les codes de langue et de pays sont crédités de la même façon, dans leur
+//! propre liste fermée ([`LANGUAGE_ATTRIBUTES`], [`LANGUAGE_VAL_ELEMENTS`],
+//! [`LANGUAGE_TEXT_ELEMENTS`]) et seulement s'ils ont la forme d'un code
+//! (`en-US`, `fr`, `FR`) : un lieu validé « US » était trouvé dans
+//! `w:eastAsia="en-US"` et bloquait tout document Word ou PowerPoint.
+//!
+//! Enfin, la valeur d'une cellule de texte d'un classeur à chaînes partagées
+//! (`<c t="s"><v>12</v></c>`, tous ceux d'Excel) n'est que le rang de sa
+//! chaîne dans `xl/sharedStrings.xml` : un âge validé « 12 » y était trouvé.
+//! Elle est créditée ; celle d'une cellule numérique reste comptée.
 
 use anon_core::Tag;
 use anon_office::{MAX_ENTRIES, MAX_ENTRY_UNCOMPRESSED, MAX_TOTAL_UNCOMPRESSED};
@@ -262,6 +273,50 @@ const STRUCTURAL_VAL_ELEMENTS: &[&str] = &[
     "bubbleScale",
 ];
 
+/// Attributs (nom local) dont la valeur est un code de langue, de pays ou
+/// d'écriture : `lang` et `altLang` de DrawingML, `xml:lang`, `fo:language`,
+/// `fo:country` et leurs variantes d'OpenDocument.
+const LANGUAGE_ATTRIBUTES: &[&str] = &[
+    "lang",
+    "altLang",
+    "language",
+    "country",
+    "script",
+    "language-asian",
+    "country-asian",
+    "script-asian",
+    "language-complex",
+    "country-complex",
+    "script-complex",
+    "rfc-language-tag",
+    "rfc-language-tag-asian",
+    "rfc-language-tag-complex",
+];
+
+/// Éléments (nom local) de WordprocessingML dont les attributs de
+/// [`LANGUAGE_VAL_ATTRIBUTES`] sont des codes de langue (`<w:lang>`,
+/// `<w:themeFontLang>`).
+const LANGUAGE_VAL_ELEMENTS: &[&str] = &["lang", "themeFontLang"];
+/// Attributs des éléments de [`LANGUAGE_VAL_ELEMENTS`] : langue latine,
+/// d'Asie orientale, bidirectionnelle.
+const LANGUAGE_VAL_ATTRIBUTES: &[&str] = &["val", "eastAsia", "bidi"];
+/// Éléments (nom local) dont le texte est un code de langue
+/// (`<dc:language>` des propriétés du document).
+const LANGUAGE_TEXT_ELEMENTS: &[&str] = &["language"];
+/// Nom donné, dans la pile des éléments, à une cellule de tableur dont la
+/// valeur est le rang d'une chaîne partagée (`<c t="s">`).
+const SHARED_STRING_CELL: &str = "c[t=s]";
+/// Élément de la valeur d'une cellule de tableur.
+const CELL_VALUE_ELEMENT: &str = "v";
+
+/// Longueur maximale d'un code de langue (BCP 47 : langue, écriture, pays).
+const MAX_LANGUAGE_TAG_CHARS: usize = 16;
+/// Longueur maximale de la sous-étiquette de langue (`x`, `fr`, `haw`).
+const MAX_LANGUAGE_SUBTAG_CHARS: usize = 3;
+/// Longueur d'une sous-étiquette d'écriture (`Latn`, `Hans`) ou du `none` de
+/// `x-none`.
+const SCRIPT_SUBTAG_CHARS: usize = 4;
+
 /// Éléments (nom local) dont le texte est structurel : ancrage d'un dessin
 /// dans une feuille, statistiques du document (`docProps/app.xml`).
 const STRUCTURAL_TEXT_ELEMENTS: &[&str] = &[
@@ -309,15 +364,62 @@ fn structural_value(s: &str) -> bool {
             .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase() || "$:.,;-+% ".contains(c))
 }
 
+/// Vrai pour un code de langue ou de pays (BCP 47, `_` accepté) : une
+/// sous-étiquette de langue d'une à trois lettres, puis des sous-étiquettes
+/// d'écriture (quatre lettres) ou de pays (deux lettres ou trois chiffres) ;
+/// un code de pays seul (`fo:country="US"`) est une sous-étiquette de deux
+/// lettres. `Dupont` n'en est pas un.
+fn language_tag(s: &str) -> bool {
+    let s = s.trim();
+    if s.is_empty() || s.len() > MAX_LANGUAGE_TAG_CHARS {
+        return false;
+    }
+    let letters = |p: &str| p.chars().all(|c| c.is_ascii_alphabetic());
+    let region = |p: &str| {
+        (p.len() == 2 && letters(p)) || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit()))
+    };
+    let mut parts = s.split(['-', '_']);
+    let first_ok = parts
+        .next()
+        .is_some_and(|p| (1..=MAX_LANGUAGE_SUBTAG_CHARS).contains(&p.len()) && letters(p));
+    first_ok && parts.all(|p| region(p) || (p.len() == SCRIPT_SUBTAG_CHARS && letters(p)))
+}
+
+/// Nom d'un élément ouvert, pour la pile : [`SHARED_STRING_CELL`] pour une
+/// cellule de texte à chaîne partagée, le nom local sinon.
+fn stack_name(e: &BytesStart<'_>) -> String {
+    let name = local_name(e.name().as_ref()).to_string();
+    let shared = name == "c"
+        && e.attributes()
+            .with_checks(false)
+            .flatten()
+            .any(|a| local_name(a.key.as_ref()) == "t" && &*a.value == "s");
+    if shared {
+        SHARED_STRING_CELL.to_string()
+    } else {
+        name
+    }
+}
+
 fn local_name(name: &str) -> &str {
     name.rsplit_once(':').map_or(name, |(_, l)| l)
 }
 
 /// Occurrences structurelles d'un texte, ajoutées au compte de la partie.
 fn credit(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, text: &str) {
-    if !structural_value(text) {
-        return;
+    if structural_value(text) {
+        credit_matches(counts, replacer, text);
     }
+}
+
+/// Occurrences d'un code de langue, ajoutées au compte de la partie.
+fn credit_language(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, text: &str) {
+    if language_tag(text) {
+        credit_matches(counts, replacer, text);
+    }
+}
+
+fn credit_matches(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, text: &str) {
     for m in replacer.matches(text) {
         let n = counts.entry(m.tag).or_insert(0);
         *n = n.saturating_add(1);
@@ -330,11 +432,18 @@ fn credit_attributes(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, e: &
         let key = local_name(attr.key.as_ref());
         let structural = STRUCTURAL_ATTRIBUTES.contains(&key)
             || (key == "val" && STRUCTURAL_VAL_ELEMENTS.contains(&element.as_str()));
-        if !structural {
+        let language = LANGUAGE_ATTRIBUTES.contains(&key)
+            || (LANGUAGE_VAL_ATTRIBUTES.contains(&key)
+                && LANGUAGE_VAL_ELEMENTS.contains(&element.as_str()));
+        if !structural && !language {
             continue;
         }
         if let Ok(value) = attr.normalized_value(XmlVersion::Explicit1_0) {
-            credit(counts, replacer, &value);
+            if structural {
+                credit(counts, replacer, &value);
+            } else {
+                credit_language(counts, replacer, &value);
+            }
         }
     }
 }
@@ -350,8 +459,12 @@ struct PendingText {
 impl PendingText {
     fn flush(&mut self, counts: &mut HashMap<Tag, usize>, replacer: &Replacer, stack: &[String]) {
         let top = stack.last().map(String::as_str).unwrap_or("");
-        if self.pure && STRUCTURAL_TEXT_ELEMENTS.contains(&top) {
+        let parent = stack.iter().rev().nth(1).map(String::as_str);
+        let shared_index = top == CELL_VALUE_ELEMENT && parent == Some(SHARED_STRING_CELL);
+        if self.pure && (STRUCTURAL_TEXT_ELEMENTS.contains(&top) || shared_index) {
             credit(counts, replacer, &self.text);
+        } else if self.pure && LANGUAGE_TEXT_ELEMENTS.contains(&top) {
+            credit_language(counts, replacer, &self.text);
         }
         self.text.clear();
         self.pure = true;
@@ -374,7 +487,7 @@ fn part_counts(src: &str, replacer: &Replacer) -> Option<HashMap<Tag, usize>> {
             Event::Start(e) => {
                 pending.flush(&mut counts, replacer, &stack);
                 credit_attributes(&mut counts, replacer, &e);
-                stack.push(local_name(e.name().as_ref()).to_string());
+                stack.push(stack_name(&e));
             }
             Event::Empty(e) => {
                 pending.flush(&mut counts, replacer, &stack);
@@ -494,6 +607,69 @@ mod tests {
         // r="19", spans="1:19", s="19", <sz val>, <xdr:row> ; pas la valeur
         // de la cellule, ni le filtre, ni le cache, ni le texte.
         assert_eq!(counts.get(&tag), Some(&5));
+    }
+
+    #[test]
+    fn language_tags() {
+        for ok in [
+            "en-US",
+            "fr",
+            "FR",
+            "x-none",
+            "zh-Hans-CN",
+            "es-419",
+            "fr_FR",
+        ] {
+            assert!(language_tag(ok), "{ok}");
+        }
+        for ko in [
+            "",
+            "Dupont",
+            "US 19",
+            "en-Dupont",
+            "fr-FR-",
+            "Nouméa",
+            "en US",
+        ] {
+            assert!(!language_tag(ko), "{ko}");
+        }
+    }
+
+    /// Lot 11 : un lieu « US » était trouvé dans les codes de langue d'un
+    /// document Word ou PowerPoint ; le texte, lui, reste toujours compté.
+    #[test]
+    fn counts_language_tags_not_content() {
+        let (r, tags) = replacer(&[(EntityKind::Lieu, "US")]);
+        let tag = tags[0];
+        let xml = r#"<root>
+            <w:lang w:val="fr-FR" w:eastAsia="en-US" w:bidi="ar-SA"/>
+            <w:themeFontLang w:val="en-US"/>
+            <a:rPr lang="en-US" altLang="en-US"/>
+            <style:text-properties fo:language="en" fo:country="US"/>
+            <dc:language>en-US</dc:language>
+            <w:t>US</w:t><w:t>en-US</w:t><a:t>(US)</a:t>
+            <w:sdt w:val="US"/><w:lang w:val="Dupont US"/>
+            </root>"#;
+        let counts = part_counts(xml, &r).unwrap();
+        // eastAsia, themeFontLang, lang, altLang, fo:country, dc:language ; pas
+        // le texte, ni un `val` hors de `<w:lang>`, ni ce qui n'est pas un code.
+        assert_eq!(counts.get(&tag), Some(&6));
+    }
+
+    /// Lot 11 : le rang d'une chaîne partagée n'est pas un contenu ; la valeur
+    /// d'une cellule numérique ou d'un cache de graphique, si.
+    #[test]
+    fn counts_shared_string_indexes_not_numbers() {
+        let (r, tags) = replacer(&[(EntityKind::Age, "12")]);
+        let tag = tags[0];
+        let xml = r#"<worksheet><sheetData><row r="2">
+            <c r="A2" t="s"><v>12</v></c>
+            <c r="B2"><v>12</v></c><c r="C2" t="n"><v>12</v></c>
+            <c r="D2" t="str"><v>12</v></c><c r="E2" t="s"><f>12</f></c>
+            </row></sheetData>
+            <c:pt idx="0"><c:v>12</c:v></c:pt></worksheet>"#;
+        let counts = part_counts(xml, &r).unwrap();
+        assert_eq!(counts.get(&tag), Some(&1));
     }
 
     #[test]

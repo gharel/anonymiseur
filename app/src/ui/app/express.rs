@@ -229,6 +229,7 @@ impl AnonApp {
             let mut review = ExpressReview::new(prepared);
             // Le même aperçu que celui choisi la dernière fois.
             review.preview = self.prefs.ai_preview;
+            review.single_keys = self.prefs.single_key_shortcuts;
             self.express.review = Some(Arc::new(Mutex::new(review)));
             self.express_focus = FOCUS_ATTEMPTS;
             self.express_reveal_until = self.clock() + REVEAL_SECONDS;

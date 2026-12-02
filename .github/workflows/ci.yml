@@ -118,6 +118,61 @@ jobs:
         env:
           INSTA_UPDATE: no
 
+  recette-office:
+    name: Recette Office (LibreOffice)
+    # Les fichiers masqués et restaurés des exemples Word, Excel, PowerPoint et OpenDocument
+    # (crates/anon-engine/tests/recette_office.rs) sont ouverts par LibreOffice sans
+    # interface et convertis en PDF : un fichier qu'il ne sait pas ouvrir fait échouer la
+    # tâche. Le réseau ne sert qu'à installer LibreOffice et libclang (apt), pas à
+    # l'application (invariant 1).
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer LibreOffice et libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress libclang-dev
+          soffice --version
+      - name: Installer la chaîne d'outils
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: recette-office
+      # Sans ANON_RECETTE_DIR, le test n'écrit rien : la variable n'est posée qu'ici.
+      - name: Produire les fichiers masqués des exemples
+        run: cargo test -p anon-engine --locked --test recette_office
+        env:
+          ANON_RECETTE_DIR: ${{ runner.temp }}/recette
+          INSTA_UPDATE: no
+      - name: Ouvrir chaque fichier avec LibreOffice
+        env:
+          RECETTE: ${{ runner.temp }}/recette
+        run: |
+          pdf="$RECETTE/pdf"
+          mkdir -p "$pdf"
+          shopt -s nullglob
+          fichiers=("$RECETTE"/*.docx "$RECETTE"/*.xlsx "$RECETTE"/*.pptx "$RECETTE"/*.odt "$RECETTE"/*.ods "$RECETTE"/*.odp)
+          if [ "${#fichiers[@]}" -eq 0 ]; then
+            echo "::error::Aucun fichier produit par la recette."
+            exit 1
+          fi
+          echec=0
+          for f in "${fichiers[@]}"; do
+            nom="$(basename "$f")"
+            sortie="$pdf/${nom%.*}.pdf"
+            # soffice peut rendre 0 sans rien produire : on vérifie le PDF.
+            if timeout 300 soffice --headless --norestore --convert-to pdf --outdir "$pdf" "$f" > /dev/null 2>&1 && [ -s "$sortie" ]; then
+              echo "Ouvert par LibreOffice : $nom"
+            else
+              echo "::error::LibreOffice n'a pas pu ouvrir $nom"
+              echec=1
+            fi
+          done
+          exit "$echec"
+
   deny:
     name: Cargo deny
     runs-on: ubuntu-latest

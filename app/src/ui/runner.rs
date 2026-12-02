@@ -182,6 +182,13 @@ pub enum Msg {
     Restored(Vec<RestoreOutcome>),
     /// Presse-papiers express : texte copié analysé, décisions reprises.
     ExpressPrepared(Box<crate::ui::state::express::Prepared>),
+    /// « Mes clés » : échéances lues avec les phrases du trousseau.
+    KeyDeadlines(Vec<(std::path::PathBuf, anon_vault::keys::Deadline)>),
+    /// Rappel des clés échues : nombre trouvé à la date `today`.
+    ExpiredKeys {
+        count: usize,
+        today: String,
+    },
 }
 
 impl std::fmt::Debug for Msg {
@@ -196,6 +203,8 @@ impl std::fmt::Debug for Msg {
             Msg::ExistingOpened(_) => "ExistingOpened",
             Msg::Restored(_) => "Restored",
             Msg::ExpressPrepared(_) => "ExpressPrepared",
+            Msg::KeyDeadlines(_) => "KeyDeadlines",
+            Msg::ExpiredKeys { .. } => "ExpiredKeys",
         };
         f.write_str(name)
     }

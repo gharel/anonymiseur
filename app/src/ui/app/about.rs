@@ -1,5 +1,5 @@
-//! « À propos d'Anonymiseur » : version, édition, licence, limites connues et
-//! lien vers les publications. L'application ne fait aucun appel réseau : le lien
+//! « À propos d'Anonymiseur » : version, édition, licence, limites connues,
+//! réglages de l'organisation s'il y en a, et lien vers les publications. L'application ne fait aucun appel réseau : le lien
 //! s'ouvre dans le navigateur du système seulement quand l'utilisateur le demande,
 //! par le mécanisme d'egui (`open_url`), et peut aussi être copié.
 
@@ -15,6 +15,9 @@ pub const COPY_LINK: &str = "Copier le lien";
 pub const LINK_COPIED: &str = "Lien copié";
 /// Largeur de la fenêtre.
 const ABOUT_W: f32 = 540.0;
+/// Titre de la liste des réglages d'organisation, et sa note.
+pub const ORG_SETTINGS_TITLE: &str = "Réglages de votre organisation";
+pub const ORG_SETTINGS_NOTE: &str = "Fixés par votre organisation dans le fichier anonymiseur-organisation.json. Le destinataire et la durée de conservation sont proposés et restent modifiables ; les autres valeurs sont imposées.";
 /// Pastille « Lite » de l'en-tête : son texte et son infobulle.
 pub const LITE_PILL: &str = "Lite";
 pub const LITE_TIP: &str = "Édition Lite : les noms de personnes et de sociétés sont repérés avec moins de fiabilité. Relisez avec soin.";
@@ -109,6 +112,33 @@ impl AnonApp {
                             .wrap(),
                         );
                     });
+                }
+                let org = self.org.summary();
+                if !org.is_empty() {
+                    ui.add_space(p.space(1));
+                    ui.label(
+                        RichText::new(ORG_SETTINGS_TITLE)
+                            .font(font(Weight::Semibold, p.text_sm))
+                            .color(p.heading),
+                    );
+                    for (label, value) in &org {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("{label} : {value}"))
+                                    .font(font(Weight::Regular, p.text_sm))
+                                    .color(p.text),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(ORG_SETTINGS_NOTE)
+                                .font(font(Weight::Regular, p.text_xs))
+                                .color(p.text_secondary),
+                        )
+                        .wrap(),
+                    );
                 }
                 ui.add_space(p.space(1));
                 let mut choice = None;

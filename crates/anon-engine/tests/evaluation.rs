@@ -699,3 +699,109 @@ fn fiche_en_pdf() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Seuil de groupe réglable, empreintes et organisation (lot 10)
+// ---------------------------------------------------------------------------
+
+/// Plan 10.1 : un même dossier passe avec une taille de groupe minimale de 3 et
+/// échoue avec 10 ; la fiche reprend le seuil, et le mot « anonyme » suit le
+/// verdict calculé avec ce seuil (invariant 9).
+#[test]
+fn seuil_de_groupe_passe_a_3_et_echoue_a_10() {
+    let engine = engine();
+    // Tableau fictif : deux groupes de 4 lignes identiques sur la commune,
+    // l'âge et le métier.
+    let mut csv = String::from(
+        "Commune;Âge;Métier;Remarque
+",
+    );
+    for i in 0..4 {
+        csv.push_str(&format!(
+            "Païta;34;infirmier;suivi {i}
+"
+        ));
+        csv.push_str(&format!(
+            "Bourail;52;agriculteur;suivi {i}
+"
+        ));
+    }
+    let file = InputFile::new("effectifs.csv", csv.into_bytes());
+    let analysis = common::analyze(&engine, std::slice::from_ref(&file), Profile::Standard);
+    let at = |k_min: u32| AssessSettings {
+        k_min,
+        ..settings(Goal::Mask)
+    };
+    let a3 = engine.assess(&analysis, &at(3));
+    let a10 = engine.assess(&analysis, &at(10));
+    assert_eq!(a3.verdict, Verdict::Anonymous, "seuil 3");
+    assert_eq!(
+        a10.verdict,
+        Verdict::Reidentifiable { subjects: 2 },
+        "seuil 10"
+    );
+    let fiche = |a: &Assessment| {
+        let mut meta = FicheMeta::new(&analysis, a, "2026-12-02", false);
+        meta.tool_version = "x.y.z".into();
+        render_markdown(a, &meta)
+    };
+    let md3 = fiche(&a3);
+    let md10 = fiche(&a10);
+    assert!(
+        md3.contains(
+            "| Taille minimale d'un groupe | 3 personnes, moins prudent que la recommandation (5) |"
+        ),
+        "{md3}"
+    );
+    assert!(md10.contains("| Taille minimale d'un groupe | 10 personnes |"));
+    assert!(md10.contains("groupe de 4 lignes, moins de 10"), "{md10}");
+    let folded = |s: &str| anon_replace::key(s);
+    assert!(folded(&md3).contains("anonyme pour un assistant ia grand public"));
+    assert!(!folded(&md10).contains("anonyme"));
+}
+
+/// Plan 10.2 : la fiche donne l'empreinte de chaque fichier produit, toujours ;
+/// le nom seulement s'il est demandé. Le nom de l'organisation est repris.
+#[test]
+fn fiche_avec_empreintes_et_organisation() {
+    let engine = engine();
+    let file = common::input("patients.xlsx");
+    let analysis = common::analyze(&engine, std::slice::from_ref(&file), Profile::Standard);
+    let a = engine.assess(&analysis, &settings(Goal::Mask));
+    let first = anon_engine::sha256_hex(b"fichier produit fictif");
+    let second = anon_engine::sha256_hex(b"autre fichier produit fictif");
+    let mut meta = FicheMeta::new(&analysis, &a, "2026-12-02", false);
+    meta.organization = "Association Exemple".into();
+    meta.outputs = vec![
+        anon_engine::FicheOutput {
+            name: None,
+            sha256: first.clone(),
+        },
+        anon_engine::FicheOutput {
+            name: None,
+            sha256: second.clone(),
+        },
+    ];
+    let md = render_markdown(&a, &meta);
+    assert!(
+        md.contains("| Organisation | Association Exemple |"),
+        "{md}"
+    );
+    assert!(md.contains("## Fichiers produits"));
+    assert!(md.contains(&format!("| fichier 1 | `{first}` |")), "{md}");
+    assert!(md.contains(&format!("| fichier 2 | `{second}` |")));
+    assert!(
+        !md.contains("patients"),
+        "aucun nom de fichier sans la case"
+    );
+    // Avec la case « Inclure le nom des fichiers ».
+    for o in &mut meta.outputs {
+        o.name = Some("patients_masque.xlsx".into());
+    }
+    let md = render_markdown(&a, &meta);
+    assert!(md.contains(&format!("| patients_masque.xlsx | `{first}` |")));
+    assert!(!format!("{meta:?}").contains("patients_masque"));
+    // Une fiche sans fichier produit n'a pas la section.
+    meta.outputs.clear();
+    assert!(!render_markdown(&a, &meta).contains("## Fichiers produits"));
+}

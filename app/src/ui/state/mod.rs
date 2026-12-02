@@ -11,6 +11,7 @@
 //! - `express` : presse-papiers express (masquer, restaurer le texte copié) ;
 //! - `library` : bibliothèque de termes chiffrée (« Toujours masquer », « Ne jamais
 //!   masquer »), conservée d'une session à l'autre ;
+//! - `keys` : « Mes clés », les clés de restauration du dossier des clés ;
 //! - `palette` : palette de commandes.
 
 pub mod anonymize;
@@ -21,6 +22,7 @@ pub mod files;
 pub mod generalize;
 pub mod history;
 pub mod images;
+pub mod keys;
 pub mod library;
 pub mod palette;
 pub mod review;

@@ -41,7 +41,11 @@ pub use evaluation::{
     COLUMN_KIND_MIN_SHARE, EVALUATION_HEADERS, FACE_COVERED_MIN_SHARE, FIX_ALL_MAX_ROUNDS, FixUndo,
     Techniques, role_for_kind,
 };
-pub use fiche::{FICHE_MAX_SUBJECTS, FicheDocument, FicheMeta, render_markdown};
+pub use fiche::{
+    FICHE_MAX_SUBJECTS, FicheDocument, FicheMeta, FicheOutput, REGISTER_COLUMNS,
+    REGISTER_FILE_NAME, REMINDER_TITLE, RegisterEntry, append_register, reassessment_date,
+    reassessment_ics, register_header, register_line, render_markdown, verdict_label,
+};
 pub use media::{LOW_OCR_CONFIDENCE, MASK_MARGIN_PX, ManualMask, sha256_hex};
 
 pub use anon_replace::RestoreReport;

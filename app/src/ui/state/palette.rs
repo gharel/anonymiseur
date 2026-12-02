@@ -34,6 +34,8 @@ pub enum Action {
     Library,
     /// Ouvrir « À propos d'Anonymiseur ».
     About,
+    /// Ouvrir « Mes clés de restauration ».
+    Keys,
     /// Fermer le dossier (après confirmation) : l'accueil, sans décision ni clé.
     CloseDossier,
     /// Bilan : appliquer toutes les corrections proposées.
@@ -98,6 +100,8 @@ pub struct Context {
     pub fix_all: Option<&'static str>,
     /// Raccourcis globaux du presse-papiers activés (préférence).
     pub global_hotkeys: bool,
+    /// Raccourcis globaux interdits par les réglages d'organisation.
+    pub hotkeys_fixed: bool,
     /// Une clé est ouverte : le presse-papiers peut être restauré.
     pub key_open: bool,
 }
@@ -114,6 +118,8 @@ pub const COPY_INSTRUCTION: &str = "Copier la phrase à joindre aux fichiers";
 pub const INSTRUCTION_COPIED: &str = "Phrase à joindre copiée";
 /// Raison : le bilan ne propose aucune correction.
 pub const NOTHING_TO_FIX: &str = "Le bilan ne propose aucune correction.";
+/// Raison : raccourcis globaux interdits par l'organisation.
+pub const HOTKEYS_FIXED: &str = "Fixé par votre organisation : raccourcis globaux désactivés.";
 /// Raison : aucune clé ouverte pour restaurer le presse-papiers.
 pub const NO_OPEN_KEY: &str = "Aucune clé ouverte : masquez d'abord un texte copié.";
 
@@ -290,7 +296,12 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     v.push(Entry::new(
         Action::About,
         "À propos d'Anonymiseur",
-        "version édition lite complète licence publications mises à jour limites",
+        "version édition lite complète licence publications mises à jour limites organisation réglages",
+    ));
+    v.push(Entry::new(
+        Action::Keys,
+        "Voir mes clés de restauration",
+        "clés liste échéance conservation échue détruire supprimer dossier des clés",
     ));
     v.push(
         Entry::new(
@@ -320,11 +331,14 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     } else {
         "Activer les raccourcis globaux du presse-papiers"
     };
-    v.push(Entry::new(
-        Action::GlobalHotkeys(!c.global_hotkeys),
-        toggle,
-        "raccourcis globaux presse-papiers clavier réglage préférence ctrl alt",
-    ));
+    v.push(
+        Entry::new(
+            Action::GlobalHotkeys(!c.global_hotkeys),
+            toggle,
+            "raccourcis globaux presse-papiers clavier réglage préférence ctrl alt",
+        )
+        .blocked(c.hotkeys_fixed.then_some(HOTKEYS_FIXED)),
+    );
     v
 }
 
@@ -437,6 +451,7 @@ mod tests {
             can_redo: false,
             fix_all: Some(NOTHING_TO_FIX),
             global_hotkeys: true,
+            hotkeys_fixed: false,
             key_open: false,
         }
     }
@@ -482,7 +497,7 @@ mod tests {
         let mut busy = ctx();
         busy.facts.busy = true;
         for c in [ctx(), busy] {
-            for a in [Action::Library, Action::About] {
+            for a in [Action::Library, Action::About, Action::Keys] {
                 assert!(entries(&c).iter().any(|e| e.action == a && e.enabled()));
             }
         }
@@ -523,6 +538,7 @@ mod tests {
             Action::Shortcuts,
             Action::Library,
             Action::About,
+            Action::Keys,
             Action::CloseDossier,
             Action::FixAll,
             Action::Clipboard(express::Action::Mask),
@@ -591,6 +607,23 @@ mod tests {
         assert_eq!(
             labels(&list, "raccourcis globaux")[0],
             "Activer les raccourcis globaux du presse-papiers"
+        );
+        // Interdits par l'organisation : l'action dit pourquoi.
+        c.hotkeys_fixed = true;
+        let list = entries(&c);
+        assert_eq!(
+            get(&list, Action::GlobalHotkeys(true)).and_then(|e| e.blocker),
+            Some(HOTKEYS_FIXED)
+        );
+    }
+
+    #[test]
+    fn my_keys_are_in_the_palette() {
+        let list = entries(&ctx());
+        assert_eq!(labels(&list, "mes clés"), ["Voir mes clés de restauration"]);
+        assert_eq!(
+            labels(&list, "échéance")[0],
+            "Voir mes clés de restauration"
         );
     }
 

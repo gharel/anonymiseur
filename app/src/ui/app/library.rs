@@ -67,6 +67,7 @@ enum Act {
     Unlock,
     CopyPhrase,
     DismissExport,
+    UnlockShared,
 }
 
 impl AnonApp {
@@ -355,6 +356,7 @@ impl AnonApp {
                 }
             }
             Act::DismissExport => self.library.exported = None,
+            Act::UnlockShared => self.unlock_shared_library(fx),
         }
     }
 
@@ -496,6 +498,9 @@ impl AnonApp {
                             caption(ui, lib::NO_KEYCHAIN);
                         }
                     }
+                }
+                if let Some(shared) = self.library.shared.as_mut() {
+                    shared_section(ui, shared, &mut act);
                 }
                 if let Some(place) = &place {
                     ui.horizontal(|ui| {
@@ -671,4 +676,80 @@ impl AnonApp {
             self.close_library_panel();
         }
     }
+}
+
+/// Titre de la bibliothèque commune dans le panneau.
+pub const SHARED_TITLE: &str = "Bibliothèque commune";
+
+/// Bibliothèque commune fixée par l'organisation : lecture seule ; fermée, un
+/// champ pour sa phrase de passe.
+fn shared_section(ui: &mut Ui, shared: &mut lib::SharedLibrary, act: &mut Option<Act>) {
+    let p = palette();
+    Frame::new()
+        .fill(p.sunken)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(radius(p.radius_md))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = p.space(2);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = p.space(2);
+                ui.label(
+                    RichText::new(SHARED_TITLE)
+                        .font(font(Weight::Semibold, p.text_sm))
+                        .color(p.heading),
+                );
+                caption(ui, crate::ui::org::FIXED_BY_ORG);
+            });
+            match shared.status {
+                lib::SharedStatus::Open => {
+                    muted(
+                        ui,
+                        &format!(
+                            "Lecture seule : {} toujours masqués, {} jamais masqués, ajoutés à vos \
+listes à chaque analyse.",
+                            count_label(shared.always.len(), "terme", "termes"),
+                            count_label(shared.never.len(), "terme", "termes")
+                        ),
+                    );
+                }
+                lib::SharedStatus::Locked => {
+                    muted(
+                        ui,
+                        "Fermée : saisissez la phrase de passe que votre organisation vous a \
+transmise.",
+                    );
+                    let error = shared.error.clone();
+                    let r = TextField::password(
+                        "Phrase de passe de la bibliothèque commune",
+                        &mut shared.phrase,
+                    )
+                    .id_salt("phrase-bibliotheque-commune")
+                    .error(error.as_deref())
+                    .width(ui.available_width().min(420.0))
+                    .show(ui);
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let ready = !shared.phrase.is_empty();
+                    let open = ui
+                        .add(
+                            PillButton::primary(UNLOCK)
+                                .small()
+                                .enabled(ready)
+                                .accessible_label("Ouvrir la bibliothèque commune"),
+                        )
+                        .clicked();
+                    if open || (enter && ready) {
+                        *act = Some(Act::UnlockShared);
+                    }
+                }
+                lib::SharedStatus::Missing => {
+                    muted(
+                        ui,
+                        "Introuvable à l'emplacement fixé par votre organisation : prévenez la \
+personne qui gère Anonymiseur.",
+                    );
+                }
+            }
+        });
 }

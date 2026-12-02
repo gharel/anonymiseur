@@ -73,6 +73,10 @@ pub struct SendContext {
     pub today: String,
     /// Fichiers que l'enregistrement produira : (document, fichier produit).
     pub outputs: Vec<(String, String)>,
+    /// Le dossier des clés est fixé par l'organisation.
+    pub key_dir_fixed: bool,
+    /// Emplacement du registre des traitements, tel qu'on le montre.
+    pub register_place: Option<String>,
 }
 
 pub fn show(
@@ -415,7 +419,10 @@ fn key_settings(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mu
         .as_deref()
         .map(|d| d.display().to_string())
         .unwrap_or_else(|| "Aucun dossier choisi".to_owned());
-    if path_row(
+    if ctx.key_dir_fixed {
+        body(ui, &dir);
+        caption(ui, crate::ui::org::FIXED_BY_ORG);
+    } else if path_row(
         ui,
         &dir,
         "Changer le dossier de la clé",
@@ -740,7 +747,20 @@ fn fiche_card(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut 
 valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
         );
         let w = ui.available_width().min(FICHE_FIELD_W);
+        let organization_fixed = st.bilan.organization_fixed;
         let f = &mut st.bilan.fiche;
+        if organization_fixed {
+            control_row(ui, CONTROL_SM, |ui| {
+                ui.spacing_mut().item_spacing.x = p.space(3);
+                body(ui, &format!("Organisation : {}", f.organization));
+                caption(ui, crate::ui::org::FIXED_BY_ORG);
+            });
+        } else {
+            TextField::new("Organisation", &mut f.organization)
+                .id_salt("fiche-organisation")
+                .width(w)
+                .show(ui);
+        }
         TextField::new("Base légale", &mut f.legal_basis)
             .id_salt("fiche-base-legale")
             .placeholder("Exemple : intérêt légitime, mission d'intérêt public")
@@ -750,6 +770,7 @@ valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
             .id_salt("fiche-finalite")
             .width(w)
             .show(ui);
+        crate::ui::widgets::checkbox::toggle(ui, &mut f.remember, REMEMBER_FICHE);
         TextField::new("Risques acceptés", &mut f.accepted_risks)
             .id_salt("fiche-risques")
             .width(w)
@@ -765,6 +786,10 @@ valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
             ui,
             &mut f.with_file_names,
             "Inclure le nom des fichiers",
+        );
+        caption(
+            ui,
+            "L'empreinte SHA-256 de chaque fichier produit y figure toujours : elle prouve qu'un fichier est bien celui qui a été évalué.",
         );
         control_row(ui, CONTROL_SM, |ui| {
             ui.spacing_mut().item_spacing.x = p.space(3);
@@ -783,6 +808,94 @@ valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
                 "Markdown ou PDF, selon le format choisi ; proposée à côté des fichiers produits.",
             );
         });
+        register_row(ui, st, ctx, fx);
+        reminder_row(ui, ctx, fx);
+    });
+}
+
+/// Case du modèle de fiche.
+pub const REMEMBER_FICHE: &str = "Retenir ces valeurs pour les prochaines fiches";
+/// Case et boutons du registre des traitements.
+pub const REGISTER_LABEL: &str = "Tenir un registre des traitements sur cet ordinateur";
+pub const OPEN_REGISTER: &str = "Ouvrir le registre";
+/// Bouton du rappel de réévaluation.
+pub const ADD_REMINDER: &str = "Ajouter un rappel à mon agenda";
+
+/// Registre des traitements : la case (retenue dans les préférences), puis,
+/// cochée, son emplacement avec « Changer » et « Ouvrir le registre ».
+fn register_row(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec<Effect>) {
+    let p = palette();
+    crate::ui::widgets::checkbox::toggle(ui, &mut st.bilan.fiche.register, REGISTER_LABEL);
+    if !st.bilan.fiche.register {
+        return;
+    }
+    caption(
+        ui,
+        "Une ligne par fiche enregistrée : date, objectif, destinataire, verdict, nombre de documents, nombre minimal de personnes pareilles, version de l'outil et empreinte de la fiche. Aucun nom de fichier, aucune valeur.",
+    );
+    let place = ctx
+        .register_place
+        .clone()
+        .unwrap_or_else(|| "emplacement à choisir".to_owned());
+    control_row(ui, CONTROL_SM, |ui| {
+        ui.spacing_mut().item_spacing.x = p.space(3);
+        let w = (ui.available_width() - 2.0 * CHANGE_BUTTON_W - p.space(3)).max(120.0);
+        truncated_text(
+            ui,
+            w,
+            CONTROL_SM,
+            RichText::new(format!("Registre : {place}"))
+                .font(font(Weight::Regular, p.text_sm))
+                .color(p.text),
+        );
+        if ui
+            .add(
+                PillButton::ghost("Changer")
+                    .small()
+                    .accessible_label("Changer l'emplacement du registre"),
+            )
+            .on_hover_text("Choisir le dossier du registre des traitements")
+            .clicked()
+        {
+            fx.push(Effect::PickRegisterDir);
+        }
+        if ui
+            .add(
+                PillButton::ghost(OPEN_REGISTER)
+                    .icon(Icon::FolderOpen)
+                    .small(),
+            )
+            .on_hover_text("Ouvre le dossier du registre")
+            .clicked()
+        {
+            fx.push(Effect::OpenRegister);
+        }
+    });
+}
+
+/// « Ajouter un rappel à mon agenda » : un fichier `.ics` à la date de
+/// réévaluation conseillée.
+fn reminder_row(ui: &mut Ui, ctx: &SendContext, fx: &mut Vec<Effect>) {
+    let p = palette();
+    control_row(ui, CONTROL_SM, |ui| {
+        ui.spacing_mut().item_spacing.x = p.space(3);
+        if ui
+            .add(
+                PillButton::secondary(ADD_REMINDER)
+                    .icon(Icon::Clock)
+                    .small(),
+            )
+            .on_hover_text("Enregistre un rappel à ouvrir dans votre agenda (fichier .ics)")
+            .clicked()
+        {
+            fx.push(Effect::SaveReminder);
+        }
+        if let Some(due) = anon_engine::reassessment_date(&ctx.today) {
+            caption(
+                ui,
+                &format!("Réévaluation conseillée le {}.", french_date(&due)),
+            );
+        }
     });
 }
 

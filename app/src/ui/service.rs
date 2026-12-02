@@ -13,8 +13,8 @@ use crate::ui::state::bilan::BilanState;
 use crate::ui::state::images::FileMask;
 use anon_core::{AssessSettings, Assessment, EntityKind, Goal, Session, Warning};
 use anon_engine::{
-    AiText, Analysis, AnonymizeOptions, Anonymized, Engine, EngineError, FicheMeta, FixUndo,
-    InputFile, Progress, RestoreReport, render_markdown,
+    AiText, Analysis, AnonymizeOptions, Anonymized, Engine, EngineError, FicheMeta, FicheOutput,
+    FixUndo, InputFile, Progress, RestoreReport, render_markdown,
 };
 use anon_replace::SessionExt;
 use anon_vault::keychain::{SecretStore, key_id};
@@ -391,6 +391,8 @@ impl SendPlan {
 pub enum Outcome {
     Written {
         path: PathBuf,
+        /// SHA-256 du fichier écrit (fiche d'évaluation).
+        sha256: String,
         replacements: usize,
         warnings: Vec<Warning>,
     },
@@ -749,6 +751,7 @@ pub fn anonymize_batch_tracked(
         let outcome = match write_new(out_dir, &out.name, &out.bytes) {
             Ok(path) => Outcome::Written {
                 path,
+                sha256: anon_engine::sha256_hex(&out.bytes),
                 replacements: out.report.replacements,
                 warnings: out.report.warnings,
             },
@@ -842,18 +845,79 @@ pub fn fiche_markdown(
     masks: &[FileMask],
     assessment: &Assessment,
     bilan: &BilanState,
+    report: Option<&BatchReport>,
     date: &str,
 ) -> String {
     let mut a = analysis.clone();
     add_user_masks(&mut a, masks);
     let fields = &bilan.fiche;
     let mut meta = FicheMeta::new(&a, assessment, date, fields.with_file_names);
+    meta.outputs = fiche_outputs(report, fields.with_file_names);
+    meta.organization = fields.organization.clone();
     meta.answers_justification = bilan.answers_justification.clone();
     meta.legal_basis = fields.legal_basis.clone();
     meta.purpose = fields.purpose.clone();
     meta.accepted_risks = fields.accepted_risks.clone();
     meta.risks_justification = fields.risks_justification.clone();
     render_markdown(assessment, &meta)
+}
+
+/// Fichiers écrits d'un envoi, pour la fiche : l'empreinte toujours, le nom
+/// seulement si `with_names`.
+pub fn fiche_outputs(report: Option<&BatchReport>, with_names: bool) -> Vec<FicheOutput> {
+    report
+        .map(|r| {
+            r.files
+                .iter()
+                .filter_map(|f| match &f.outcome {
+                    Outcome::Written { path, sha256, .. } => Some(FicheOutput {
+                        name: with_names.then(|| file_name(path)),
+                        sha256: sha256.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Nom proposé pour le rappel de réévaluation.
+pub const REMINDER_FILE_NAME: &str = "reevaluation-anonymiseur.ics";
+
+/// Rappel de réévaluation d'une évaluation datée de `date` (`AAAA-MM-JJ`) :
+/// fichier iCalendar, UID aléatoire, sans nom de fichier ni valeur.
+pub fn reminder_ics(date: &str) -> Result<String, String> {
+    const FAILED: &str = "Rappel impossible à préparer.";
+    let due = anon_engine::reassessment_date(date).ok_or_else(|| FAILED.to_owned())?;
+    let uid = anon_vault::random_uid().map_err(|_| FAILED.to_owned())?;
+    let stamp = jiff::Timestamp::now()
+        .strftime("%Y%m%dT%H%M%SZ")
+        .to_string();
+    anon_engine::reassessment_ics(&due, &uid, &stamp).ok_or_else(|| FAILED.to_owned())
+}
+
+/// Ajoute une ligne au registre des traitements : l'enregistrement de la
+/// fiche dont l'empreinte est `fiche_sha256`. Aucun nom de fichier, aucune
+/// valeur.
+pub fn register_fiche(
+    path: &Path,
+    assessment: &Assessment,
+    documents: usize,
+    date: &str,
+    fiche_sha256: &str,
+) -> Result<(), String> {
+    let entry = anon_engine::RegisterEntry {
+        date: date.to_owned(),
+        goal: assessment.settings.goal,
+        recipient: assessment.settings.recipient,
+        verdict: assessment.verdict,
+        documents,
+        k_min: assessment.settings.k_min,
+        tool_version: env!("CARGO_PKG_VERSION").to_owned(),
+        fiche_sha256: fiche_sha256.to_owned(),
+    };
+    anon_engine::append_register(path, &entry)
+        .map_err(|_| "Registre non mis à jour : écriture impossible à son emplacement.".to_owned())
 }
 
 /// Résultat de la restauration d'un fichier.

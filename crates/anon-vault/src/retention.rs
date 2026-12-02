@@ -34,6 +34,23 @@ pub fn today() -> String {
     format_date(y, m, d)
 }
 
+/// Date (UTC, `AAAA-MM-JJ`) d'un instant du système, par exemple la date de
+/// modification d'un fichier. Un instant antérieur à 1970 donne `1970-01-01`.
+pub fn date_of(time: SystemTime) -> String {
+    let secs = time
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = i64::try_from(secs / SECONDS_PER_DAY).unwrap_or(0);
+    let (y, m, d) = civil_from_days(days);
+    format_date(y, m, d)
+}
+
+/// Date valide au format `AAAA-MM-JJ`.
+pub fn is_valid_date(date: &str) -> bool {
+    parse_date(date).is_some()
+}
+
 /// Ajoute `months` mois à `date` ; si le jour n'existe pas dans le mois d'arrivée,
 /// on prend le dernier jour du mois (31 janvier + 1 mois = 28 ou 29 février).
 /// `None` si `date` est invalide ou si le résultat dépasse l'an 9999.
@@ -132,6 +149,14 @@ mod tests {
         assert_eq!(civil_from_days(365), (1971, 1, 1));
         assert_eq!(civil_from_days(11_016), (2000, 2, 29));
         assert_eq!(civil_from_days(20_407), (2025, 11, 15));
+    }
+
+    #[test]
+    fn date_of_a_system_time() {
+        let t = UNIX_EPOCH + std::time::Duration::from_secs(20_407 * SECONDS_PER_DAY + 3_600);
+        assert_eq!(date_of(t), "2025-11-15");
+        assert_eq!(date_of(UNIX_EPOCH), "1970-01-01");
+        assert!(is_valid_date("2026-12-02") && !is_valid_date("2026-02-30"));
     }
 
     #[test]

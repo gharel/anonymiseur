@@ -6,12 +6,15 @@
 
 mod about;
 mod express;
+mod keys;
 mod library;
+mod settings;
 
 pub use about::{
     ABOUT_TITLE, COPY_LINK, KNOWN_LIMITS, LINK_COPIED, LITE_PILL, LITE_PILL_GAP, LITE_PILL_W,
     LITE_TIP, RELEASES_URL, SEE_RELEASES, edition, version_line,
 };
+pub use keys::DESTROY_TITLE as KEY_DESTROY_TITLE;
 pub use library::{
     ASK_DONT_KEEP, ASK_KEEP, ASK_TEXT, ASK_TITLE, COPY_PHRASE, EXPORT, EXPORT_ADVICE, IMPORT,
     LIBRARY_TITLE, MERGE, OPEN_LIBRARY, PHRASE_COPIED, UNLOCK,
@@ -19,6 +22,7 @@ pub use library::{
 
 use super::clipboard::{Clipboard, MemoryClipboard, SystemClipboard};
 use super::hotkeys::{GlobalHotkeys, Hotkeys, NoHotkeys};
+use super::org::OrgSettings;
 use super::platform::{Platform, SaveRequest, file_entry};
 use super::prefs::{self, Preferences};
 use super::runner::{Msg, Runner, Shared};
@@ -34,6 +38,7 @@ use super::state::deanonymize::{DeanonymizeState, MapStatus, is_map};
 use super::state::drop_hint;
 use super::state::express::ExpressState;
 use super::state::files::{self, FileEntry, FileFormat, FolderScan};
+use super::state::keys::KeysState;
 use super::state::library::LibraryState;
 use super::state::palette::{self as pal, PaletteState};
 use super::state::toasts::{ToastAction, ToastKind, Toasts, count_label};
@@ -179,6 +184,8 @@ pub enum Effect {
     OpenLibrary,
     /// Ouvre « À propos d'Anonymiseur ».
     OpenAbout,
+    /// Ouvre « Mes clés de restauration ».
+    OpenKeys,
     /// Ouvre une adresse dans le navigateur du système (à la demande de
     /// l'utilisateur ; l'application ne se connecte jamais elle-même).
     OpenUrl(&'static str),
@@ -202,6 +209,12 @@ pub enum Effect {
     PickKeyDir,
     /// Envoyer : enregistrer la fiche d'évaluation (Markdown ou PDF).
     SaveFiche,
+    /// Envoyé : enregistrer le rappel de réévaluation (`.ics`).
+    SaveReminder,
+    /// Envoyé : choisir le dossier du registre des traitements.
+    PickRegisterDir,
+    /// Envoyé : ouvrir le dossier du registre des traitements.
+    OpenRegister,
     /// Réponse : enregistrer la réponse restaurée (`.md`, `.docx` ou `.odt`).
     SaveRestored(RestoredFormat),
     /// Réponse : détruire la clé (après confirmation).
@@ -298,6 +311,12 @@ pub struct AnonApp {
     pub library: LibraryState,
     /// Fenêtre « À propos d'Anonymiseur » ouverte.
     pub about_open: bool,
+    /// Panneau « Mes clés de restauration ».
+    pub keys: KeysState,
+    /// Lecture des échéances des clés, hors du fil de l'interface.
+    keys_runner: Runner,
+    /// Réglages d'organisation (fichier facultatif ; vides sans fichier).
+    org: OrgSettings,
     /// Changement d'objectif qui attend sa confirmation (des fichiers sont
     /// déjà enregistrés à l'étape Envoyer).
     pub goal_confirm: Option<Goal>,
@@ -396,6 +415,10 @@ impl AnonApp {
         app.live = Runner::new(Some(ctx.clone()));
         app.keychain = keychain;
         app.express_runner = Runner::new(Some(ctx.clone()));
+        app.keys_runner = Runner::new(Some(ctx.clone()));
+        // Réglages d'organisation : avant les raccourcis globaux, qu'ils
+        // peuvent interdire.
+        app.org_startup();
         // Raccourcis enregistrés ici, sur le fil principal, la boucle
         // d'événements de winit lancée.
         app.set_express_system(
@@ -404,6 +427,8 @@ impl AnonApp {
         );
         // Bibliothèque de termes : ouverte en silence si sa phrase est dans le trousseau.
         app.library_startup();
+        // Clés échues : au plus une fois par jour, sur un fil à part.
+        app.check_expired_keys();
         app
     }
 
@@ -450,7 +475,7 @@ impl AnonApp {
         let mut anonymize = AnonymizeState::default();
         anonymize.key_dir = platform.keys_dir();
         anonymize.review.preview = prefs.ai_preview;
-        Self {
+        let mut app = Self {
             workspace,
             anonymize,
             deanonymize: DeanonymizeState::default(),
@@ -463,6 +488,9 @@ impl AnonApp {
             close_confirm: false,
             library: LibraryState::default(),
             about_open: false,
+            keys: KeysState::default(),
+            keys_runner: Runner::synchronous(),
+            org: OrgSettings::default(),
             goal_confirm: None,
             copy_preview: None,
             outputs_cache: None,
@@ -494,7 +522,10 @@ impl AnonApp {
             express_focus: 0,
             monitor: None,
             express_reveal_until: 0.0,
-        }
+        };
+        // Préférences du dossier : taille de groupe, modèle de fiche, registre.
+        app.apply_dossier_settings();
+        app
     }
 
     /// Trousseau utilisé (en mémoire pour les tests et instantanés).
@@ -569,7 +600,8 @@ impl AnonApp {
             can_undo: self.anonymize.can_undo(),
             can_redo: self.anonymize.can_redo(),
             fix_all: self.fix_all_blocker(),
-            global_hotkeys: self.prefs.clipboard_hotkeys,
+            global_hotkeys: self.prefs.clipboard_hotkeys && !self.org.hotkeys_forbidden(),
+            hotkeys_fixed: self.org.hotkeys_forbidden(),
             key_open: self.deanonymize.is_unlocked(),
         }
     }
@@ -625,6 +657,7 @@ impl AnonApp {
     /// préférences quand un réglage choisi par l'utilisateur change.
     fn track_prefs(&mut self, ctx: &egui::Context) {
         self.prefs.recipient = self.workspace.recipient;
+        self.track_dossier_prefs();
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
             self.prefs.window = Some([r.width(), r.height()]);
         }
@@ -892,6 +925,7 @@ impl AnonApp {
     pub fn poll(&mut self) {
         let mut msgs = self.runner.poll();
         msgs.extend(self.live.poll());
+        msgs.extend(self.keys_runner.poll());
         for msg in msgs {
             match msg {
                 Msg::EngineReady(engine, ia) => {
@@ -1009,6 +1043,11 @@ impl AnonApp {
                 }
                 Msg::Restored(results) => self.deanonymize.restore_files_done(results),
                 Msg::ExpressPrepared(p) => self.express_prepared(*p),
+                Msg::KeyDeadlines(read) => self.key_deadlines_read(read),
+                Msg::ExpiredKeys { count, today } => {
+                    self.prefs.keys_expired = count;
+                    self.prefs.keys_checked_on = Some(today);
+                }
             }
         }
     }
@@ -1046,6 +1085,13 @@ impl AnonApp {
                 // Proposition de conservation : Échap ne conserve rien.
                 if c == Command::Back {
                     self.library.session_only();
+                }
+                continue;
+            }
+            if self.keys.open {
+                // « Mes clés » : Échap annule la confirmation, puis ferme.
+                if c == Command::Back {
+                    self.keys_back();
                 }
                 continue;
             }
@@ -1339,6 +1385,7 @@ impl AnonApp {
             || self.library.open
             || self.library.asking
             || self.about_open
+            || self.keys.open
             || ctx.text_edit_focused()
         {
             return;
@@ -1702,6 +1749,7 @@ impl AnonApp {
                 self.show_shortcuts = false;
                 self.about_open = true;
             }
+            Effect::OpenKeys => self.open_keys_panel(),
             Effect::OpenUrl(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
             Effect::OpenPalette => {
                 self.show_shortcuts = false;
@@ -1791,6 +1839,9 @@ impl AnonApp {
                 }
             }
             Effect::FixAll => self.fix_all(),
+            Effect::PickKeyDir if self.org.keys_dir.is_some() => {
+                self.toast(ToastKind::Info, crate::ui::org::FIXED_BY_ORG);
+            }
             Effect::PickKeyDir => {
                 let start = self.anonymize.key_dir.clone();
                 if let Some(dir) = self.platform.pick_folder(start.as_deref()) {
@@ -1798,6 +1849,9 @@ impl AnonApp {
                 }
             }
             Effect::SaveFiche => self.save_fiche(),
+            Effect::SaveReminder => self.save_reminder(),
+            Effect::PickRegisterDir => self.pick_register_dir(),
+            Effect::OpenRegister => self.open_register(),
             Effect::SaveRestored(format) => self.save_restored(format),
             Effect::DestroyKey => self.destroy_key(),
         }
@@ -1851,52 +1905,6 @@ impl AnonApp {
                 }
             }),
             Err(e) => self.toast(ToastKind::Warning, e.message()),
-        }
-    }
-
-    /// Enregistre la fiche d'évaluation (Markdown, ou PDF si le nom choisi
-    /// finit par `.pdf`), par défaut à côté des fichiers produits.
-    fn save_fiche(&mut self) {
-        let settings = self.assess_settings();
-        let st = &self.anonymize;
-        let (Some(analysis), Some(assessed)) = (st.analysis.as_ref(), st.assessment(&settings))
-        else {
-            self.toast(
-                ToastKind::Warning,
-                "Patientez : l'évaluation du dossier est en cours.",
-            );
-            return;
-        };
-        let markdown = service::fiche_markdown(
-            analysis,
-            &st.masks.masks,
-            &assessed.assessment,
-            &st.bilan,
-            &self.today(),
-        );
-        let start = st
-            .report
-            .as_ref()
-            .map(|r| r.out_dir.clone())
-            .or_else(|| st.out_dir.clone());
-        let name = service::fiche_file_name(&service::local_now());
-        let request = SaveRequest {
-            title: "Enregistrer la fiche d'évaluation",
-            start: start.as_deref(),
-            name: &name,
-            filters: &[("Markdown", &["md"]), ("PDF", &["pdf"])],
-        };
-        let Some(path) = self.platform.save_file(request) else {
-            return;
-        };
-        let written = service::fiche_bytes(&markdown, &path)
-            .and_then(|bytes| service::save_bytes(&path, &bytes));
-        match written {
-            Ok(()) => self.toast(
-                ToastKind::Success,
-                format!("Fiche enregistrée : {}.", service::file_name(&path)),
-            ),
-            Err(why) => self.toast(ToastKind::Error, why),
         }
     }
 
@@ -2123,6 +2131,7 @@ suivante.",
         };
         self.anonymize.reset();
         self.anonymize.review.preview = self.prefs.ai_preview;
+        self.apply_dossier_settings();
         self.goal_confirm = None;
         self.copy_preview = None;
         self.deanonymize.lock();
@@ -3166,6 +3175,7 @@ suivante.",
             A::Shortcuts => fx.push(Effect::ShowShortcuts),
             A::Library => fx.push(Effect::OpenLibrary),
             A::About => fx.push(Effect::OpenAbout),
+            A::Keys => fx.push(Effect::OpenKeys),
             A::CloseDossier => fx.push(Effect::AskCloseDossier),
             A::FixAll => {
                 fx.push(Effect::Go(Step::Bilan));
@@ -3187,6 +3197,7 @@ suivante.",
                 documents: f.documents,
                 resumable: f.documents > 0 || f.key,
                 busy: f.busy,
+                expired_keys: self.prefs.keys_expired,
             };
             screens::home::show(ui, &mut self.anonymize, info, view_h, fx);
             return;
@@ -3237,6 +3248,8 @@ suivante.",
                             reused: !self.session.entities.is_empty(),
                             today: self.today(),
                             outputs,
+                            key_dir_fixed: self.org.keys_dir.is_some(),
+                            register_place: self.register_place(),
                         };
                         screens::send::show(ui, &mut self.anonymize, &ctx, &shared, fx)
                     }
@@ -3348,6 +3361,9 @@ suivante.",
         }
         if self.about_open {
             self.about_window(ui, &mut effects);
+        }
+        if self.keys.open {
+            self.keys_panel(ui);
         }
         // Vérifier dans le document : bascule par clic (notification avec
         // « Annuler »), choix de l'aperçu (retenu dans les préférences).

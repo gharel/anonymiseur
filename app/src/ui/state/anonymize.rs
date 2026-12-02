@@ -604,6 +604,11 @@ pub struct AnonymizeState {
     /// termes durent jusqu'à la fermeture de l'application (texte des
     /// infobulles et de la carte). Fixé par la fenêtre à chaque image.
     pub terms_session_only: bool,
+    /// Listes de la bibliothèque commune de l'organisation (lecture seule) :
+    /// elles s'ajoutent aux listes de l'utilisateur pour l'analyse et
+    /// l'écriture, sans y entrer.
+    pub shared_always: Vec<(String, EntityKind)>,
+    pub shared_never: Vec<String>,
     /// Balise prévue par candidat coché.
     pub tag_preview: HashMap<usize, Tag>,
     /// Zones tracées à la main sur les images.
@@ -678,6 +683,8 @@ impl Default for AnonymizeState {
             always_kind: EntityKind::Personne,
             always_error: None,
             terms_session_only: false,
+            shared_always: Vec::new(),
+            shared_never: Vec::new(),
             tag_preview: HashMap::new(),
             masks: ManualMasks::default(),
             image_index: 0,
@@ -806,9 +813,47 @@ impl AnonymizeState {
                 profile: ANALYSIS_PROFILE,
                 ..DetectOptions::default()
             },
-            always: self.always.clone(),
-            never: self.never.clone(),
+            always: self.all_always(),
+            never: self.all_never(),
         }
+    }
+
+    /// « Toujours masquer » de l'utilisateur, puis ceux de la bibliothèque
+    /// commune qu'il n'a pas déjà.
+    pub fn all_always(&self) -> Vec<(String, EntityKind)> {
+        let mut out = self.always.clone();
+        for t in &self.shared_always {
+            if !out.contains(t) {
+                out.push(t.clone());
+            }
+        }
+        out
+    }
+
+    /// « Ne jamais masquer » de l'utilisateur et de la bibliothèque commune.
+    pub fn all_never(&self) -> Vec<String> {
+        let mut out = self.never.clone();
+        for t in &self.shared_never {
+            if !out.contains(t) {
+                out.push(t.clone());
+            }
+        }
+        out
+    }
+
+    /// Les listes de la bibliothèque commune changent : l'analyse affichée est
+    /// relancée si elles diffèrent.
+    pub fn set_shared_lists(
+        &mut self,
+        always: Vec<(String, EntityKind)>,
+        never: Vec<String>,
+    ) -> Option<AnalyzeJob> {
+        if self.shared_always == always && self.shared_never == never {
+            return None;
+        }
+        self.shared_always = always;
+        self.shared_never = never;
+        self.reanalyze()
     }
 
     /// Ajoute le terme saisi à la liste « toujours masquer ». Si une analyse
@@ -1771,7 +1816,7 @@ impl AnonymizeState {
                     Ok(AnonymizeJob {
                         inputs: std::mem::take(&mut self.inputs),
                         analysis,
-                        never: self.never.clone(),
+                        never: self.all_never(),
                         masks: self.masks.masks.clone(),
                         plan: SendPlan::new(self.protect.protection(), out_dir, key),
                         session: self
@@ -1813,11 +1858,15 @@ impl AnonymizeState {
     pub fn reset(&mut self) {
         let always = std::mem::take(&mut self.always);
         let never = std::mem::take(&mut self.never);
+        let shared_always = std::mem::take(&mut self.shared_always);
+        let shared_never = std::mem::take(&mut self.shared_never);
         let key_dir = self.key_dir.take();
         let session_only = self.terms_session_only;
         *self = Self::default();
         self.always = always;
         self.never = never;
+        self.shared_always = shared_always;
+        self.shared_never = shared_never;
         self.key_dir = key_dir;
         self.terms_session_only = session_only;
     }
@@ -2762,5 +2811,40 @@ pub(super) mod tests {
         p.noted = true;
         p.clear_secrets();
         assert!(!p.noted && p.password.is_empty());
+    }
+
+    /// Plan 10.4 : les listes de la bibliothèque commune s'ajoutent à
+    /// l'analyse (sans doublon) sans entrer dans celles de l'utilisateur, et
+    /// survivent à la fermeture du dossier.
+    #[test]
+    fn shared_lists_join_the_analysis_without_entering_the_user_lists() {
+        let mut s = AnonymizeState {
+            always: vec![("Anse Vata".to_owned(), EntityKind::Lieu)],
+            never: vec!["Bonjour".to_owned()],
+            ..AnonymizeState::default()
+        };
+        assert_eq!(
+            s.set_shared_lists(
+                vec![
+                    ("Projet Nautilus".to_owned(), EntityKind::Societe),
+                    ("Anse Vata".to_owned(), EntityKind::Lieu),
+                ],
+                vec!["Bonjour".to_owned(), "Merci".to_owned()],
+            ),
+            None,
+            "aucune analyse à relancer"
+        );
+        let o = s.analyze_options();
+        assert_eq!(o.always.len(), 2);
+        assert!(
+            o.always
+                .contains(&("Projet Nautilus".to_owned(), EntityKind::Societe))
+        );
+        assert_eq!(o.never, vec!["Bonjour".to_owned(), "Merci".to_owned()]);
+        assert_eq!(s.always.len(), 1);
+        assert_eq!(s.never.len(), 1);
+        s.reset();
+        assert_eq!(s.all_never().len(), 2);
+        assert_eq!(s.all_always().len(), 2);
     }
 }

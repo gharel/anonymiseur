@@ -62,7 +62,7 @@ impl AnonApp {
     pub fn set_express_system(&mut self, clipboard: Box<dyn Clipboard>, hotkeys: Box<dyn Hotkeys>) {
         self.clipboard = clipboard;
         self.hotkeys = hotkeys;
-        if self.prefs.clipboard_hotkeys {
+        if self.prefs.clipboard_hotkeys && !self.org.hotkeys_forbidden() {
             let failed = self.hotkeys.set_enabled(true);
             self.report_hotkey_failures(&failed);
         }
@@ -90,6 +90,10 @@ impl AnonApp {
     /// Active ou désactive les raccourcis globaux (palette) ; retenu dans les
     /// préférences.
     pub fn set_global_hotkeys(&mut self, on: bool) {
+        if on && self.org.hotkeys_forbidden() {
+            self.toast(ToastKind::Info, crate::ui::state::palette::HOTKEYS_FIXED);
+            return;
+        }
         self.prefs.clipboard_hotkeys = on;
         let failed = self.hotkeys.set_enabled(on);
         let keys = format!("{}, {}", hotkeys::MASK.label(), hotkeys::RESTORE.label());

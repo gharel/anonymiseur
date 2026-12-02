@@ -27,6 +27,16 @@ const CRITERION_W: f32 = 200.0;
 const SUBTITLE: &str = "Pour ce destinataire, l'outil vérifie si l'on peut reconnaître quelqu'un, le relier à d'autres fichiers ou deviner une information sur une personne.";
 /// Largeur de la colonne des questions de contexte.
 const QUESTION_W: f32 = 400.0;
+/// Réglage de la taille de groupe minimale (`AssessSettings.k_min`), et son
+/// explication. « Groupe » est un mot réservé aux infobulles et à la fiche
+/// (test de vocabulaire du lot 3) : le libellé dit « personnes pareilles »,
+/// comme les phrases du Bilan (« il en faut au moins 5 pareilles »).
+pub const GROUP_SIZE_LABEL: &str = "Nombre minimal de personnes pareilles";
+/// Infobulle du réglage : le terme technique y a sa place.
+const GROUP_SIZE_TIP: &str =
+    "Taille de groupe minimale (k-anonymat) : 5 est la valeur recommandée.";
+const GROUP_SIZE_HINT: &str = "Une combinaison d'indices doit concerner au moins ce nombre de \
+personnes pour que personne ne soit reconnaissable.";
 
 pub fn show(
     ui: &mut Ui,
@@ -389,5 +399,38 @@ fn context_card(ui: &mut Ui, st: &mut AnonymizeState) {
             .show(ui);
         }
         caption(ui, bilan::approach_line(&st.bilan.answers));
+        group_size(ui, st);
     });
+}
+
+/// « Taille de groupe minimale » : 5 (recommandé), 3, 10 ou 20 ; la mention
+/// « Moins prudent… » sous 5. Fixée par l'organisation : la valeur seule.
+fn group_size(ui: &mut Ui, st: &mut AnonymizeState) {
+    let p = palette();
+    ui.add_space(p.space(1));
+    if st.bilan.k_min_fixed {
+        control_row(ui, CONTROL_SM, |ui| {
+            ui.spacing_mut().item_spacing.x = p.space(3);
+            body(ui, &format!("{GROUP_SIZE_LABEL} : {}", st.bilan.k_min));
+            caption(ui, crate::ui::org::FIXED_BY_ORG);
+        });
+    } else {
+        let options = bilan::k_min_options();
+        let labels: Vec<(u32, &str)> = options.iter().map(|(k, l)| (*k, l.as_str())).collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = p.space(3);
+            let w = QUESTION_W.min(ui.available_width());
+            ui.allocate_ui_with_layout(
+                egui::vec2(w, CONTROL_MD),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_size(egui::vec2(w, CONTROL_MD));
+                    body(ui, GROUP_SIZE_LABEL).on_hover_text(GROUP_SIZE_TIP);
+                },
+            );
+            segmented(ui, GROUP_SIZE_LABEL, &mut st.bilan.k_min, &labels);
+        });
+    }
+    let note = bilan::k_min_note(st.bilan.k_min).unwrap_or(GROUP_SIZE_HINT);
+    caption(ui, note);
 }

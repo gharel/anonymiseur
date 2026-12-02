@@ -1,13 +1,18 @@
 //! Préférences retenues d'une session à l'autre : thème, destinataire choisi,
 //! taille de la fenêtre, raccourcis globaux du presse-papiers, aperçu du
 //! document (« Mon document » ou « Ce que l'IA verra »), emplacement de la
-//! bibliothèque de termes quand l'utilisateur l'a déplacée.
+//! bibliothèque de termes quand l'utilisateur l'a déplacée, taille de groupe
+//! minimale du Bilan, modèle de la fiche d'évaluation (organisation, base
+//! légale, finalité), registre des traitements, dernière vérification des
+//! clés échues.
 //!
 //! Petit fichier JSON dans le dossier de configuration du système
 //! (`%APPDATA%\Anonymiseur\preferences.json` sous Windows). Il ne contient
-//! aucun contenu de l'utilisateur, et un seul chemin : celui de la bibliothèque
-//! de termes, seulement si elle n'est pas à son emplacement habituel. Voir les
-//! champs de [`Preferences`]. Un fichier absent ou abîmé donne les réglages
+//! aucun contenu des documents. Les seuls chemins sont ceux de la bibliothèque
+//! de termes et du registre, seulement s'ils ne sont pas à leur emplacement
+//! habituel ; les seuls textes saisis, les trois champs du modèle de fiche,
+//! seulement si l'utilisateur a demandé à les retenir. Voir les champs de
+//! [`Preferences`]. Un fichier absent ou abîmé donne les réglages
 //! par défaut, sans erreur. Les champs de la version 0.1 (niveau de
 //! protection, bandeau d'accueil) sont ignorés à la lecture.
 //!
@@ -16,6 +21,7 @@
 
 use crate::ui::theme::ThemeChoice;
 use anon_core::Recipient;
+use anon_core::assess::K_MIN_DEFAULT;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -44,6 +50,37 @@ pub struct Preferences {
     /// Emplacement de la bibliothèque de termes, seulement quand l'utilisateur
     /// l'a déplacée ; `None` : l'emplacement habituel.
     pub library_path: Option<PathBuf>,
+    /// Taille de groupe minimale choisie dans le Bilan (5 recommandé).
+    pub k_min: u32,
+    /// Modèle de la fiche d'évaluation, retenu à la demande (« Retenir ces
+    /// valeurs pour les prochaines fiches ») : ce ne sont pas des données
+    /// personnelles, mais des textes saisis.
+    pub fiche: FicheTemplate,
+    /// Tenir un registre des traitements sur cet ordinateur (désactivé par défaut).
+    pub register: bool,
+    /// Emplacement du registre, seulement quand l'utilisateur l'a déplacé ;
+    /// `None` : `Documents/Anonymiseur/registre-des-traitements.csv`.
+    pub register_path: Option<PathBuf>,
+    /// Date (`AAAA-MM-JJ`) de la dernière recherche des clés échues, faite au
+    /// plus une fois par jour, et le nombre trouvé.
+    pub keys_checked_on: Option<String>,
+    pub keys_expired: usize,
+}
+
+/// Modèle de la fiche d'évaluation : prérempli à chaque fiche, modifiable.
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FicheTemplate {
+    pub organization: String,
+    pub legal_basis: String,
+    pub purpose: String,
+}
+
+impl std::fmt::Debug for FicheTemplate {
+    /// Aucun texte saisi.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FicheTemplate")
+    }
 }
 
 impl Default for Preferences {
@@ -55,6 +92,12 @@ impl Default for Preferences {
             clipboard_hotkeys: true,
             ai_preview: false,
             library_path: None,
+            k_min: K_MIN_DEFAULT,
+            fiche: FicheTemplate::default(),
+            register: false,
+            register_path: None,
+            keys_checked_on: None,
+            keys_expired: 0,
         }
     }
 }
@@ -124,6 +167,16 @@ mod tests {
             clipboard_hotkeys: false,
             ai_preview: true,
             library_path: Some(PathBuf::from("D:/Partage/Bibliothèque.anonlib")),
+            k_min: 10,
+            fiche: FicheTemplate {
+                organization: "Association Exemple".into(),
+                legal_basis: "Intérêt légitime".into(),
+                purpose: "Rédaction d'un rapport".into(),
+            },
+            register: true,
+            register_path: Some(PathBuf::from("D:/Registre/registre.csv")),
+            keys_checked_on: Some("2026-12-02".into()),
+            keys_expired: 2,
         };
         assert!(p.save(&path));
         assert_eq!(Preferences::load(&path), p);
@@ -148,6 +201,9 @@ mod tests {
         assert_eq!(p.recipient, Recipient::PublicAi);
         assert!(p.clipboard_hotkeys, "absent : activés par défaut");
         assert!(!p.ai_preview, "absent : « Mon document »");
+        assert_eq!(p.k_min, 5, "absent : la recommandation");
+        assert!(!p.register, "absent : pas de registre");
+        assert_eq!(p.fiche, FicheTemplate::default());
         if let Some(d) = path.parent().and_then(Path::parent) {
             let _ = std::fs::remove_dir_all(d);
         }
@@ -172,8 +228,9 @@ mod tests {
         }
     }
 
-    /// Aucun chemin, sauf celui de la bibliothèque de termes quand elle a été
-    /// déplacée : par défaut, le fichier n'en contient aucun.
+    /// Aucun chemin, sauf ceux de la bibliothèque de termes et du registre
+    /// quand ils ont été déplacés, et aucun texte saisi, sauf le modèle de
+    /// fiche quand il est retenu : par défaut, le fichier n'en contient aucun.
     #[test]
     fn file_holds_no_path_or_content() {
         let p = Preferences {
@@ -188,6 +245,12 @@ mod tests {
             "clipboard_hotkeys",
             "ai_preview",
             "library_path",
+            "k_min",
+            "fiche",
+            "register",
+            "register_path",
+            "keys_checked_on",
+            "keys_expired",
         ]
         .to_vec();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
@@ -199,6 +262,12 @@ mod tests {
         assert!(found.iter().all(|k| keys.contains(&k.as_str())));
         assert!(!json.contains('/') && !json.contains('\\'));
         assert_eq!(value["library_path"], serde_json::Value::Null);
+        assert_eq!(value["register_path"], serde_json::Value::Null);
+        assert_eq!(
+            value["fiche"],
+            serde_json::json!({"organization": "", "legal_basis": "", "purpose": ""})
+        );
+        assert_eq!(value["register"], serde_json::Value::Bool(false));
     }
 
     #[test]

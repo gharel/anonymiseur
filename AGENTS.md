@@ -51,7 +51,7 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 | Crate | Rôle |
 |---|---|
 | `app` (`anonymiseur`) | Interface egui à la charte Skazy. Aucune logique métier. |
-| `crates/anon-engine` | Orchestration : analyse, vue document, évaluation et corrections, anonymisation, restauration, contrôle de fuite, texte pour l'IA (tableaux Markdown, parties), fiche d'évaluation. Tests d'intégration pilotés par `exemples/attendu.json` et `exemples/evaluation.json`. |
+| `crates/anon-engine` | Orchestration : analyse, vue document, évaluation et corrections, anonymisation, restauration, contrôle de fuite, texte pour l'IA (tableaux Markdown, parties), fiche d'évaluation (empreintes, rappel `.ics`, registre des traitements). Tests d'intégration pilotés par `exemples/attendu.json` et `exemples/evaluation.json`. |
 | `crates/anon-office` | Gestionnaires Word/Excel/PowerPoint (OOXML), ODF, texte brut, sous-titres, HTML, RTF ; documents neufs mis en forme (`.docx`, `.odt`). Pur Rust. |
 | `crates/anon-pdf` | PDF, images, OCR (MuPDF + Tesseract). Seul crate autorisé à utiliser `unsafe` (FFI). |
 | `crates/anon-ner` | Détection de noms et de visages (YuNet) par modèles ONNX. Optionnel (fonctionnalité `ia`). |
@@ -59,7 +59,7 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 | `crates/anon-detect` | Règles à clé, colonnes de tableur, indices, données sensibles, listes, fusion des détections. |
 | `crates/anon-dict` | Dictionnaires embarqués (prénoms, noms, communes), population (Insee, ISEE), métiers, hiérarchies de généralisation. |
 | `crates/anon-replace` | Normalisation, `Replacer`, `Restorer`, enregistrement des valeurs dans la session. |
-| `crates/anon-vault` | Clé de restauration `.anonmap` (session chiffrée par mot de passe), bibliothèque de termes `.anonlib` (même conteneur, autre marque), phrase de passe, trousseau du système, dates de conservation. |
+| `crates/anon-vault` | Clé de restauration `.anonmap` (session chiffrée par mot de passe), bibliothèque de termes `.anonlib` (même conteneur, autre marque), phrase de passe, trousseau du système, dates de conservation, liste des clés et leur échéance (« Mes clés »). |
 | `crates/anon-core` | **Contrats** partagés, rien d'autre. |
 
 `spikes/` contient des prototypes jetables, hors espace de travail.

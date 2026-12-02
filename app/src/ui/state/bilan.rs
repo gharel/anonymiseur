@@ -39,6 +39,14 @@ pub struct FicheFields {
     pub risks_justification: String,
     /// Faire figurer le nom des fichiers dans la fiche.
     pub with_file_names: bool,
+    /// Nom de l'organisation (prérempli par le modèle retenu, ou fixé par
+    /// l'organisation).
+    pub organization: String,
+    /// « Retenir ces valeurs pour les prochaines fiches » : organisation, base
+    /// légale et finalité deviennent le modèle des préférences.
+    pub remember: bool,
+    /// « Tenir un registre des traitements sur cet ordinateur » (préférence).
+    pub register: bool,
 }
 
 impl fmt::Debug for FicheFields {
@@ -46,6 +54,8 @@ impl fmt::Debug for FicheFields {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FicheFields")
             .field("with_file_names", &self.with_file_names)
+            .field("remember", &self.remember)
+            .field("register", &self.register)
             .finish_non_exhaustive()
     }
 }
@@ -60,8 +70,12 @@ pub struct BilanState {
     pub answers: ContextAnswers,
     /// Justification des réponses, reprise dans la fiche.
     pub answers_justification: String,
-    /// Taille minimale d'un groupe (`K_MIN_DEFAULT`).
+    /// Taille minimale d'un groupe (`K_MIN_DEFAULT`, ou le choix retenu).
     pub k_min: u32,
+    /// La taille minimale est fixée par l'organisation : elle ne se choisit pas.
+    pub k_min_fixed: bool,
+    /// Le nom de l'organisation de la fiche est fixé par l'organisation.
+    pub organization_fixed: bool,
     /// « Ce que l'IA pourrait deviner » déplié.
     pub guesses_open: bool,
     /// « Préciser le contexte (facultatif) » déplié (questions de contexte).
@@ -79,6 +93,8 @@ impl Default for BilanState {
             answers: ContextAnswers::default(),
             answers_justification: String::new(),
             k_min: K_MIN_DEFAULT,
+            k_min_fixed: false,
+            organization_fixed: false,
             guesses_open: false,
             context_open: false,
             fiche_open: false,
@@ -148,6 +164,30 @@ impl BilanState {
 // ---------------------------------------------------------------------------
 // Phrases
 // ---------------------------------------------------------------------------
+
+/// Mention sous la taille de groupe minimale quand elle est sous la recommandation.
+pub const BELOW_RECOMMENDED: &str = "Moins prudent que la recommandation (5).";
+
+/// Choix de la taille de groupe minimale : valeur et libellé, la
+/// recommandation d'abord.
+pub fn k_min_options() -> Vec<(u32, String)> {
+    crate::ui::org::K_MIN_CHOICES
+        .iter()
+        .map(|k| {
+            let label = if *k == K_MIN_DEFAULT {
+                format!("{k} (recommandé)")
+            } else {
+                k.to_string()
+            };
+            (*k, label)
+        })
+        .collect()
+}
+
+/// Mention à afficher sous la taille de groupe minimale choisie.
+pub fn k_min_note(k_min: u32) -> Option<&'static str> {
+    (k_min < K_MIN_DEFAULT).then_some(BELOW_RECOMMENDED)
+}
 
 /// Type d'une valeur en minuscule initiale, sigles gardés (« âge », « IBAN »).
 pub fn kind_word(kind: EntityKind) -> String {
@@ -1638,5 +1678,27 @@ qu'elle ne soit pas reconnaissable."
                 .any(|g| g.contains("Farino") && g.contains("permettent de reconnaître")),
             "{guesses:?}"
         );
+    }
+
+    /// Plan 10.1 : quatre choix, la recommandation d'abord ; la mention sous 5 ;
+    /// la phrase des critères reprend le seuil choisi.
+    #[test]
+    fn group_size_choices_and_sentence() {
+        let options = k_min_options();
+        let labels: Vec<&str> = options.iter().map(|(_, l)| l.as_str()).collect();
+        assert_eq!(labels, ["5 (recommandé)", "3", "10", "20"]);
+        assert_eq!(
+            k_min_note(3),
+            Some("Moins prudent que la recommandation (5).")
+        );
+        assert_eq!(k_min_note(5), None);
+        assert_eq!(k_min_note(10), None);
+        assert!(small_group_line(true, &[4], 10).contains("il en faut au moins 10 pareilles"));
+        assert!(small_group_line(false, &[2], 10).contains("il en faut au moins 10 pour"));
+        let s = BilanState {
+            k_min: 10,
+            ..BilanState::default()
+        };
+        assert_eq!(s.settings(Goal::Mask, Recipient::PublicAi).k_min, 10);
     }
 }

@@ -17,6 +17,7 @@
 //! fait échouer le déchiffrement. Aucun contenu utilisateur n'apparaît dans les erreurs.
 
 pub mod keychain;
+pub mod keys;
 pub mod library;
 mod passphrase;
 pub mod retention;
@@ -297,6 +298,33 @@ pub(crate) fn open_payload_key(
         params,
         salt,
     })
+}
+
+/// Scellement rapide (Argon2id réduit, sel et nonce aléatoires) pour les tests
+/// des autres modules du crate.
+#[cfg(test)]
+pub(crate) fn seal_fast_for_tests(
+    session: &Session,
+    password: &str,
+) -> Result<Vec<u8>, VaultError> {
+    let mut salt = [0u8; SALT_LEN];
+    let mut nonce = [0u8; NONCE_LEN];
+    getrandom::fill(&mut salt).map_err(|_| VaultError::Crypto)?;
+    getrandom::fill(&mut nonce).map_err(|_| VaultError::Crypto)?;
+    let fast = KdfParams {
+        memory_kib: 16,
+        iterations: 1,
+        parallelism: 1,
+    };
+    seal_params(session, password, fast, salt, nonce)
+}
+
+/// Identifiant aléatoire de 128 bits en hexadécimal minuscule (32 caractères),
+/// tiré par le générateur du système : `UID` d'un rappel d'agenda, par exemple.
+pub fn random_uid() -> Result<String, VaultError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| VaultError::Crypto)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Variante déterministe (sel et nonce fournis), paramètres de production.
@@ -853,5 +881,17 @@ mod tests {
             open(&reference, FIXTURE_PASSWORD).unwrap(),
             fixture_session_v2()
         );
+    }
+
+    #[test]
+    fn random_uid_is_hex_and_changes() {
+        let a = random_uid().unwrap();
+        let b = random_uid().unwrap();
+        assert_eq!(a.len(), 32);
+        assert!(
+            a.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
+        assert_ne!(a, b);
     }
 }

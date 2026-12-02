@@ -4347,7 +4347,95 @@ fn vocabulary_screens() -> Vec<(String, Setup, Option<Act>)> {
         }),
         None,
     );
+    // Écrans du lot 10 : « Mes clés » (liste, confirmation de la destruction),
+    // « À propos » avec les réglages d'organisation, bibliothèque commune
+    // fermée ; sur l'accueil, comme ceux du lot 9.
+    add(
+        "envoyé, fiche et registre",
+        Box::new(|app: &mut AnonApp| {
+            anonymize_all(app, out_dir("vocabulaire-registre"));
+            app.anonymize.bilan.fiche_open = true;
+            app.anonymize.bilan.fiche.register = true;
+        }),
+        None,
+    );
+    add(
+        "mes clés",
+        Box::new(|app: &mut AnonApp| keys_screen(app, false)),
+        None,
+    );
+    add(
+        "mes clés, confirmation",
+        Box::new(|app: &mut AnonApp| keys_screen(app, true)),
+        None,
+    );
+    add(
+        "à propos, organisation",
+        Box::new(|app: &mut AnonApp| {
+            app.apply_org(org_example());
+            app.about_open = true;
+        }),
+        None,
+    );
+    add(
+        "bibliothèque de termes, commune fermée",
+        Box::new(|app: &mut AnonApp| {
+            library_screen(app, Persistence::Stored);
+            app.library.shared = Some(SharedLibrary {
+                path: PathBuf::from("C:/Partage/Commune.anonlib"),
+                status: SharedStatus::Locked,
+                always: Vec::new(),
+                never: Vec::new(),
+                phrase: String::new(),
+                error: None,
+            });
+        }),
+        None,
+    );
     out
+}
+
+/// Panneau « Mes clés » sur trois clés d'exemple (une valide, une échue, une
+/// dont la phrase n'est pas retenue), sans fichier ; `confirm` : la
+/// destruction de la clé échue attend sa confirmation.
+fn keys_screen(app: &mut AnonApp, confirm: bool) {
+    let dir = PathBuf::from(SHOWN_KEYS);
+    let row = |name: &str, deadline: Deadline| KeyRow {
+        file: KeyFile {
+            path: dir.join(name),
+            name: name.to_owned(),
+            modified: Some(TODAY.into()),
+            size: 2_300,
+        },
+        deadline: Some(deadline),
+    };
+    app.keys.rows = vec![
+        row(KEY_NAME, Deadline::Known(Some(KEEP_UNTIL.into()))),
+        row(
+            "dossier-02-01-2025-09h00.anonmap",
+            Deadline::Known(Some("2026-01-02".into())),
+        ),
+        row("dossier-03-03-2025-10h30.anonmap", Deadline::NotRemembered),
+    ];
+    if confirm {
+        app.keys.confirm = Some(dir.join("dossier-02-01-2025-09h00.anonmap"));
+    }
+    app.keys.dir = Some(dir);
+    app.keys.open = true;
+    app.fixed_today = Some(TODAY.into());
+}
+
+/// Réglages d'organisation d'exemple (aucun fichier n'est lu).
+fn org_example() -> OrgSettings {
+    OrgSettings {
+        organization: Some("Association Exemple".into()),
+        recipient: Some(anon_core::Recipient::OrganizationAi),
+        retention_months: Some(6),
+        keys_dir: Some(PathBuf::from(SHOWN_KEYS)),
+        k_min: Some(10),
+        global_hotkeys: Some(false),
+        shared_library: None,
+    }
 }
 
 /// Ajoute à `faults` chaque libellé de l'écran qui contient un mot réservé,
@@ -4966,8 +5054,22 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// nouveaux (panneau de la bibliothèque dans ses quatre états, « À propos ») se
 /// comptent sur l'accueil, qui en fait 10 : le panneau ajoute de 8 à 12 contrôles
 /// (les termes retirables en font la différence), « À propos » 3.
+///
+/// Lot 10 : +1 sur l'accueil et les écrans posés dessus (raccourcis,
+/// bibliothèque, « À propos ») : le lien « Mes clés de restauration », seule
+/// porte d'entrée du panneau hors de la palette (plan 10.3) ; +4 sur « bilan,
+/// contexte déplié » : les quatre choix de la taille de groupe minimale (plan
+/// 10.1) ; +4 sur « envoyé, fiche dépliée » : le champ « Organisation », les
+/// cases « Retenir ces valeurs pour les prochaines fiches » et « Tenir un
+/// registre des traitements sur cet ordinateur », le bouton « Ajouter un
+/// rappel à mon agenda » (plan 10.2). Écrans nouveaux : la fiche avec le
+/// registre coché (+2 : « Changer » et « Ouvrir le registre »), « Mes clés »
+/// sur trois clés (« Fermer », « Ouvrir le dossier », « Ouvrir » et
+/// « Détruire » par clé), et sa confirmation (+2), « À propos » avec les
+/// réglages d'organisation (aucun contrôle de plus), la bibliothèque commune
+/// fermée (sa phrase et « Ouvrir »).
 const BUDGET: &[(&str, usize)] = &[
-    ("accueil", 10),
+    ("accueil", 11),
     ("vérifier", 24),
     ("vérifier, images", 21),
     ("vérifier, vue tableau", 33),
@@ -4977,7 +5079,7 @@ const BUDGET: &[(&str, usize)] = &[
     ("réponse", 18),
     ("clé à ouvrir", 16),
     ("palette", 24),
-    ("raccourcis", 12),
+    ("raccourcis", 13),
     ("bilan, tableau", 18),
     ("envoyer sans clé", 14),
     ("envoyé sans clé", 16),
@@ -4994,17 +5096,22 @@ const BUDGET: &[(&str, usize)] = &[
     ("fermer le dossier", 28),
     ("puce du dossier, panneau ouvert", 33),
     ("envoyer, réglages de la clé dépliés", 23),
-    ("envoyé, fiche dépliée", 22),
-    ("bilan, contexte déplié", 27),
+    ("envoyé, fiche dépliée", 26),
+    ("bilan, contexte déplié", 31),
     ("bilan, panneau du destinataire", 25),
     ("vérifier, aperçu", 22),
-    ("accueil, objectif anonymiser", 10),
-    ("bibliothèque de termes, proposition", 12),
-    ("bibliothèque de termes", 18),
-    ("bibliothèque de termes, fermée", 21),
-    ("bibliothèque de termes, copie exportée", 20),
-    ("bibliothèque de termes, importation", 22),
-    ("à propos", 13),
+    ("accueil, objectif anonymiser", 11),
+    ("bibliothèque de termes, proposition", 13),
+    ("bibliothèque de termes", 19),
+    ("bibliothèque de termes, fermée", 22),
+    ("bibliothèque de termes, copie exportée", 21),
+    ("bibliothèque de termes, importation", 23),
+    ("à propos", 14),
+    ("envoyé, fiche et registre", 28),
+    ("mes clés", 19),
+    ("mes clés, confirmation", 21),
+    ("à propos, organisation", 14),
+    ("bibliothèque de termes, commune fermée", 22),
 ];
 
 /// Rôles qui comptent comme des contrôles interactifs.
@@ -7406,4 +7513,602 @@ fn pastille_lite_dans_l_en_tete_sans_decaler_les_etapes() {
             "Édition Lite : les noms de personnes et de sociétés sont repérés avec moins de fiabilité. Relisez avec soin."
         );
     }
+}
+
+// --- Organisation et délégué à la protection des données (lot 10) ---------------
+
+use anon_vault::keys::{Deadline, KeyFile};
+use anonymiseur::ui::org::{FIXED_BY_ORG, ORG_INVALID, OrgLoad, OrgSettings};
+use anonymiseur::ui::screens::bilan::GROUP_SIZE_LABEL;
+use anonymiseur::ui::screens::send::{ADD_REMINDER, OPEN_REGISTER, REGISTER_LABEL, REMEMBER_FICHE};
+use anonymiseur::ui::state::bilan::BELOW_RECOMMENDED;
+use anonymiseur::ui::state::keys::KEYS_TITLE;
+use anonymiseur::ui::state::keys::KeyRow;
+use anonymiseur::ui::state::library::{SHARED_KEY_ID, SharedLibrary, SharedStatus};
+
+/// Segment `label` d'un sélecteur (bouton radio).
+fn segment<'h>(h: &'h Harness<'_, AnonApp>, label: &'h str) -> egui_kittest::Node<'h> {
+    h.get_all_by_label(label)
+        .find(|n| n.accesskit_node().role() == Role::RadioButton)
+        .unwrap_or_else(|| panic!("segment « {label} » absent"))
+}
+
+/// Plan 10.1 : la taille de groupe minimale se choisit dans « Préciser le
+/// contexte » (5 recommandé, 3, 10, 20), est retenue dans les préférences,
+/// relance l'évaluation ; sous 5, la mention « Moins prudent… ». Fixée par
+/// l'organisation : la valeur seule, avec la mention.
+#[test]
+fn taille_de_groupe_minimale_dans_le_bilan() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 2400.0, |app| {
+        analyze_these(app, &BILAN);
+        app.anonymize.bilan.context_open = true;
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    assert_eq!(h.state().anonymize.bilan.k_min, 5);
+    assert!(has_text(&h, GROUP_SIZE_LABEL));
+    for label in ["5 (recommandé)", "3", "10", "20"] {
+        segment(&h, label);
+    }
+    assert!(!has_text(&h, BELOW_RECOMMENDED));
+    segment(&h, "3").click();
+    h.run();
+    assert_eq!(h.state().anonymize.bilan.k_min, 3);
+    assert_eq!(h.state().prefs.k_min, 3, "retenue dans les préférences");
+    assert!(has_text(&h, BELOW_RECOMMENDED));
+    assert_eq!(h.state().assess_settings().k_min, 3);
+    shot(&mut h, "bilan_taille_de_groupe_3");
+    segment(&h, "10").click();
+    h.run();
+    assert_eq!(h.state().anonymize.bilan.k_min, 10);
+    assert!(!has_text(&h, BELOW_RECOMMENDED));
+    // L'évaluation est refaite avec ce seuil.
+    let a = h
+        .state()
+        .anonymize
+        .bilan
+        .latest
+        .clone()
+        .expect("évaluation");
+    assert_eq!(a.assessment.settings.k_min, 10);
+    // Choix retenu : il revient au dossier suivant.
+    let mut h = app(1280.0, 800.0, |app| {
+        app.prefs.k_min = 10;
+        app.apply_dossier_settings();
+    });
+    h.run();
+    assert_eq!(h.state().anonymize.bilan.k_min, 10);
+    // Fixée par l'organisation : pas de choix.
+    let mut h = app(1280.0, 2400.0, |app| {
+        app.apply_org(OrgSettings {
+            k_min: Some(20),
+            ..OrgSettings::default()
+        });
+        analyze_these(app, &BILAN);
+        app.anonymize.bilan.context_open = true;
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    assert!(has_text(&h, &format!("{GROUP_SIZE_LABEL} : 20")));
+    assert!(has_text(&h, FIXED_BY_ORG));
+    assert!(
+        h.query_all_by_label("3")
+            .all(|n| n.accesskit_node().role() != Role::RadioButton)
+    );
+    assert_eq!(h.state().assess_settings().k_min, 20);
+}
+
+/// Plan 10.2 : modèle de fiche retenu, empreinte de chaque fichier produit,
+/// registre (en-tête, une ligne par fiche, aucun nom de fichier ni valeur),
+/// rappel `.ics` valide et sans contenu de l'utilisateur. Tout est écrit dans
+/// des dossiers temporaires du test.
+#[test]
+fn fiche_modele_empreintes_registre_et_rappel() {
+    let _rendu = rendu();
+    let save = out_dir("fiche-lot10");
+    let register = out_dir("registre-lot10")
+        .join("Anonymiseur")
+        .join(anon_engine::REGISTER_FILE_NAME);
+    let platform = NullPlatform {
+        save_to: Some(save.clone()),
+        register: Some(register.clone()),
+        ..NullPlatform::default()
+    };
+    let dir = out_dir("fiche-lot10-envoi");
+    let names = ["notes.txt", "fichier-clients.xlsx"];
+    let mut h = app_with(1280.0, 2400.0, platform, move |app| {
+        anonymize_these(app, dir.clone(), &names);
+        app.anonymize.bilan.fiche_open = true;
+        app.fixed_today = Some(TODAY.into());
+    });
+    h.run();
+    assert!(!h.state().prefs.register, "registre désactivé par défaut");
+    h.state_mut().anonymize.bilan.fiche.organization = "Association Exemple".into();
+    h.run();
+    h.get_by_label("Organisation");
+    h.state_mut().anonymize.bilan.fiche.legal_basis = "Intérêt légitime".into();
+    h.get_by_label(REMEMBER_FICHE).click();
+    h.run();
+    assert!(h.query_by_label(OPEN_REGISTER).is_none());
+    h.get_by_label(REGISTER_LABEL).click();
+    h.run();
+    assert!(
+        h.state().prefs.register,
+        "case retenue dans les préférences"
+    );
+    h.get_by_label(OPEN_REGISTER);
+    h.get_by_label("Enregistrer la fiche").click();
+    h.run();
+    let written: Vec<PathBuf> = h
+        .state()
+        .anonymize
+        .report
+        .as_ref()
+        .unwrap()
+        .files
+        .iter()
+        .filter_map(|f| match &f.outcome {
+            Outcome::Written { path, sha256, .. } => {
+                assert_eq!(
+                    *sha256,
+                    anon_engine::sha256_hex(&std::fs::read(path).unwrap())
+                );
+                Some(path.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written.len(), 2);
+    let fiche = std::fs::read_dir(&save)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "md"))
+        .expect("fiche enregistrée");
+    let md = std::fs::read_to_string(&fiche).unwrap();
+    assert!(
+        md.contains("| Organisation | Association Exemple |"),
+        "{md}"
+    );
+    assert!(md.contains("## Fichiers produits"));
+    for (i, path) in written.iter().enumerate() {
+        let sha = anon_engine::sha256_hex(&std::fs::read(path).unwrap());
+        assert!(
+            md.contains(&format!("| fichier {} | `{sha}` |", i + 1)),
+            "empreinte du fichier {}",
+            i + 1
+        );
+        // Le nom n'y est pas : la case « Inclure le nom des fichiers » est décochée.
+        assert!(!md.contains(&file_name(path)));
+    }
+    // Modèle retenu pour les prochaines fiches.
+    assert_eq!(h.state().prefs.fiche.organization, "Association Exemple");
+    assert_eq!(h.state().prefs.fiche.legal_basis, "Intérêt légitime");
+    // Registre : en-tête et une ligne, sans nom de fichier ni valeur.
+    let fiche_sha = anon_engine::sha256_hex(&std::fs::read(&fiche).unwrap());
+    let csv = std::fs::read_to_string(&register).unwrap();
+    let lines: Vec<&str> = csv
+        .trim_start_matches('\u{feff}')
+        .split("\r\n")
+        .filter(|l| !l.is_empty())
+        .collect();
+    assert_eq!(lines.len(), 2, "{csv}");
+    assert_eq!(lines[0], anon_engine::register_header().trim_end());
+    assert!(
+        lines[1].starts_with(&format!("{TODAY};Masquer pour l'IA;")),
+        "{}",
+        lines[1]
+    );
+    assert!(lines[1].ends_with(&format!(";2;5;{};{fiche_sha}", env!("CARGO_PKG_VERSION"))));
+    let values: Vec<String> = h
+        .state()
+        .anonymize
+        .analysis
+        .as_ref()
+        .unwrap()
+        .candidates
+        .iter()
+        .map(|c| c.value.clone())
+        .filter(|v| v.chars().count() >= 4)
+        .collect();
+    for n in names {
+        assert!(
+            !csv.contains(n.split('.').next().unwrap()),
+            "nom de fichier : {n}"
+        );
+    }
+    for v in &values {
+        assert!(!csv.contains(v.as_str()), "valeur dans le registre");
+    }
+    // Une seconde fiche : une ligne de plus, l'en-tête n'est pas répété.
+    h.get_by_label("Enregistrer la fiche").click();
+    h.run();
+    let csv = std::fs::read_to_string(&register).unwrap();
+    assert_eq!(csv.matches("Empreinte de la fiche").count(), 1);
+    assert_eq!(csv.split("\r\n").filter(|l| !l.is_empty()).count(), 3);
+    // Rappel de réévaluation : un fichier .ics, un seul événement, CRLF, aucun
+    // nom de fichier ni valeur.
+    h.get_by_label(ADD_REMINDER).click();
+    h.run();
+    let ics_path = save.join("reevaluation-anonymiseur.ics");
+    let ics = std::fs::read_to_string(&ics_path).unwrap();
+    assert!(ics.starts_with("BEGIN:VCALENDAR\r\n"));
+    assert_eq!(ics.matches("BEGIN:VEVENT").count(), 1);
+    assert!(ics.contains("SUMMARY:Réévaluer le traitement (Anonymiseur)\r\n"));
+    let due = anon_engine::reassessment_date(TODAY)
+        .unwrap()
+        .replace('-', "");
+    assert!(ics.contains(&format!("DTSTART;VALUE=DATE:{due}\r\n")));
+    assert!(!ics.replace("\r\n", "").contains('\n'));
+    for n in names {
+        assert!(!ics.contains(n.split('.').next().unwrap()));
+    }
+    for v in &values {
+        assert!(!ics.contains(v.as_str()));
+    }
+    // Deux rappels : deux UID différents.
+    let uid = |s: &str| {
+        s.lines()
+            .find(|l| l.starts_with("UID:"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let first = uid(&ics);
+    std::fs::remove_file(&ics_path).unwrap();
+    h.get_by_label(ADD_REMINDER).click();
+    h.run();
+    let again = std::fs::read_to_string(&ics_path).unwrap();
+    assert_ne!(first, uid(&again));
+    // Modèle prérempli à la fiche suivante.
+    let template = h.state().prefs.fiche.clone();
+    drop(h);
+    let h = app(1280.0, 800.0, move |app| {
+        app.prefs.fiche = template.clone();
+        app.apply_dossier_settings();
+    });
+    assert_eq!(
+        h.state().anonymize.bilan.fiche.organization,
+        "Association Exemple"
+    );
+    assert_eq!(
+        h.state().anonymize.bilan.fiche.legal_basis,
+        "Intérêt légitime"
+    );
+    assert!(h.state().anonymize.bilan.fiche.purpose.is_empty());
+}
+
+/// Instantané de la fiche dépliée, registre coché.
+#[test]
+fn fiche_depliee_avec_registre() {
+    let _rendu = rendu();
+    let dir = out_dir("fiche-lot10-instantane");
+    let mut h = app(1280.0, 2100.0, move |app| {
+        anonymize_these(app, dir.clone(), &["notes.txt"]);
+        app.anonymize.bilan.fiche_open = true;
+        app.anonymize.bilan.fiche.register = true;
+        app.prefs.register_path =
+            Some(PathBuf::from("C:/Documents/Anonymiseur").join(anon_engine::REGISTER_FILE_NAME));
+        neutralize_paths(app);
+    });
+    h.run();
+    assert!(has_text(&h, "Réévaluation conseillée le 16/11/2027."));
+    shot(&mut h, "envoye_fiche_registre");
+}
+
+/// Clé scellée dans `dir` sous `name`, avec sa fin de conservation.
+fn sealed_key(dir: &std::path::Path, name: &str, keep_until: Option<&str>) -> PathBuf {
+    let session = Session {
+        keep_until: keep_until.map(str::to_owned),
+        ..Session::new()
+    };
+    let bytes = anon_vault::seal(&session, PASSWORD).unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// Retient la phrase de la clé `path` dans le trousseau (en mémoire) de l'application.
+fn remember_key(app: &AnonApp, path: &std::path::Path) {
+    let id = anon_vault::keychain::key_id(&std::fs::read(path).unwrap()).unwrap();
+    app.keychain().unwrap().remember(&id, PASSWORD).unwrap();
+}
+
+/// Plan 10.3 : « Mes clés », depuis l'accueil ; échéance lue pour les clés
+/// retenues, cachée pour les autres ; « Détruire » confirmé (fichier et phrase) ;
+/// « Ouvrir » mène à la Réponse. Rappel des clés échues, au plus une fois par jour.
+/// Dossier de clés temporaire, trousseau en mémoire.
+#[test]
+fn mes_cles_echeance_ouvrir_detruire_et_rappel() {
+    let _rendu = rendu();
+    let keys = out_dir("mes-cles").join("Clés");
+    let expired = sealed_key(
+        &keys,
+        "dossier-02-01-2025-09h00.anonmap",
+        Some("2026-01-02"),
+    );
+    let valid = sealed_key(
+        &keys,
+        "dossier-16-11-2026-14h05.anonmap",
+        Some("2027-11-16"),
+    );
+    let hidden = sealed_key(
+        &keys,
+        "dossier-03-03-2025-10h30.anonmap",
+        Some("2025-09-03"),
+    );
+    let platform = NullPlatform {
+        keys: Some(keys.clone()),
+        ..NullPlatform::default()
+    };
+    let (e2, v2) = (expired.clone(), valid.clone());
+    let mut h = app_with(1280.0, 800.0, platform, move |app| {
+        app.fixed_today = Some(TODAY.into());
+        remember_key(app, &e2);
+        remember_key(app, &v2);
+        // Rappel au démarrage : une clé du trousseau échue (la troisième, non
+        // retenue, n'est pas déchiffrée).
+        app.check_expired_keys();
+    });
+    h.run();
+    assert_eq!(h.state().prefs.keys_expired, 1);
+    assert_eq!(h.state().prefs.keys_checked_on.as_deref(), Some(TODAY));
+    assert!(has_text(&h, "1 clé a dépassé sa durée de conservation."));
+    // Le même jour, pas de nouvelle vérification.
+    h.state_mut().prefs.keys_expired = 7;
+    h.state_mut().check_expired_keys();
+    h.run();
+    assert_eq!(h.state().prefs.keys_expired, 7);
+    h.state_mut().prefs.keys_expired = 1;
+    h.run();
+    shot(&mut h, "accueil_cles_echues");
+    h.get_by_label("Voir mes clés de restauration").click();
+    h.run();
+    assert!(h.state().keys.open);
+    assert!(has_text(&h, KEYS_TITLE));
+    assert_eq!(h.state().keys.rows.len(), 3);
+    assert!(!h.state().keys.loading);
+    let text = all_texts(&h).join("\n");
+    assert!(
+        text.contains("Durée de conservation dépassée depuis le 02/01/2026"),
+        "{text}"
+    );
+    assert!(text.contains("Échéance : 16/11/2027"));
+    assert!(text.contains("Échéance : ouvrez la clé pour la voir"));
+    // La troisième, non retenue : son échéance (dépassée) reste secrète.
+    assert!(!text.contains("03/09/2025"));
+    // Date de modification fixe pour l'image (le fichier vient d'être écrit),
+    // dossier affiché sans le chemin de la machine.
+    for r in &mut h.state_mut().keys.rows {
+        r.file.modified = Some(TODAY.into());
+    }
+    h.state_mut().keys.dir = Some(PathBuf::from(SHOWN_KEYS));
+    h.run();
+    shot(&mut h, "mes_cles");
+    // Détruire : confirmation, « Conserver la clé » a le focus.
+    let expired_name = file_name(&expired);
+    h.get_by_label(&format!("Détruire la clé {expired_name}"))
+        .click();
+    h.run();
+    assert!(has_text(&h, anonymiseur::ui::app::KEY_DESTROY_TITLE));
+    h.run();
+    assert!(h.get_by_label("Conserver la clé").is_focused());
+    shot(&mut h, "mes_cles_confirmation");
+    h.get_by_label(&format!(
+        "Confirmer la destruction de la clé {expired_name}"
+    ))
+    .click();
+    h.run();
+    assert!(!expired.exists(), "fichier supprimé");
+    let id = |p: &PathBuf| anon_vault::keychain::key_id(&std::fs::read(p).unwrap()).unwrap();
+    assert!(
+        h.state()
+            .keychain()
+            .unwrap()
+            .recall(&id(&valid))
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(h.state().keys.rows.len(), 2);
+    assert_eq!(h.state().prefs.keys_expired, 0);
+    assert!(toast_texts(&h).contains("Clé détruite."));
+    assert!(hidden.exists());
+    // Ouvrir : étape Réponse, clé ouverte sans mot de passe (retenu).
+    h.get_by_label(&format!("Ouvrir la clé {}", file_name(&valid)))
+        .click();
+    h.run();
+    assert!(!h.state().keys.open);
+    assert_eq!(h.state().workspace.step, Step::Response);
+    assert!(h.state().deanonymize.is_unlocked());
+    // Échap annule d'abord une confirmation, puis ferme le panneau.
+    h.state_mut().workspace.home();
+    h.run();
+    // La notification « Clé ouverte. » couvre le coin du lien : elle part.
+    h.state_mut().toasts = Default::default();
+    h.run();
+    h.get_by_label(KEYS_TITLE).click();
+    h.run();
+    assert!(
+        h.state().keys.open,
+        "lien « Mes clés de restauration » de l'accueil"
+    );
+    let rows: Vec<String> = h
+        .state()
+        .keys
+        .rows
+        .iter()
+        .map(|r| r.file.name.clone())
+        .collect();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    h.get_by_label(&format!("Détruire la clé {}", file_name(&hidden)))
+        .click();
+    h.run();
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.state().keys.open && h.state().keys.confirm.is_none());
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().keys.open);
+    assert!(hidden.exists(), "Échap ne détruit rien");
+}
+
+/// « Mes clés » s'ouvre aussi depuis la palette.
+#[test]
+fn mes_cles_depuis_la_palette() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    h.run();
+    h.event(egui::Event::Text("mes clés".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().keys.open && !h.state().palette.open);
+}
+
+/// Plan 10.4 : réglages d'organisation appliqués (destinataire et
+/// conservation proposés, dossier des clés, seuil, raccourcis, organisation de
+/// la fiche, bibliothèque commune en lecture seule), listés dans « À propos » ;
+/// un fichier invalide est ignoré avec une notification sans contenu.
+#[test]
+fn reglages_d_organisation_appliques() {
+    let _rendu = rendu();
+    let dir = out_dir("organisation");
+    let mut lib = anon_vault::library::Library::new();
+    lib.add_always("Projet Nautilus", EntityKind::Societe, TODAY);
+    let shared = dir.join("Commune.anonlib");
+    std::fs::write(
+        &shared,
+        anon_vault::library::seal_library(&lib, PASSWORD).unwrap(),
+    )
+    .unwrap();
+    let org = OrgSettings {
+        organization: Some("Association Exemple".into()),
+        recipient: Some(anon_core::Recipient::OrganizationAi),
+        retention_months: Some(6),
+        keys_dir: Some(PathBuf::from(SHOWN_KEYS)),
+        k_min: Some(10),
+        global_hotkeys: Some(false),
+        shared_library: Some(shared),
+    };
+    let mut h = app(1280.0, 800.0, move |app| {
+        app.keychain()
+            .unwrap()
+            .remember(SHARED_KEY_ID, PASSWORD)
+            .unwrap();
+        app.apply_org(org.clone());
+    });
+    h.run();
+    let st = h.state();
+    assert_eq!(st.workspace.recipient, anon_core::Recipient::OrganizationAi);
+    assert_eq!(st.anonymize.protect.keep_months, 6);
+    assert_eq!(st.anonymize.key_dir, Some(PathBuf::from(SHOWN_KEYS)));
+    assert_eq!(st.keys_folder(), Some(PathBuf::from(SHOWN_KEYS)));
+    assert_eq!(st.anonymize.bilan.k_min, 10);
+    assert!(st.anonymize.bilan.k_min_fixed);
+    assert_eq!(st.anonymize.bilan.fiche.organization, "Association Exemple");
+    assert!(st.anonymize.bilan.organization_fixed);
+    assert_eq!(
+        st.library.shared.as_ref().map(|s| s.status),
+        Some(SharedStatus::Open)
+    );
+    assert!(
+        st.anonymize
+            .analyze_options()
+            .always
+            .contains(&("Projet Nautilus".to_owned(), EntityKind::Societe))
+    );
+    // La bibliothèque commune n'entre pas dans la bibliothèque personnelle.
+    assert!(st.anonymize.always.is_empty());
+    // Raccourcis globaux : l'action de la palette dit pourquoi.
+    let entry = st
+        .palette_entries()
+        .into_iter()
+        .find(|e| {
+            matches!(
+                e.action,
+                anonymiseur::ui::state::palette::Action::GlobalHotkeys(_)
+            )
+        })
+        .unwrap();
+    assert!(entry.blocker.is_some());
+    // Un dossier fermé garde les réglages d'organisation.
+    h.state_mut().anonymize.reset();
+    h.state_mut().apply_dossier_settings();
+    assert_eq!(h.state().anonymize.bilan.k_min, 10);
+    assert_eq!(h.state().anonymize.protect.keep_months, 6);
+    // « À propos » les liste. Pour l'image, une bibliothèque commune à un
+    // emplacement affichable (le dossier temporaire contient le nom de
+    // l'utilisateur de la machine).
+    let shown = OrgSettings {
+        shared_library: Some(PathBuf::from("C:/Partage/Commune.anonlib")),
+        ..h.state().org().clone()
+    };
+    h.state_mut().apply_org(shown);
+    h.state_mut().about_open = true;
+    h.run();
+    assert!(has_text(&h, "Réglages de votre organisation"));
+    assert!(has_text(&h, "Organisation : Association Exemple"));
+    assert!(has_text(&h, "Nombre minimal de personnes pareilles : 10"));
+    shot(&mut h, "a_propos_organisation");
+    // Fichier invalide : ignoré, notification sans contenu, l'application démarre.
+    let mut h = app(1280.0, 800.0, |app| app.apply_org_load(OrgLoad::Invalid));
+    h.run();
+    assert!(toast_texts(&h).contains(ORG_INVALID));
+    assert_eq!(h.state().workspace.screen, Screen::Home);
+    assert!(h.state().org().is_empty());
+    assert_eq!(h.state().anonymize.bilan.k_min, 5);
+}
+
+/// Bibliothèque commune fermée : la phrase saisie l'ouvre, puis est retenue.
+#[test]
+fn bibliotheque_commune_fermee_puis_ouverte() {
+    let _rendu = rendu();
+    let dir = out_dir("bibliotheque-commune");
+    let mut lib = anon_vault::library::Library::new();
+    lib.add_never("Bonjour", TODAY);
+    let shared = dir.join("Commune.anonlib");
+    std::fs::write(
+        &shared,
+        anon_vault::library::seal_library(&lib, PASSWORD).unwrap(),
+    )
+    .unwrap();
+    let mut h = app(1280.0, 800.0, move |app| {
+        app.apply_org(OrgSettings {
+            shared_library: Some(shared.clone()),
+            ..OrgSettings::default()
+        });
+        app.library.open = true;
+    });
+    h.run();
+    assert_eq!(
+        h.state().library.shared.as_ref().map(|s| s.status),
+        Some(SharedStatus::Locked)
+    );
+    shot(&mut h, "bibliotheque_commune_fermee");
+    h.get_by_label("Phrase de passe de la bibliothèque commune");
+    h.state_mut().library.shared.as_mut().unwrap().phrase = PASSWORD.into();
+    h.run();
+    h.get_by_label("Ouvrir la bibliothèque commune").click();
+    h.run();
+    assert_eq!(
+        h.state().library.shared.as_ref().map(|s| s.status),
+        Some(SharedStatus::Open)
+    );
+    assert!(
+        h.state()
+            .anonymize
+            .all_never()
+            .contains(&"Bonjour".to_owned())
+    );
+    assert!(h.state().anonymize.never.is_empty());
+    let kept = h
+        .state()
+        .keychain()
+        .unwrap()
+        .recall(SHARED_KEY_ID)
+        .unwrap()
+        .map(|p| p.to_string());
+    assert_eq!(kept.as_deref(), Some(PASSWORD));
 }

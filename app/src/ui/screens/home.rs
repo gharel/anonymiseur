@@ -1,16 +1,18 @@
 //! Accueil : une seule action principale (déposer des fichiers ou coller un
-//! texte), le choix de l'objectif avec ses conséquences, et deux liens :
-//! restaurer une réponse avec une clé, essayer avec des exemples.
+//! texte), le choix de l'objectif avec ses conséquences, et des liens :
+//! restaurer une réponse avec une clé, mes clés de restauration, essayer avec
+//! des exemples. Une ligne discrète rappelle les clés échues.
 
 use super::control_row;
 use super::verify::rejected_banner;
 use crate::ui::app::Effect;
 use crate::ui::shortcuts::{self, with_shortcut};
 use crate::ui::state::anonymize::AnonymizeState;
+use crate::ui::state::keys::{KEYS_TITLE, SEE_KEYS, expired_line};
 use crate::ui::state::toasts::count_label;
 use crate::ui::state::workspace::{goal_key_note, goal_summary};
 use crate::ui::theme::{CONTROL_SM, Weight, font, palette};
-use crate::ui::widgets::{ChoiceCard, DropZone, Icon, PillButton, overline};
+use crate::ui::widgets::{ChoiceCard, DropZone, Icon, PillButton, muted, overline};
 use anon_core::Goal;
 use egui::{RichText, Ui};
 
@@ -53,6 +55,9 @@ pub struct HomeInfo {
     /// Un dossier (documents ou clé) est ouvert : on peut le reprendre.
     pub resumable: bool,
     pub busy: bool,
+    /// Clés du trousseau dont la durée de conservation est dépassée (dernière
+    /// vérification).
+    pub expired_keys: usize,
 }
 
 pub fn show(
@@ -67,7 +72,16 @@ pub fn show(
     let side = p.space(6);
     let width = (avail - 2.0 * side).min(HOME_MAX_W);
     let left = ((avail - width) / 2.0).max(side);
-    ui.add_space(((view_h - HOME_H) / 2.0).max(0.0));
+    // Lignes du bas en plus : liens passés à la ligne, rappel des clés échues.
+    let row_h = CONTROL_SM + p.space(2);
+    // Les liens perdent leur icône quand cela suffit à les faire tenir sur
+    // une ligne (fenêtre étroite).
+    let icons = link_rows(ui, info, width, true) == 1 || link_rows(ui, info, width, false) > 1;
+    let link_rows = link_rows(ui, info, width, icons);
+    let reminder = usize::from(info.expired_keys > 0);
+    let extra_h = (link_rows.saturating_sub(1) + reminder) as f32 * row_h;
+    let home_h = HOME_H + extra_h;
+    ui.add_space(((view_h - home_h) / 2.0).max(0.0));
     ui.horizontal(|ui| {
         ui.add_space(left);
         ui.vertical(|ui| {
@@ -100,7 +114,7 @@ pub fn show(
             ui.add_space(p.space(3));
             loop_steps(ui, width);
             ui.add_space(p.space(3));
-            let drop_h = (DROP_H - (HOME_H - view_h).max(0.0)).clamp(DROP_MIN_H, DROP_H);
+            let drop_h = (DROP_H - (home_h - view_h).max(0.0)).clamp(DROP_MIN_H, DROP_H);
             drop_zone(ui, info, drop_h, fx);
             if rejected_banner(ui, &st.rejected) {
                 st.dismiss_rejected();
@@ -109,8 +123,33 @@ pub fn show(
             overline(ui, "Objectif");
             goal_choice(ui, info.goal, fx);
             ui.add_space(p.space(3));
-            links(ui, info, fx);
+            links(ui, info, icons, fx);
+            expired_keys(ui, info, fx);
         });
+    });
+}
+
+/// « 2 clés ont dépassé leur durée de conservation. [Voir mes clés] » : une
+/// ligne discrète, seulement s'il y en a.
+fn expired_keys(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
+    let Some(line) = expired_line(info.expired_keys) else {
+        return;
+    };
+    let p = palette();
+    control_row(ui, CONTROL_SM, |ui| {
+        ui.spacing_mut().item_spacing.x = p.space(2);
+        Icon::Clock.show(ui, p.text_secondary, 16.0);
+        muted(ui, &line);
+        if ui
+            .add(
+                PillButton::ghost(SEE_KEYS)
+                    .small()
+                    .accessible_label("Voir mes clés de restauration"),
+            )
+            .clicked()
+        {
+            fx.push(Effect::OpenKeys);
+        }
     });
 }
 
@@ -348,17 +387,76 @@ fn goal_choice(ui: &mut Ui, goal: Goal, fx: &mut Vec<Effect>) {
     }
 }
 
-fn links(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
+/// Libellé du lien « Reprendre le dossier », avec le nombre de documents.
+fn resume_label(info: HomeInfo) -> String {
+    if info.documents > 0 {
+        format!(
+            "Reprendre le dossier ({})",
+            count_label(info.documents, "document", "documents")
+        )
+    } else {
+        "Reprendre le dossier".to_owned()
+    }
+}
+
+/// Nombre de rangées des liens du bas à la largeur `width` : ils passent à
+/// la ligne quand la place manque (fenêtre étroite, dossier à reprendre).
+fn link_rows(ui: &Ui, info: HomeInfo, width: f32, icons: bool) -> usize {
     let p = palette();
-    control_row(ui, CONTROL_SM, |ui| {
-        ui.spacing_mut().item_spacing.x = p.space(6);
+    let gap = p.space(6);
+    let mut rows = 1;
+    let mut x = 0.0;
+    for (label, icon) in link_specs(info) {
+        let w = link(&label, icon, icons).natural_width(ui);
+        if x > 0.0 && x + gap + w > width {
+            rows += 1;
+            x = w;
+        } else {
+            x += if x > 0.0 { gap + w } else { w };
+        }
+    }
+    rows
+}
+
+/// Liens du bas, dans l'ordre : reprendre le dossier (s'il y en a un),
+/// restaurer, essayer, mes clés. Les deux premiers liens habituels restent sur
+/// la première ligne, même dans une fenêtre étroite.
+fn link_specs(info: HomeInfo) -> Vec<(String, Icon)> {
+    let mut v = Vec::new();
+    if info.resumable {
+        v.push((resume_label(info), Icon::ChevronRight));
+    }
+    v.push((RESTORE_LINK.to_owned(), Icon::KeyRound));
+    v.push((EXAMPLES_LINK.to_owned(), Icon::Sparkles));
+    v.push((KEYS_TITLE.to_owned(), Icon::FolderOpen));
+    v
+}
+
+/// Libellés des liens du bas.
+const RESTORE_LINK: &str = "Restaurer une réponse avec une clé";
+const EXAMPLES_LINK: &str = "Essayer avec des exemples";
+
+/// Lien du bas, avec ou sans son icône.
+fn link<'a>(label: &'a str, icon: Icon, icons: bool) -> PillButton<'a> {
+    let b = PillButton::ghost(label).small();
+    if icons { b.icon(icon) } else { b }
+}
+
+fn links(ui: &mut Ui, info: HomeInfo, icons: bool, fx: &mut Vec<Effect>) {
+    let p = palette();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(p.space(6), p.space(2));
+        ui.set_min_height(CONTROL_SM);
+        // Un dossier ouvert : le reprendre d'abord (il reste en vue quand les
+        // liens passent à la ligne, fenêtre étroite).
+        if info.resumable {
+            let label = resume_label(info);
+            if ui.add(link(&label, Icon::ChevronRight, icons)).clicked() {
+                fx.push(Effect::Resume);
+            }
+        }
         if ui
-            .add(
-                PillButton::ghost("Restaurer une réponse avec une clé")
-                    .icon(Icon::KeyRound)
-                    .small()
-                    .enabled(!info.busy),
-            )
+            .add(link(RESTORE_LINK, Icon::KeyRound, icons).enabled(!info.busy))
             .on_hover_text(
                 "Ouvrez une clé de restauration (.anonmap) pour restaurer la réponse d'une IA",
             )
@@ -367,12 +465,7 @@ fn links(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
             fx.push(Effect::PickKey);
         }
         if ui
-            .add(
-                PillButton::ghost("Essayer avec des exemples")
-                    .icon(Icon::Sparkles)
-                    .small()
-                    .enabled(!info.busy),
-            )
+            .add(link(EXAMPLES_LINK, Icon::Sparkles, icons).enabled(!info.busy))
             .on_hover_text(
                 "Charge des documents fictifs, placés dans Documents › Anonymiseur › Exemples.",
             )
@@ -380,21 +473,14 @@ fn links(ui: &mut Ui, info: HomeInfo, fx: &mut Vec<Effect>) {
         {
             fx.push(Effect::TryExamples);
         }
-        if info.resumable {
-            let label = if info.documents > 0 {
-                format!(
-                    "Reprendre le dossier ({})",
-                    count_label(info.documents, "document", "documents")
-                )
-            } else {
-                "Reprendre le dossier".to_owned()
-            };
-            if ui
-                .add(PillButton::ghost(&label).icon(Icon::ChevronRight).small())
-                .clicked()
-            {
-                fx.push(Effect::Resume);
-            }
+        if ui
+            .add(link(KEYS_TITLE, Icon::FolderOpen, icons))
+            .on_hover_text(
+                "Les clés de votre dossier des clés : leur échéance, les ouvrir, les détruire",
+            )
+            .clicked()
+        {
+            fx.push(Effect::OpenKeys);
         }
     });
 }

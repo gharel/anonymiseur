@@ -7,11 +7,17 @@
 //! les noms des fichiers y sont repris tels quels. Le mot « anonyme » n'y
 //! figure que si le verdict est `Verdict::Anonymous` (invariant 9) : ailleurs,
 //! il est retiré même des champs saisis.
+//!
+//! Le module fournit aussi ce qui accompagne la fiche : l'empreinte SHA-256
+//! de chaque fichier produit (dans la fiche), un rappel de réévaluation au
+//! format iCalendar ([`reassessment_ics`]) et une ligne du registre local des
+//! traitements ([`RegisterEntry`], [`append_register`]). Ni le rappel ni le
+//! registre ne contiennent de nom de fichier ou de valeur (invariant 3).
 
 use crate::analysis::Analysis;
 use crate::error::extension_of;
 use crate::evaluation::Techniques;
-use anon_core::assess::REASSESS_MONTHS;
+use anon_core::assess::{K_MIN_DEFAULT, REASSESS_MONTHS};
 use anon_core::{
     Approach, Assessment, ContextAnswers, Criterion, EntityKind, FailureReason, Goal, Recipient,
     SubjectRef, Tag, Verdict,
@@ -20,6 +26,8 @@ use anon_dict::hierarchy::max_level;
 use anon_vault::retention::add_months;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::io::Write;
+use std::path::Path;
 
 /// Nombre maximal de sujets détaillés dans le tableau de la fiche (les autres
 /// sont comptés).
@@ -48,6 +56,24 @@ impl fmt::Debug for FicheDocument {
     }
 }
 
+/// Fichier produit, tel que la fiche le mentionne : son empreinte, toujours ;
+/// son nom, seulement si l'utilisateur l'a demandé.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FicheOutput {
+    pub name: Option<String>,
+    /// SHA-256 du fichier écrit, en hexadécimal minuscule.
+    pub sha256: String,
+}
+
+impl fmt::Debug for FicheOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FicheOutput")
+            .field("name", &self.name.is_some())
+            .field("sha256", &self.sha256)
+            .finish()
+    }
+}
+
 /// Renseignements de la fiche qui ne viennent pas de l'évaluation elle-même.
 #[derive(Clone, PartialEq)]
 pub struct FicheMeta {
@@ -61,6 +87,10 @@ pub struct FicheMeta {
     /// Justification des réponses qui écartent un risque (saisie).
     pub answers_justification: String,
     pub documents: Vec<FicheDocument>,
+    /// Fichiers produits et leur empreinte (vide avant l'enregistrement).
+    pub outputs: Vec<FicheOutput>,
+    /// Nom de l'organisation (saisi, ou fixé par l'organisation).
+    pub organization: String,
     /// Base légale de l'anonymisation (saisie, § 38).
     pub legal_basis: String,
     /// Finalité (saisie).
@@ -85,6 +115,7 @@ impl fmt::Debug for FicheMeta {
             .field("recipient", &self.recipient)
             .field("answers", &self.answers)
             .field("documents", &self.documents)
+            .field("outputs", &self.outputs)
             .field("techniques", &self.techniques)
             .field("tags", &self.tags.len())
             .finish_non_exhaustive()
@@ -117,6 +148,8 @@ impl FicheMeta {
                     name: with_file_names.then(|| f.name.clone()),
                 })
                 .collect(),
+            outputs: Vec::new(),
+            organization: String::new(),
             legal_basis: String::new(),
             purpose: String::new(),
             accepted_risks: String::new(),
@@ -361,6 +394,10 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
     line("");
     line("| Élément | Valeur |");
     line("|---|---|");
+    let organization = user_text(&meta.organization, anonymous);
+    if !organization.trim().is_empty() {
+        line(&format!("| Organisation | {organization} |"));
+    }
     line(&format!(
         "| Objectif | {} ({}) |",
         meta.goal.label(),
@@ -372,8 +409,13 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         assessment.approach.label(),
         approach_detail(assessment.approach)
     ));
+    let below = if k_min < K_MIN_DEFAULT {
+        format!(", moins prudent que la recommandation ({K_MIN_DEFAULT})")
+    } else {
+        String::new()
+    };
     line(&format!(
-        "| Taille minimale d'un groupe | {} |",
+        "| Taille minimale d'un groupe | {}{below} |",
         plural(
             usize::try_from(k_min).unwrap_or(usize::MAX),
             "personne",
@@ -436,6 +478,27 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         }
     }
     line("");
+
+    if !meta.outputs.is_empty() {
+        line("## Fichiers produits");
+        line("");
+        line(
+            "Empreinte SHA-256 de chaque fichier enregistré : elle permet de vérifier plus \
+             tard qu'un fichier est bien celui qui a été évalué.",
+        );
+        line("");
+        line("| Fichier | SHA-256 |");
+        line("|---|---|");
+        for (i, o) in meta.outputs.iter().enumerate() {
+            let name = o
+                .name
+                .as_deref()
+                .map(|n| user_text(n, anonymous))
+                .unwrap_or_else(|| format!("fichier {}", i.saturating_add(1)));
+            line(&format!("| {name} | `{}` |", o.sha256));
+        }
+        line("");
+    }
 
     line("## Techniques appliquées");
     line("");
@@ -583,7 +646,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
 
     line("## Réévaluation");
     line("");
-    match add_months(&meta.date, REASSESS_MONTHS) {
+    match reassessment_date(&meta.date) {
         Some(d) => line(&format!(
             "Réévaluation conseillée au plus tard le {} ({REASSESS_MONTHS} mois, § 35).",
             french_date(&d)
@@ -613,9 +676,344 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
     md
 }
 
+/// Date de réévaluation conseillée (`AAAA-MM-JJ`) d'une évaluation datée de
+/// `date` : [`REASSESS_MONTHS`] mois plus tard (§ 35).
+pub fn reassessment_date(date: &str) -> Option<String> {
+    add_months(date, REASSESS_MONTHS)
+}
+
+// ---------------------------------------------------------------------------
+// Rappel de réévaluation (iCalendar, RFC 5545)
+// ---------------------------------------------------------------------------
+
+/// Titre de l'événement du rappel.
+pub const REMINDER_TITLE: &str = "Réévaluer le traitement (Anonymiseur)";
+/// Description de l'événement du rappel : aucune donnée du dossier.
+const REMINDER_DESCRIPTION: &str = "Réévaluation conseillée de l'anonymisation (§ 35 du \
+projet de lignes directrices 02/2026 du CEPD). Reprenez la fiche d'évaluation, conservée \
+avec le dossier.";
+/// Longueur maximale d'une ligne iCalendar, en octets, sans la fin de ligne.
+const ICS_LINE_MAX: usize = 75;
+/// Longueur maximale de l'identifiant du rappel.
+const ICS_UID_MAX: usize = 64;
+
+/// Échappe une valeur de type TEXT (RFC 5545, § 3.3.11).
+fn ics_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            ';' => out.push_str("\\;"),
+            ',' => out.push_str("\\,"),
+            '\n' => out.push_str("\\n"),
+            '\r' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Plie une ligne à 75 octets au plus (RFC 5545, § 3.1), sans couper un
+/// caractère UTF-8 ; chaque ligne finit par CRLF.
+fn ics_fold(line: &str, out: &mut String) {
+    let mut width = 0;
+    for c in line.chars() {
+        let n = c.len_utf8();
+        if width + n > ICS_LINE_MAX {
+            out.push_str("\r\n ");
+            // L'espace de continuation compte dans la ligne suivante.
+            width = 1;
+        }
+        out.push(c);
+        width += n;
+    }
+    out.push_str("\r\n");
+}
+
+/// Horodatage UTC `AAAAMMJJTHHMMSSZ` bien formé.
+fn is_ics_stamp(stamp: &str) -> bool {
+    let b = stamp.as_bytes();
+    b.len() == 16
+        && b.get(8) == Some(&b'T')
+        && b.get(15) == Some(&b'Z')
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 8 || i == 15 || c.is_ascii_digit())
+}
+
+/// Rappel de réévaluation au format iCalendar : un seul événement, sur la
+/// journée `due` (`AAAA-MM-JJ`), intitulé [`REMINDER_TITLE`], sans nom de
+/// fichier ni valeur. `uid` est un identifiant aléatoire (par exemple
+/// `anon_vault::random_uid`), `stamp` l'heure de création en UTC
+/// (`AAAAMMJJTHHMMSSZ`). Lignes CRLF, pliées à 75 octets. `None` si la date,
+/// l'identifiant ou l'horodatage sont mal formés.
+pub fn reassessment_ics(due: &str, uid: &str, stamp: &str) -> Option<String> {
+    if !anon_vault::retention::is_valid_date(due) {
+        return None;
+    }
+    let day = due.replace('-', "");
+    let uid_ok = !uid.is_empty()
+        && uid.len() <= ICS_UID_MAX
+        && uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !uid_ok || !is_ics_stamp(stamp) {
+        return None;
+    }
+    let lines = [
+        "BEGIN:VCALENDAR".to_owned(),
+        "VERSION:2.0".to_owned(),
+        "PRODID:-//Skazy Formation//Anonymiseur//FR".to_owned(),
+        "CALSCALE:GREGORIAN".to_owned(),
+        "METHOD:PUBLISH".to_owned(),
+        "BEGIN:VEVENT".to_owned(),
+        format!("UID:{uid}@anonymiseur"),
+        format!("DTSTAMP:{stamp}"),
+        format!("DTSTART;VALUE=DATE:{day}"),
+        format!("SUMMARY:{}", ics_text(REMINDER_TITLE)),
+        format!("DESCRIPTION:{}", ics_text(REMINDER_DESCRIPTION)),
+        "TRANSP:TRANSPARENT".to_owned(),
+        "END:VEVENT".to_owned(),
+        "END:VCALENDAR".to_owned(),
+    ];
+    let mut out = String::new();
+    for l in &lines {
+        ics_fold(l, &mut out);
+    }
+    Some(out)
+}
+
+// ---------------------------------------------------------------------------
+// Registre local des traitements (CSV)
+// ---------------------------------------------------------------------------
+
+/// Nom du fichier du registre, dans `Documents/Anonymiseur` par défaut.
+pub const REGISTER_FILE_NAME: &str = "registre-des-traitements.csv";
+/// Colonnes du registre, dans l'ordre.
+pub const REGISTER_COLUMNS: [&str; 8] = [
+    "Date",
+    "Objectif",
+    "Destinataire",
+    "Verdict du bilan",
+    "Nombre de documents",
+    "Taille de groupe minimale",
+    "Version de l'outil",
+    "Empreinte de la fiche (SHA-256)",
+];
+/// Séparateur des colonnes : le point-virgule, que le tableur ouvre en
+/// colonnes avec les réglages français.
+const REGISTER_SEPARATOR: char = ';';
+/// Marque d'ordre des octets UTF-8, en tête du fichier : le tableur lit les accents.
+const UTF8_BOM: char = '\u{feff}';
+
+/// Une ligne du registre : un enregistrement de fiche d'évaluation. Seulement
+/// des dates, des catégories, des nombres et une empreinte : jamais un nom de
+/// fichier ni une valeur (invariant 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterEntry {
+    /// `AAAA-MM-JJ`.
+    pub date: String,
+    pub goal: Goal,
+    pub recipient: Recipient,
+    pub verdict: Verdict,
+    pub documents: usize,
+    pub k_min: u32,
+    pub tool_version: String,
+    /// SHA-256 de la fiche enregistrée.
+    pub fiche_sha256: String,
+}
+
+/// Verdict du bilan en quelques mots. « Anonyme » seulement si l'évaluation
+/// conclut à l'anonymat (invariant 9).
+pub fn verdict_label(v: Verdict) -> String {
+    match v {
+        Verdict::Anonymous => "Anonyme".to_owned(),
+        Verdict::Reidentifiable { subjects } => format!(
+            "Donnée personnelle ({})",
+            plural(subjects, "sujet reconnaissable", "sujets reconnaissables")
+        ),
+        Verdict::Inconclusive => "Non concluant (images non vérifiées)".to_owned(),
+    }
+}
+
+/// Champ CSV : entre guillemets s'il contient le séparateur, un guillemet ou
+/// une fin de ligne (guillemets doublés).
+fn csv_field(s: &str) -> String {
+    if s.contains([REGISTER_SEPARATOR, '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_owned()
+    }
+}
+
+fn csv_line<S: AsRef<str>>(fields: &[S]) -> String {
+    let mut l = fields
+        .iter()
+        .map(|f| csv_field(f.as_ref()))
+        .collect::<Vec<_>>()
+        .join(&REGISTER_SEPARATOR.to_string());
+    l.push_str("\r\n");
+    l
+}
+
+/// En-tête du registre (fin de ligne CRLF comprise).
+pub fn register_header() -> String {
+    csv_line(&REGISTER_COLUMNS)
+}
+
+/// Ligne du registre pour `e` (fin de ligne CRLF comprise).
+pub fn register_line(e: &RegisterEntry) -> String {
+    csv_line(&[
+        e.date.clone(),
+        e.goal.label().to_owned(),
+        e.recipient.label().to_owned(),
+        verdict_label(e.verdict),
+        e.documents.to_string(),
+        e.k_min.to_string(),
+        e.tool_version.clone(),
+        e.fiche_sha256.clone(),
+    ])
+}
+
+/// Ajoute la ligne `e` au registre `path`. Un registre absent ou vide est créé
+/// avec son en-tête (dossier créé au besoin). Les lignes existantes ne sont
+/// jamais réécrites.
+pub fn append_register(path: &Path, e: &RegisterEntry) -> std::io::Result<()> {
+    if let Some(dir) = path.parent()
+        && !dir.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    let mut text = String::new();
+    if file.metadata()?.len() == 0 {
+        text.push(UTF8_BOM);
+        text.push_str(&register_header());
+    }
+    text.push_str(&register_line(e));
+    file.write_all(text.as_bytes())?;
+    file.flush()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry() -> RegisterEntry {
+        RegisterEntry {
+            date: "2026-12-02".into(),
+            goal: Goal::Mask,
+            recipient: Recipient::PublicAi,
+            verdict: Verdict::Reidentifiable { subjects: 3 },
+            documents: 2,
+            k_min: 10,
+            tool_version: "2.2.0".into(),
+            fiche_sha256: "ab".repeat(32),
+        }
+    }
+
+    #[test]
+    fn ics_is_valid_and_holds_no_user_content() {
+        let ics = reassessment_ics(
+            "2027-06-02",
+            "0123456789abcdef0123456789abcdef",
+            "20261202T101500Z",
+        )
+        .unwrap_or_default();
+        assert!(ics.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+        assert!(ics.ends_with("END:VEVENT\r\nEND:VCALENDAR\r\n"));
+        assert_eq!(ics.matches("BEGIN:VEVENT").count(), 1);
+        assert!(ics.contains("\r\nDTSTART;VALUE=DATE:20270602\r\n"));
+        assert!(ics.contains("\r\nDTSTAMP:20261202T101500Z\r\n"));
+        assert!(ics.contains("\r\nUID:0123456789abcdef0123456789abcdef@anonymiseur\r\n"));
+        assert!(ics.contains("\r\nSUMMARY:Réévaluer le traitement (Anonymiseur)\r\n"));
+        // Toutes les lignes finissent par CRLF, aucune ne dépasse 75 octets.
+        assert!(!ics.replace("\r\n", "").contains(['\r', '\n']));
+        for l in ics.split("\r\n").filter(|l| !l.is_empty()) {
+            assert!(l.len() <= ICS_LINE_MAX, "{l}");
+        }
+        // Une ligne pliée reprend par une espace ; dépliée, la description entière.
+        let unfolded = ics.replace("\r\n ", "");
+        assert!(unfolded.contains(
+            "DESCRIPTION:Réévaluation conseillée de l'anonymisation (§ 35 du projet de lignes \
+directrices 02/2026 du CEPD). Reprenez la fiche d'évaluation\\, conservée avec le dossier.\r\n"
+        ));
+        // Entrées mal formées : rien.
+        assert_eq!(
+            reassessment_ics("2027-02-30", "abc", "20261202T101500Z"),
+            None
+        );
+        assert_eq!(
+            reassessment_ics("2027-06-02", "a b", "20261202T101500Z"),
+            None
+        );
+        assert_eq!(reassessment_ics("2027-06-02", "abc", "2026-12-02"), None);
+        assert_eq!(
+            reassessment_date("2026-12-02").as_deref(),
+            Some("2027-12-02")
+        );
+    }
+
+    #[test]
+    fn ics_text_is_escaped_and_folded_on_char_boundaries() {
+        assert_eq!(ics_text("a,b;c\\d\ne"), "a\\,b\\;c\\\\d\\ne");
+        let mut out = String::new();
+        let long = "é".repeat(60);
+        ics_fold(&long, &mut out);
+        for l in out.split("\r\n").filter(|l| !l.is_empty()) {
+            assert!(l.len() <= ICS_LINE_MAX);
+        }
+        assert_eq!(out.replace("\r\n ", "").trim_end(), long);
+    }
+
+    #[test]
+    fn register_has_a_header_and_one_line_per_record() {
+        let dir = std::env::temp_dir().join(format!("anon-engine-registre-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("Anonymiseur").join(REGISTER_FILE_NAME);
+        let first = entry();
+        let second = RegisterEntry {
+            verdict: Verdict::Anonymous,
+            goal: Goal::Anonymize,
+            documents: 1,
+            ..entry()
+        };
+        assert!(append_register(&path, &first).is_ok());
+        assert!(append_register(&path, &second).is_ok());
+        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = raw.strip_prefix(UTF8_BOM).unwrap_or_default();
+        let lines: Vec<&str> = text.split("\r\n").filter(|l| !l.is_empty()).collect();
+        assert_eq!(lines.len(), 3, "{text}");
+        assert_eq!(
+            lines.first().copied(),
+            Some(
+                "Date;Objectif;Destinataire;Verdict du bilan;Nombre de documents;Taille de \
+groupe minimale;Version de l'outil;Empreinte de la fiche (SHA-256)"
+            )
+        );
+        let expected = format!(
+            "2026-12-02;Masquer pour l'IA;Assistant IA grand public;Donnée personnelle \
+(3 sujets reconnaissables);2;10;2.2.0;{}",
+            "ab".repeat(32)
+        );
+        assert_eq!(lines.get(1).copied(), Some(expected.as_str()));
+        assert!(lines.get(2).is_some_and(|l| l.contains(";Anonyme;1;10;")));
+        // « Anonyme » seulement pour le verdict d'anonymat (invariant 9).
+        assert!(
+            !lines
+                .get(1)
+                .is_some_and(|l| l.to_lowercase().contains("anonyme"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn csv_fields_are_quoted_when_needed() {
+        assert_eq!(csv_field("a;b"), "\"a;b\"");
+        assert_eq!(csv_field("dit \"x\""), "\"dit \"\"x\"\"\"");
+        assert_eq!(csv_field("simple"), "simple");
+    }
 
     #[test]
     fn dates_and_levels() {

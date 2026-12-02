@@ -105,6 +105,8 @@ pub struct LibraryState {
     pub import: Option<ImportDraft>,
     /// Dernière copie exportée.
     pub exported: Option<Exported>,
+    /// Bibliothèque commune fixée par l'organisation (lecture seule).
+    pub shared: Option<SharedLibrary>,
 }
 
 impl std::fmt::Debug for LibraryState {
@@ -131,6 +133,7 @@ impl Default for LibraryState {
             unlock_error: None,
             import: None,
             exported: None,
+            shared: None,
         }
     }
 }
@@ -347,12 +350,155 @@ pub fn place(path: &Path) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Bibliothèque commune (réglages d'organisation)
+// ---------------------------------------------------------------------------
+
+/// Identifiant, dans le trousseau, de la phrase de la bibliothèque commune.
+pub const SHARED_KEY_ID: &str = "bibliotheque-commune";
+
+/// Où en est la bibliothèque commune.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedStatus {
+    /// Fichier introuvable ou illisible.
+    Missing,
+    /// Fichier présent ; sa phrase n'est pas dans le trousseau (ou refusée).
+    Locked,
+    /// Ouverte : ses listes s'ajoutent à celles de l'utilisateur.
+    Open,
+}
+
+/// Bibliothèque de termes commune, fixée par l'organisation : ouverte en
+/// lecture seule, jamais écrite. Ses listes s'ajoutent à l'analyse sans entrer
+/// dans la bibliothèque personnelle.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SharedLibrary {
+    pub path: PathBuf,
+    pub status: SharedStatus,
+    pub always: AlwaysList,
+    pub never: Vec<String>,
+    /// Phrase saisie pour l'ouvrir, et son erreur.
+    pub phrase: String,
+    pub error: Option<String>,
+}
+
+impl std::fmt::Debug for SharedLibrary {
+    /// Ni terme, ni phrase, ni chemin.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedLibrary")
+            .field("status", &self.status)
+            .field("always", &self.always.len())
+            .field("never", &self.never.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl SharedLibrary {
+    /// Cherche la bibliothèque commune à `path` et l'ouvre avec la phrase du
+    /// trousseau, s'il la connaît.
+    pub fn startup(path: PathBuf, store: Option<&dyn SecretStore>) -> Self {
+        let mut s = Self {
+            path,
+            status: SharedStatus::Missing,
+            always: Vec::new(),
+            never: Vec::new(),
+            phrase: String::new(),
+            error: None,
+        };
+        let Ok(bytes) = std::fs::read(&s.path) else {
+            s.error = Some(READ_FAILED.to_owned());
+            return s;
+        };
+        s.status = SharedStatus::Locked;
+        if !is_library(&bytes) {
+            s.error = Some(message(&VaultError::NotALibrary));
+            return s;
+        }
+        let phrase = store.and_then(|st| st.recall(SHARED_KEY_ID).ok().flatten());
+        if let Some(phrase) = phrase {
+            match open_library(&bytes, phrase.as_str()) {
+                Ok(lib) => s.loaded(&lib),
+                Err(e) => s.error = Some(message(&e)),
+            }
+        }
+        s
+    }
+
+    fn loaded(&mut self, lib: &Library) {
+        self.always = lib.always_terms();
+        self.never = lib.never_terms();
+        self.status = SharedStatus::Open;
+        self.error = None;
+        self.phrase.clear();
+    }
+
+    /// Ouvre la bibliothèque commune avec la phrase saisie, et la retient dans
+    /// le trousseau. `Ok(Some(raison))` : ouverte, mais phrase non retenue.
+    pub fn unlock(&mut self, store: Option<&dyn SecretStore>) -> Result<Option<String>, String> {
+        let bytes = std::fs::read(&self.path).map_err(|_| READ_FAILED.to_owned())?;
+        let phrase = self.phrase.clone();
+        let lib = open_library(&bytes, &phrase).map_err(|e| message(&e))?;
+        self.loaded(&lib);
+        Ok(match store {
+            Some(s) => s
+                .remember(SHARED_KEY_ID, &phrase)
+                .err()
+                .map(|e| message(&e)),
+            None => Some(NO_KEYCHAIN.to_owned()),
+        })
+    }
+
+    /// Nombre de termes des deux listes.
+    pub fn terms(&self) -> usize {
+        self.always.len().saturating_add(self.never.len())
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use anon_vault::keychain::MemoryStore;
     use anon_vault::library::LIBRARY_FILE_NAME;
+
+    /// Bibliothèque commune : lue avec la phrase du trousseau, ou ouverte avec
+    /// la phrase saisie (puis retenue) ; jamais écrite.
+    #[test]
+    fn the_shared_library_is_read_only() {
+        let d = dir("commune");
+        let path = d.join("Commune.anonlib");
+        let store = MemoryStore::new();
+        let missing = SharedLibrary::startup(path.clone(), Some(&store));
+        assert_eq!(missing.status, SharedStatus::Missing);
+        let mut lib = Library::new();
+        lib.add_always("Projet Nautilus", EntityKind::Societe, TODAY);
+        lib.add_never("Bonjour", TODAY);
+        let bytes = seal_library(&lib, "phrase-commune-12").unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let mut locked = SharedLibrary::startup(path.clone(), Some(&store));
+        assert_eq!(locked.status, SharedStatus::Locked);
+        assert_eq!(locked.terms(), 0);
+        locked.phrase = "mauvaise".into();
+        assert!(locked.unlock(Some(&store)).is_err());
+        assert_eq!(locked.status, SharedStatus::Locked);
+        locked.phrase = "phrase-commune-12".into();
+        assert_eq!(locked.unlock(Some(&store)), Ok(None));
+        assert_eq!(locked.status, SharedStatus::Open);
+        assert_eq!(
+            locked.always,
+            vec![("Projet Nautilus".to_owned(), EntityKind::Societe)]
+        );
+        assert_eq!(locked.never, vec!["Bonjour".to_owned()]);
+        assert!(locked.phrase.is_empty());
+        // Au démarrage suivant, la phrase retenue l'ouvre en silence.
+        let open = SharedLibrary::startup(path.clone(), Some(&store));
+        assert_eq!(open.status, SharedStatus::Open);
+        assert_eq!(open.terms(), 2);
+        // Jamais écrite.
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let dbg = format!("{open:?}");
+        assert!(!dbg.contains("Nautilus") && !dbg.contains("Commune"));
+    }
 
     const TODAY: &str = "2026-12-02";
 

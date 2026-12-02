@@ -26,6 +26,14 @@ pub fn library_path_in(documents: &Path) -> PathBuf {
         .join(anon_vault::library::LIBRARY_FILE_NAME)
 }
 
+/// Registre des traitements sous un dossier Documents :
+/// `Anonymiseur/registre-des-traitements.csv`, à côté du dossier des clés.
+pub fn register_path_in(documents: &Path) -> PathBuf {
+    documents
+        .join(LIBRARY_SUBDIR)
+        .join(anon_engine::REGISTER_FILE_NAME)
+}
+
 /// Dialogue « Enregistrer sous » : titre, dossier de départ, nom proposé et
 /// formats (libellé, extensions sans point).
 #[derive(Debug, Clone, Copy)]
@@ -48,6 +56,9 @@ pub trait Platform {
     /// Emplacement habituel de la bibliothèque de termes
     /// (`Documents/Anonymiseur/Bibliothèque.anonlib`), s'il est connu.
     fn library_path(&mut self) -> Option<PathBuf>;
+    /// Emplacement habituel du registre des traitements
+    /// (`Documents/Anonymiseur/registre-des-traitements.csv`), s'il est connu.
+    fn register_path(&mut self) -> Option<PathBuf>;
     /// Dialogue de choix d'un dossier.
     fn pick_folder(&mut self, start: Option<&Path>) -> Option<PathBuf>;
     /// Emplacement fixe des exemples (`Documents/Anonymiseur/Exemples`), s'il
@@ -112,6 +123,10 @@ impl Platform for NativePlatform {
 
     fn library_path(&mut self) -> Option<PathBuf> {
         dirs::document_dir().map(|d| library_path_in(&d))
+    }
+
+    fn register_path(&mut self) -> Option<PathBuf> {
+        dirs::document_dir().map(|d| register_path_in(&d))
     }
 
     fn pick_folder(&mut self, start: Option<&Path>) -> Option<PathBuf> {
@@ -181,6 +196,10 @@ pub struct NullPlatform {
     pub library_to_import: Option<PathBuf>,
     /// Dossier rendu par [`Platform::pick_folder`] ; `None` : annulé.
     pub folder: Option<PathBuf>,
+    /// Emplacement habituel du registre ; `None` : inconnu.
+    pub register: Option<PathBuf>,
+    /// Dossiers ouverts dans l'explorateur.
+    pub opened: Vec<PathBuf>,
 }
 
 impl Platform for NullPlatform {
@@ -208,6 +227,10 @@ impl Platform for NullPlatform {
         self.library.clone()
     }
 
+    fn register_path(&mut self) -> Option<PathBuf> {
+        self.register.clone()
+    }
+
     fn pick_folder(&mut self, _start: Option<&Path>) -> Option<PathBuf> {
         self.requests.push("dossier de sortie");
         self.folder.clone()
@@ -231,8 +254,9 @@ impl Platform for NullPlatform {
         self.save_to.as_ref().map(|d| d.join(request.name))
     }
 
-    fn open_folder(&mut self, _path: &Path) {
+    fn open_folder(&mut self, path: &Path) {
         self.requests.push("ouvrir le dossier");
+        self.opened.push(path.to_path_buf());
     }
 }
 
@@ -245,6 +269,14 @@ mod tests {
         assert_eq!(
             library_path_in(Path::new("C:/Users/x/Documents")),
             PathBuf::from("C:/Users/x/Documents/Anonymiseur/Bibliothèque.anonlib")
+        );
+    }
+
+    #[test]
+    fn the_register_goes_next_to_the_keys_folder() {
+        assert_eq!(
+            register_path_in(Path::new("C:/Users/x/Documents")),
+            PathBuf::from("C:/Users/x/Documents/Anonymiseur/registre-des-traitements.csv")
         );
     }
 

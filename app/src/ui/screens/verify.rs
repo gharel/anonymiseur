@@ -16,7 +16,7 @@ use crate::ui::state::review::{VerifyMode, presence};
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
 use crate::ui::widgets::badge::{FAMILIES, family_label, family_tint};
-use crate::ui::widgets::button::icon_button;
+use crate::ui::widgets::button::{icon_button, more_button_tip};
 use crate::ui::widgets::field::tag_font;
 use crate::ui::widgets::nav::filter_chip;
 use crate::ui::widgets::{
@@ -98,10 +98,90 @@ pub fn show(
             "Toutes les valeurs du dossier : tri, filtres, traitements en masse.",
         );
     });
-    table_card(ui, st, session, view_h);
+    table_card(ui, st, session, view_h, fx);
     images_card(ui, st);
     always_card(ui, st, fx);
+    keep_all_confirmation(ui, st, session);
 }
+
+/// Texte de la confirmation de « Tout laisser visible ».
+pub fn keep_all_question(n: usize) -> String {
+    format!("Laisser visibles {n} valeurs ? Elles partiront en clair.")
+}
+/// Bouton qui confirme « Tout laisser visible ».
+pub const KEEP_ALL_CONFIRM: &str = "Les laisser visibles";
+/// Libellés des traitements en masse et de la colonne « … ».
+pub const KEEP_ALL: &str = "Tout laisser visible";
+pub const MASK_ALL: &str = "Tout masquer";
+pub const NEVER_MASK: &str = "Ne jamais masquer cette valeur";
+/// Notification après « Ne jamais masquer cette valeur ».
+pub fn never_notice(value: &str) -> String {
+    format!("« {value} » ne sera plus masquée.")
+}
+
+/// Confirmation de « Tout laisser visible » au-delà de cinq lignes :
+/// « Annuler » a le focus, Échap annule.
+fn keep_all_confirmation(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
+    let Some(n) = st.keep_all_confirm else {
+        crate::ui::app::forget_focus_once(ui.ctx(), KEEP_ALL_FOCUS);
+        return;
+    };
+    let p = palette();
+    let modal = egui::Modal::new(egui::Id::unique("tout-laisser-visible"))
+        .backdrop_color(crate::ui::theme::with_alpha(egui::Color32::BLACK, 0.4))
+        .frame(
+            egui::Frame::new()
+                .fill(p.surface)
+                .stroke(egui::Stroke::new(1.0, p.border))
+                .corner_radius(crate::ui::theme::radius(p.radius_xl))
+                .shadow(p.shadow_xl)
+                .inner_margin(egui::Margin::same(24)),
+        )
+        .show(ui.ctx(), |ui| {
+            ui.set_width(440.0);
+            ui.spacing_mut().item_spacing.y = p.space(3);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(keep_all_question(n))
+                        .font(font(Weight::Semibold, p.text_md))
+                        .color(p.heading),
+                )
+                .wrap(),
+            );
+            let mut choice = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = p.space(3);
+                if ui
+                    .add(PillButton::danger(KEEP_ALL_CONFIRM).icon(Icon::Eye).small())
+                    .clicked()
+                {
+                    choice = Some(true);
+                }
+                let cancel = ui.add(
+                    PillButton::secondary("Annuler")
+                        .small()
+                        .accessible_label("Annuler : garder les valeurs masquées"),
+                );
+                crate::ui::app::focus_once(ui, &cancel, KEEP_ALL_FOCUS);
+                if cancel.clicked() {
+                    choice = Some(false);
+                }
+            });
+            choice
+        });
+    match modal.inner {
+        Some(true) => {
+            st.keep_all_confirm = None;
+            st.set_all_visible(false, session);
+        }
+        Some(false) => st.keep_all_confirm = None,
+        None if modal.should_close() => st.keep_all_confirm = None,
+        None => {}
+    }
+}
+
+/// Mémoire du focus donné à « Annuler » de la confirmation.
+const KEEP_ALL_FOCUS: &str = "tout-laisser-visible";
 
 /// Fichiers refusés ou illisibles, avec la raison. Renvoie vrai si
 /// l'utilisateur referme le message.
@@ -254,7 +334,7 @@ enum Col {
     Count,
     Case,
     Replacement,
-    Never,
+    More,
 }
 
 /// Largeur à partir de laquelle le tableau montre la colonne Extrait.
@@ -265,7 +345,13 @@ fn times(n: usize) -> String {
     count_label(n, "fois", "fois")
 }
 
-fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f32) {
+fn table_card(
+    ui: &mut Ui,
+    st: &mut AnonymizeState,
+    session: &Session,
+    view_h: f32,
+    fx: &mut Vec<Effect>,
+) {
     let p = palette();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
@@ -301,9 +387,15 @@ fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f
         }
         cols.extend([
             (Col::Count, Column::fixed("Nombre", 92.0).right().sortable()),
-            (Col::Case, Column::fixed("Majuscules", 104.0)),
+            (
+                Col::Case,
+                Column::fixed("Respecter la casse", 176.0).hint(
+                    "Cochée : seule la même écriture, majuscules comprises, est masquée \
+(« Rose », pas « rose »)",
+                ),
+            ),
             (Col::Replacement, Column::fixed("Remplacée par", 176.0)),
-            (Col::Never, Column::fixed("", 44.0)),
+            (Col::More, Column::fixed("", 44.0)),
         ]);
         let columns: Vec<Column> = cols.iter().map(|(_, c)| *c).collect();
         let col_of = |i: usize| cols.get(i).map(|(c, _)| *c);
@@ -418,10 +510,10 @@ fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f
                                 }
                             }
                             Col::Case => {
-                                let label = format!("Respecter les majuscules de {}", c.value);
+                                let label = format!("Respecter la casse de {}", c.value);
                                 if ui
                                     .add(Checkbox::bare(c.case_sensitive, &label))
-                                    .on_hover_text("Respecter les majuscules")
+                                    .on_hover_text("Respecter la casse : majuscules comprises")
                                     .clicked()
                                 {
                                     case_change = Some((c.id, !c.case_sensitive));
@@ -473,19 +565,31 @@ fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f
                                     }
                                 }
                             }
-                            Col::Never => {
-                                let label = format!("Ne jamais masquer {}", c.value);
-                                if icon_button(ui, Icon::EyeOff, &label, p.text_secondary).clicked()
-                                {
-                                    never = Some(c.id);
-                                }
+                            Col::More => {
+                                let label = format!("Plus d'actions : {}", c.value);
+                                let more = more_button_tip(
+                                    ui,
+                                    &label,
+                                    "Plus d'actions",
+                                    p.text_secondary,
+                                );
+                                egui::Popup::menu(&more).show(|ui| {
+                                    ui.set_min_width(260.0);
+                                    if ui.selectable_label(false, NEVER_MASK).clicked() {
+                                        never = Some(c.id);
+                                    }
+                                });
                             }
                         }
                     },
                 )
         };
         if out.header_toggled {
-            st.set_all_visible(header != CheckState::Checked, session);
+            if header == CheckState::Checked {
+                st.ask_keep_all_visible(session);
+            } else {
+                st.set_all_visible(true, session);
+            }
         }
         if let Some(col) = out.sort_clicked {
             let key = match col_of(col) {
@@ -509,8 +613,11 @@ fn table_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, view_h: f
         if let Some((id, on)) = case_change {
             st.set_case_sensitive(id, on, session);
         }
-        if let Some(id) = never {
+        if let Some(id) = never
+            && let Some(value) = st.candidate(id).map(|c| c.value.clone())
+        {
             st.never_anonymize(id, session);
+            fx.push(Effect::UndoableNotice(never_notice(&value)));
         }
         if let Some((id, on)) = general_change {
             st.set_generalized(id, on, session);
@@ -589,8 +696,8 @@ fn review_toolbar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
             .icon(Icon::ArrowDown)
             .small()
     });
-    let uncheck = PillButton::ghost("Tout décocher").small();
-    let check = PillButton::ghost("Tout cocher").small();
+    let uncheck = PillButton::ghost(KEEP_ALL).small();
+    let check = PillButton::ghost(MASK_ALL).small();
     control_row(ui, CONTROL_MD, |ui| {
         let gap = p.space(3);
         ui.spacing_mut().item_spacing.x = gap;
@@ -632,14 +739,17 @@ fn review_toolbar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
             // barre d'action : il n'est pas répété ici.
             if ui
                 .add(uncheck)
-                .on_hover_text("Décoche les lignes affichées (après recherche et filtre)")
+                .on_hover_text(
+                    "Laisse visibles les lignes affichées (après recherche et filtre) : elles \
+partiront en clair",
+                )
                 .clicked()
             {
-                st.set_all_visible(false, session);
+                st.ask_keep_all_visible(session);
             }
             if ui
                 .add(check)
-                .on_hover_text("Coche les lignes affichées (après recherche et filtre)")
+                .on_hover_text("Masque les lignes affichées (après recherche et filtre)")
                 .clicked()
             {
                 st.set_all_visible(true, session);

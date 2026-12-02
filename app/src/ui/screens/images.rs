@@ -1,5 +1,6 @@
 //! Aperçu des images analysées à l'étape « Vérifier » : zones masquées pour la
-//! sélection courante, zones tracées à la main (ajout à la souris, retrait).
+//! sélection courante, valeurs à décider surlignées en ambre, zones tracées à
+//! la main (ajout à la souris, retrait).
 
 use super::card_title;
 use crate::ui::state::anonymize::{AnonymizeState, ImageInfo};
@@ -253,6 +254,17 @@ fn canvas(ui: &mut Ui, st: &mut AnonymizeState, idx: usize, info: &ImageInfo) {
             );
         }
     }
+    // Valeurs à décider : surlignées en ambre, comme dans le texte. Le fond
+    // passe sous le masquage (une valeur masquée pour l'instant reste
+    // sombre), le contour par-dessus.
+    let pending: Vec<Rect> = st
+        .pending_zones(idx)
+        .into_iter()
+        .map(|r| to_rect(fit.to_screen(r)).expand(2.0))
+        .collect();
+    for r in &pending {
+        painter.rect_filled(*r, CornerRadius::same(2), with_alpha(p.pending.fill, 0.7));
+    }
     let (af, ae) = auto_colors();
     for r in st.auto_zones(idx) {
         painter.rect(
@@ -261,6 +273,14 @@ fn canvas(ui: &mut Ui, st: &mut AnonymizeState, idx: usize, info: &ImageInfo) {
             af,
             Stroke::new(1.0, ae),
             StrokeKind::Inside,
+        );
+    }
+    for r in &pending {
+        painter.rect_stroke(
+            *r,
+            CornerRadius::same(2),
+            Stroke::new(2.5, p.pending.edge),
+            StrokeKind::Outside,
         );
     }
     let (mf, me) = manual_colors();
@@ -323,12 +343,12 @@ fn manual_list(ui: &mut Ui, st: &mut AnonymizeState, info: &ImageInfo) {
     let mut remove = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = p.space(2);
-        for (i, r) in zones.iter().enumerate() {
-            body(ui, &format!("Zone {} ({} × {} px)", i + 1, r.w, r.h));
+        for i in 0..zones.len() {
+            body(ui, &format!("Zone ajoutée {}", i + 1));
             if icon_button(
                 ui,
                 Icon::X,
-                &format!("Retirer la zone {}", i + 1),
+                &format!("Retirer la zone ajoutée {}", i + 1),
                 p.text_secondary,
             )
             .clicked()

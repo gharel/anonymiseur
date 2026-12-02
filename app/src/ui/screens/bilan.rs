@@ -9,7 +9,6 @@
 use super::{busy_card, card_title, control_row};
 use crate::ui::app::Effect;
 use crate::ui::runner::Shared;
-use crate::ui::shortcuts;
 use crate::ui::state::anonymize::{AnonymizeState, Busy};
 use crate::ui::state::bilan::{self, Assessed, QUESTIONS, SubjectView, answer_label, answer_mut};
 use crate::ui::state::workspace::Workspace;
@@ -25,7 +24,7 @@ use egui::{RichText, Ui};
 /// Largeur du nom d'une vérification (« Relier à d'autres fichiers »).
 const CRITERION_W: f32 = 200.0;
 /// Sous-titre de l'écran, avant le destinataire.
-const SUBTITLE: &str = "Pour ce destinataire, l'outil vérifie si l'on peut repérer quelqu'un, le relier à d'autres fichiers ou deviner une information sur une personne.";
+const SUBTITLE: &str = "Pour ce destinataire, l'outil vérifie si l'on peut reconnaître quelqu'un, le relier à d'autres fichiers ou deviner une information sur une personne.";
 /// Largeur de la colonne des questions de contexte.
 const QUESTION_W: f32 = 400.0;
 
@@ -62,7 +61,12 @@ pub fn show(
     };
     let line = bilan::verdict_line(a);
     let generalized = st.generalized_count() > 0;
-    let note = bilan::verdict_note_for(workspace.goal, a, bilan::fixes_left(a), generalized);
+    let fixes_left = bilan::fixes_left(a);
+    let mut note = bilan::verdict_note_for(workspace.goal, a, fixes_left, generalized);
+    // « Continuer sans corriger », dans la barre du bas : ce qu'il laisse.
+    if fixes_left && let Some(c) = bilan::skip_consequence(a) {
+        note.push_str(&format!(" Continuer sans corriger : {}", lower_first(&c)));
+    }
     Banner::new(kind, &note).title(&line).show(ui);
     if !current {
         caption(
@@ -173,16 +177,6 @@ fn fixes_card(
             let note = notes.get(i).and_then(Option::as_deref);
             subject(ui, i, s, note, stale, fx);
         }
-        ui.separator();
-        // « Tout corriger » est l'action principale de la barre du bas.
-        caption(
-            ui,
-            &format!(
-                "« Tout corriger », en bas de la fenêtre, applique la correction conseillée de \
-chaque point. {} les annule toutes.",
-                shortcuts::UNDO.label()
-            ),
-        );
     });
 }
 
@@ -286,10 +280,14 @@ fn other_fixes_menu(response: &egui::Response, others: &[(Fix, String)]) -> Opti
     chosen
 }
 
-/// « Ce que l'IA pourrait deviner », repliable.
+/// « Ce que l'IA pourrait deviner », repliable ; absent s'il n'y a rien à
+/// deviner.
 fn guesses_card(ui: &mut Ui, st: &mut AnonymizeState, assessed: &Assessed) {
     let p = palette();
     let guesses = bilan::guesses(st, assessed);
+    if guesses.is_empty() {
+        return;
+    }
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(2);
         let open = st.bilan.guesses_open;
@@ -309,14 +307,6 @@ fn guesses_card(ui: &mut Ui, st: &mut AnonymizeState, assessed: &Assessed) {
         if !open {
             return;
         }
-        if guesses.is_empty() {
-            muted(
-                ui,
-                "Rien à signaler : aucune personne repérable, aucune donnée sensible liée à une \
-personne.",
-            );
-            return;
-        }
         muted(
             ui,
             "Une IA croise ces indices pour deviner qui est concerné. Masquez-les ou rendez-les \
@@ -326,6 +316,15 @@ moins précis à l'étape Vérifier.",
             body(ui, g);
         }
     });
+}
+
+/// Première lettre en minuscule (« Les 3 personnes… » après « : »).
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().chain(c).collect(),
+        None => String::new(),
+    }
 }
 
 /// Questions facultatives de l'approche contextuelle, repliées sous « Préciser

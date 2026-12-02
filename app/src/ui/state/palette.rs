@@ -104,6 +104,10 @@ const FIND_ONLY_IN_VERIFY: &str = "La recherche porte sur le tableau de l'étape
 const ALREADY_HOME: &str = "Vous êtes déjà à l'accueil.";
 /// Raison : aucun dossier à fermer.
 pub const NO_DOSSIER: &str = "Aucun dossier ouvert.";
+/// Copie de la phrase à joindre aux fichiers envoyés à l'IA (écran Envoyé et
+/// palette), et sa notification.
+pub const COPY_INSTRUCTION: &str = "Copier la phrase à joindre aux fichiers";
+pub const INSTRUCTION_COPIED: &str = "Phrase à joindre copiée";
 /// Raison : le bilan ne propose aucune correction.
 pub const NOTHING_TO_FIX: &str = "Le bilan ne propose aucune correction.";
 /// Raison : aucune clé ouverte pour restaurer le presse-papiers.
@@ -252,8 +256,8 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     );
     v.push(Entry::new(
         Action::CopyInstruction,
-        "Copier l'explication pour l'IA",
-        "explication consigne prompt instructions balises",
+        COPY_INSTRUCTION,
+        "explication phrase joindre fichiers consigne prompt instructions balises",
     ));
     let find = (c.screen != Screen::Folder || c.step != Step::Verify || !f.analyzed)
         .then_some(FIND_ONLY_IN_VERIFY);

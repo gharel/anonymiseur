@@ -232,6 +232,17 @@ pub enum StepStatus {
     Todo,
 }
 
+/// Qui est le destinataire, en une phrase (puce du dossier), tirée de sa
+/// définition (`anon_core::Recipient`).
+pub fn recipient_summary(r: Recipient) -> &'static str {
+    match r {
+        Recipient::PublicAi => "Un assistant en ligne, comme ChatGPT ou Le Chat.",
+        Recipient::OrganizationAi => "Une IA de votre organisation, encadrée par un contrat.",
+        Recipient::ExternalShare => "Un tiers identifié, avec qui vous partagez le document.",
+        Recipient::Publication => "Une publication ouverte, lisible par tous.",
+    }
+}
+
 /// Libellé court de l'objectif : conséquence écrite sous chaque choix.
 pub fn goal_summary(goal: Goal) -> &'static str {
     match goal {

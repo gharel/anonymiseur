@@ -459,6 +459,18 @@ pub struct TableName {
     pub sheet: String,
     /// En-têtes des colonnes (affichés à l'écran seulement).
     pub headers: Vec<String>,
+    /// Colonne d'indice où se trouve chaque valeur (identifiant de la valeur
+    /// dans l'analyse, indice de la colonne) : le Bilan nomme l'indice par
+    /// sa colonne (« Sexe »).
+    pub clue_columns: Vec<(usize, usize)>,
+}
+
+impl TableName {
+    /// Nom de la colonne d'indice où se trouve la valeur `id`.
+    pub fn clue_header(&self, id: usize) -> Option<&str> {
+        let (_, col) = self.clue_columns.iter().find(|(v, _)| *v == id)?;
+        self.headers.get(*col).map(String::as_str)
+    }
 }
 
 impl std::fmt::Debug for TableName {
@@ -500,11 +512,31 @@ pub fn assess_folder(
                 .unwrap_or_default(),
             sheet: t.sheet.clone(),
             headers: t.headers.clone(),
+            clue_columns: clue_columns(t),
         })
         .collect();
     let assessment = engine.assess_from(&input, settings);
     remove_user_masks(analysis, &ids);
     FolderAssessment { assessment, tables }
+}
+
+/// Colonne d'indice de chaque valeur d'un tableau (la première où elle
+/// apparaît).
+fn clue_columns(t: &anon_core::TableInput) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for (col, role) in t.roles.iter().enumerate() {
+        if !matches!(role, anon_core::ColumnRole::Clue(_)) {
+            continue;
+        }
+        for row in &t.rows {
+            if let Some(id) = row.get(col).and_then(|c| c.value_id)
+                && !out.iter().any(|(v, _)| *v == id)
+            {
+                out.push((id, col));
+            }
+        }
+    }
+    out
 }
 
 /// « Tout corriger » sur `analysis`, zones tracées à la main comprises, puis

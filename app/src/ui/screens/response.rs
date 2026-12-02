@@ -3,11 +3,11 @@
 //! ouverte en mémoire : rien n'est redemandé. Une clé ouverte depuis l'accueil
 //! s'ouvre sans mot de passe s'il est retenu sur cet ordinateur ; sinon il est
 //! demandé une fois, avec « Retenir sur cet ordinateur ». Les balises
-//! inconnues de la clé sont signalées, jamais devinées. Exports (copie, `.md`,
-//! `.docx`), date de conservation et destruction de la clé. En dessous, les
-//! fichiers renvoyés par l'IA se restaurent aussi.
+//! inconnues de la clé sont signalées au-dessus des colonnes, jamais devinées.
+//! « Enregistrer » (Word ou Markdown), date de conservation et destruction de
+//! la clé. En dessous, les fichiers renvoyés par l'IA se restaurent aussi.
 
-use super::{busy_card, card_title, control_row, copy_button, file_row, truncated_text};
+use super::{busy_card, card_title, control_row, file_row, truncated_text};
 use crate::ui::app::{Effect, RestoredFormat};
 use crate::ui::runner::Shared;
 use crate::ui::screens::send::french_date;
@@ -29,8 +29,15 @@ pub const PASSWORD_FIELD: &str = "mdp-cle";
 pub const RESPONSE_FIELD: &str = "reponse-ia";
 /// Lignes visibles au moins dans chaque colonne.
 const MIN_ROWS: usize = 12;
-/// Hauteur occupée autour des colonnes : marges, ligne de la clé, titres, message.
-const CHROME_H: f32 = 200.0;
+/// Hauteur occupée autour des colonnes : marges, consigne, ligne de la clé,
+/// titres, message.
+const CHROME_H: f32 = 232.0;
+/// Consigne de l'étape, sous l'en-tête.
+pub const INSTRUCTION: &str = "Collez la réponse de l'IA : les vrais noms reviennent.";
+/// Bouton d'enregistrement de la réponse restaurée, et les choix de son menu.
+pub const SAVE_LABEL: &str = "Enregistrer";
+pub const SAVE_WORD: &str = "Document Word (.docx)";
+pub const SAVE_MARKDOWN: &str = "Texte Markdown (.md)";
 /// Largeur à partir de laquelle les deux colonnes sont côte à côte.
 const TWO_COLUMNS: f32 = 720.0;
 /// Côté de l'icône d'un titre de colonne.
@@ -77,6 +84,7 @@ pub fn show(
         }
         None => {}
     }
+    super::instruction(ui, INSTRUCTION);
     match st.map.clone() {
         MapStatus::None => {
             if st.destroyed {
@@ -100,6 +108,9 @@ pub fn show(
         MapStatus::Locked { name, .. } => unlock_card(ui, st, &name, ctx, fx),
         MapStatus::Unlocked { .. } => {
             key_bar(ui, st, ctx, fx);
+            // Les balises inconnues, au-dessus des colonnes : visibles sans
+            // défiler, même dans une petite fenêtre.
+            unknown_banner(ui, st);
             side_by_side(ui, st, view_h, fx);
             message(ui, st);
             files_card(ui, st, fx);
@@ -312,37 +323,28 @@ fn column_head(
     }
 }
 
-/// Boutons « Copier », « .md », « .docx » de la réponse restaurée ; `compact` :
-/// « .md » et « .docx » réduits à leur icône (nom accessible et infobulle
-/// « Enregistrer en .md »).
-fn restored_buttons(compact: bool) -> [PillButton<'static>; 3] {
-    [
-        PillButton::secondary("Copier").icon(Icon::Copy).small(),
-        PillButton::ghost(".md")
-            .icon(Icon::Download)
-            .small()
-            .accessible_label("Enregistrer en .md")
-            .icon_only(compact),
-        PillButton::ghost(".docx")
-            .icon(Icon::Download)
-            .small()
-            .accessible_label("Enregistrer en .docx")
-            .icon_only(compact),
-    ]
+/// Bouton « Enregistrer » de la réponse restaurée, avec son menu (Word ou
+/// Markdown). Copier passe par l'action principale de la barre du bas.
+fn save_button() -> PillButton<'static> {
+    PillButton::secondary(SAVE_LABEL)
+        .icon(Icon::Download)
+        .small()
+        .accessible_label("Enregistrer la réponse restaurée")
 }
 
-/// Largeur des boutons de la réponse restaurée, espaces compris.
-fn restored_buttons_width(ui: &Ui, compact: bool) -> f32 {
-    let gap = palette().space(2);
-    let buttons = restored_buttons(compact);
-    buttons.iter().map(|b| b.natural_width(ui)).sum::<f32>()
-        + gap * buttons.len().saturating_sub(1) as f32
-}
-
-/// Vrai si « .md » et « .docx » doivent se réduire à leur icône pour que le
-/// titre « Réponse restaurée » et les trois boutons tiennent sur une ligne.
-fn restored_head_compact(ui: &Ui) -> bool {
-    head_width(ui, RESTORED_TITLE, restored_buttons_width(ui, false)) > ui.available_width()
+/// Menu de « Enregistrer » : le format choisi.
+fn save_menu(response: &egui::Response) -> Option<RestoredFormat> {
+    let mut chosen = None;
+    egui::Popup::menu(response).show(|ui| {
+        ui.set_min_width(240.0);
+        if ui.selectable_label(false, SAVE_WORD).clicked() {
+            chosen = Some(RestoredFormat::Word);
+        }
+        if ui.selectable_label(false, SAVE_MARKDOWN).clicked() {
+            chosen = Some(RestoredFormat::Markdown);
+        }
+    });
+    chosen
 }
 
 fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Vec<Effect>) {
@@ -379,33 +381,13 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
     };
     let restored = |ui: &mut Ui, st: &mut DeanonymizeState, fx: &mut Vec<Effect>| {
         ui.spacing_mut().item_spacing.y = p.space(2);
-        let text = st.text_result.as_ref().map(|(t, _)| t.clone());
-        let ready = text.is_some();
+        let ready = st.text_result.is_some();
         let none = (!ready).then_some("Collez d'abord la réponse de l'IA.");
-        // Fenêtre étroite : « .md » et « .docx » réduits à leur icône, pour que
-        // le titre ne passe pas sous « Copier ».
-        let compact = restored_head_compact(ui);
-        let actions_w = restored_buttons_width(ui, compact);
-        let [copy, md, word] = restored_buttons(compact);
+        let actions_w = save_button().natural_width(ui);
         column_head(ui, Icon::CircleCheck, RESTORED_TITLE, actions_w, |ui| {
-            ui.spacing_mut().item_spacing.x = p.space(2);
-            let word = super::guarded_button(ui, word, none);
-            if word.clicked() {
-                fx.push(Effect::SaveRestored(RestoredFormat::Word));
-            }
-            let md = super::guarded_button(ui, md, none);
-            if md.clicked() {
-                fx.push(Effect::SaveRestored(RestoredFormat::Markdown));
-            }
-            if copy_button(ui, "copier-reponse", copy, ready).clicked() {
-                match &text {
-                    Some(t) => fx.push(Effect::Copy {
-                        text: t.clone(),
-                        toast: "Réponse restaurée copiée",
-                        sensitive: true,
-                    }),
-                    None => fx.push(Effect::Notice("Collez d'abord la réponse de l'IA.")),
-                }
+            let save = super::guarded_button(ui, save_button(), none);
+            if ready && let Some(format) = save_menu(&save) {
+                fx.push(Effect::SaveRestored(format));
             }
         });
         Frame::new()
@@ -459,24 +441,38 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
     }
 }
 
-/// Un seul message sous les colonnes : balises inconnues d'abord, sinon
-/// balises de la clé absentes de la réponse.
+/// Balises de la réponse absentes de la clé, en une phrase : « 1 balise ne
+/// figure pas dans la clé : [PERSONNE_99]. L'IA l'a peut-être inventée. »
+pub fn unknown_line(unknown: &[String]) -> Option<String> {
+    match unknown {
+        [] => None,
+        [one] => Some(format!(
+            "1 balise ne figure pas dans la clé : {one}. L'IA l'a peut-être inventée."
+        )),
+        tags => Some(format!(
+            "{} balises ne figurent pas dans la clé : {}. L'IA les a peut-être inventées.",
+            tags.len(),
+            tags.join(", ")
+        )),
+    }
+}
+
+/// Bandeau ambre des balises inconnues, au-dessus des colonnes.
+fn unknown_banner(ui: &mut Ui, st: &DeanonymizeState) {
+    if let Some((_, r)) = &st.text_result
+        && let Some(line) = unknown_line(&r.unknown)
+    {
+        Banner::warning(&line).show(ui);
+    }
+}
+
+/// Sous les colonnes : balises de la clé absentes de la réponse (les balises
+/// inconnues sont dites au-dessus).
 fn message(ui: &mut Ui, st: &DeanonymizeState) {
     let Some((_, r)) = &st.text_result else {
         return;
     };
     if !r.unknown.is_empty() {
-        let title = format!(
-            "{} : {}",
-            count_label(r.unknown.len(), "balise inconnue", "balises inconnues"),
-            r.unknown.join(", ")
-        );
-        let text = if r.unknown.len() == 1 {
-            "Elle ne figure pas dans la clé et reste telle quelle. L'IA l'a peut-être inventée."
-        } else {
-            "Elles ne figurent pas dans la clé et restent telles quelles. L'IA les a peut-être inventées."
-        };
-        Banner::error(text).title(&title).show(ui);
         return;
     }
     let unused = unused_tags(r);
@@ -606,6 +602,24 @@ sont remplacées par les vraies valeurs dans une copie.",
 mod tests {
     use super::*;
     use crate::ui::widgets::field::area_line_height;
+
+    #[test]
+    fn unknown_tags_in_one_sentence() {
+        assert_eq!(unknown_line(&[]), None);
+        assert_eq!(
+            unknown_line(&["[PERSONNE_99]".to_owned()]).as_deref(),
+            Some(
+                "1 balise ne figure pas dans la clé : [PERSONNE_99]. L'IA l'a peut-être inventée."
+            )
+        );
+        assert_eq!(
+            unknown_line(&["[PERSONNE_99]".to_owned(), "[LIEU_42]".to_owned()]).as_deref(),
+            Some(
+                "2 balises ne figurent pas dans la clé : [PERSONNE_99], [LIEU_42]. L'IA les a \
+peut-être inventées."
+            )
+        );
+    }
 
     #[test]
     fn columns_fill_the_window_with_at_least_twelve_lines() {

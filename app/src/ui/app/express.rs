@@ -222,7 +222,10 @@ impl AnonApp {
     pub(super) fn express_prepared(&mut self, prepared: Prepared) {
         self.express.preparing = false;
         if prepared.pending_count() > 0 {
-            self.express.review = Some(Arc::new(Mutex::new(ExpressReview::new(prepared))));
+            let mut review = ExpressReview::new(prepared);
+            // Le même aperçu que celui choisi la dernière fois.
+            review.preview = self.prefs.ai_preview;
+            self.express.review = Some(Arc::new(Mutex::new(review)));
             self.express_focus = FOCUS_ATTEMPTS;
             self.express_reveal_until = self.clock() + REVEAL_SECONDS;
         } else {
@@ -323,6 +326,9 @@ impl AnonApp {
 
     /// Choix fait dans la vérification : remplacer ou annuler.
     fn express_review_outcome(&mut self) {
+        if let Some(Some(on)) = self.express.with_review(|r| r.preview_chosen.take()) {
+            self.prefs.ai_preview = on;
+        }
         let outcome = self
             .express
             .with_review(|r| std::mem::take(&mut r.outcome))

@@ -267,7 +267,7 @@ dossier."
 /// dans [`criterion_hint`]).
 pub fn criterion_question(c: Criterion) -> &'static str {
     match c {
-        Criterion::Isolation => "Repérer quelqu'un",
+        Criterion::Isolation => "Reconnaître quelqu'un",
         Criterion::Linkage => "Relier à d'autres fichiers",
         Criterion::Inference => "Deviner une information",
     }
@@ -286,7 +286,7 @@ pub fn criterion_hint(c: Criterion) -> String {
 /// Pastille d'un point à corriger : le critère en échec, en un mot.
 pub fn criterion_badge(c: Criterion) -> &'static str {
     match c {
-        Criterion::Isolation => "Repérable",
+        Criterion::Isolation => "Reconnaissable",
         Criterion::Linkage => "Reliable",
         Criterion::Inference => "Donnée sensible",
     }
@@ -302,13 +302,13 @@ pub fn criterion_line(a: &Assessment, c: Criterion) -> String {
             if total == 0 {
                 "Aucune personne à évaluer".to_owned()
             } else if ko == 0 && total == 1 {
-                "La personne ne se distingue pas".to_owned()
+                "La personne n'est pas reconnaissable".to_owned()
             } else if ko == 0 {
-                format!("Aucune des {total} personnes ne se distingue")
+                format!("Aucune des {total} personnes n'est reconnaissable")
             } else if plural {
-                format!("{ko} personnes sur {total} se distinguent encore")
+                format!("{ko} personnes sur {total} restent reconnaissables")
             } else {
-                format!("1 personne sur {total} se distingue encore")
+                format!("1 personne sur {total} reste reconnaissable")
             }
         }
         Criterion::Linkage => {
@@ -322,12 +322,13 @@ pub fn criterion_line(a: &Assessment, c: Criterion) -> String {
         }
         Criterion::Inference => {
             if ko == 0 {
-                "Aucune donnée sensible (santé, opinions, religion…) liée à une personne repérable"
+                "Aucune donnée sensible (santé, opinions, religion…) liée à une personne \
+reconnaissable"
                     .to_owned()
             } else if plural {
-                format!("{ko} personnes repérables sont liées à une donnée sensible")
+                format!("{ko} personnes reconnaissables sont liées à une donnée sensible")
             } else {
-                "1 personne repérable est liée à une donnée sensible".to_owned()
+                "1 personne reconnaissable est liée à une donnée sensible".to_owned()
             }
         }
     }
@@ -424,12 +425,12 @@ pareilles."
     if n == 1 {
         format!(
             "Environ 1 personne correspond à ces indices ; il en faut au moins {k_min} pour \
-qu'on ne puisse pas la repérer."
+qu'elle ne soit pas reconnaissable."
         )
     } else {
         format!(
             "Environ {n} personnes correspondent à ces indices ; il en faut au moins {k_min} \
-pour qu'on ne puisse pas les repérer."
+pour qu'elles ne soient pas reconnaissables."
         )
     }
 }
@@ -728,39 +729,137 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
     out
 }
 
-/// « Ce que l'IA pourrait deviner » : pour chaque personne repérable ou liée à
-/// une donnée sensible, les indices restés lisibles, en une phrase.
+/// Ce qu'un indice permet de deviner, pour un sujet : le nom d'une colonne
+/// sensible homogène (« Diagnostic »), ou le type d'une donnée sensible liée.
+fn guessed_targets(assessed: &Assessed, subject: &SubjectRef) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in assessed
+        .assessment
+        .failures
+        .iter()
+        .filter(|f| f.subject == *subject && f.criterion == Criterion::Inference)
+    {
+        let target = match (&f.reason, subject) {
+            (FailureReason::HomogeneousGroup { column }, SubjectRef::TableGroup { table, .. }) => {
+                assessed
+                    .tables
+                    .get(*table)
+                    .and_then(|t| t.headers.get(*column))
+                    .map(|h| format!("« {h} »"))
+            }
+            (FailureReason::SensitiveLinked { kind }, _) => Some(kind_word(*kind)),
+            _ => None,
+        };
+        if let Some(t) = target
+            && !out.contains(&t)
+        {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// « A », « A et B », « A, B et C ».
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} et {last}", rest.join(", ")),
+    }
+}
+
+/// « Ce que l'IA pourrait deviner » : pour chaque personne reconnaissable ou
+/// liée à une donnée sensible, ce que ses indices restés lisibles permettent,
+/// en une phrase : « La colonne « Sexe » (« F ») permet de deviner
+/// « Diagnostic » pour 2 lignes. » Le nom de l'indice est celui de sa colonne
+/// (tableau) ou son type (texte).
 pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
     let a = &assessed.assessment;
+    let several_tables = assessed.tables.len() > 1;
     let mut out = Vec::new();
     for s in &a.subjects {
         let failed = |c: Criterion| !s.passed.get(c.index()).copied().unwrap_or(true);
         if !(failed(Criterion::Isolation) || failed(Criterion::Inference)) {
             continue;
         }
-        let mut items: Vec<String> = Vec::new();
-        for (kind, id) in &s.clues {
-            if let Some(v) = readable(st, *id) {
-                let item = if *kind == EntityKind::Autre {
-                    format!("« {v} »")
-                } else {
-                    format!("{} « {v} »", kind_word(*kind))
-                };
-                if !items.contains(&item) {
-                    items.push(item);
-                }
-            }
-        }
-        let rows = match s.subject {
-            SubjectRef::TableGroup { .. } => s.group_estimate,
+        let table = match s.subject {
+            SubjectRef::TableGroup { table, .. } => assessed.tables.get(table),
             _ => None,
         };
-        let label = subject_label(st, assessed, &s.subject, rows);
-        let line = match items.as_slice() {
-            [] => format!("{label} : aucun indice lisible, mais la personne reste repérable."),
-            [one] => format!("{label} : {one} reste lisible."),
-            [rest @ .., last] => {
-                format!("{label} : {} et {last} restent lisibles.", rest.join(", "))
+        let mut items: Vec<String> = Vec::new();
+        for (kind, id) in &s.clues {
+            let Some(v) = readable(st, *id) else {
+                continue;
+            };
+            let column = table.and_then(|t| t.clue_header(*id));
+            let item = match (column, *kind) {
+                (Some(h), _) => format!("« {h} » (« {v} »)"),
+                (None, EntityKind::Autre) => format!("« {v} »"),
+                (None, k) => format!("{} (« {v} »)", kind_word(k)),
+            };
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
+        // Sujet de la phrase : « La colonne « Sexe » (« F ») », « L'indice
+        // âge (« 44 ans ») », ou le pluriel.
+        let (head, verb) = match (table.is_some(), items.len()) {
+            (_, 0) => (String::new(), ""),
+            (true, 1) => (format!("La colonne {}", and_list(&items)), "permet"),
+            (true, _) => (format!("Les colonnes {}", and_list(&items)), "permettent"),
+            (false, 1) => (format!("L'indice {}", and_list(&items)), "permet"),
+            (false, _) => (format!("Les indices {}", and_list(&items)), "permettent"),
+        };
+        let targets = guessed_targets(assessed, &s.subject);
+        let line = match (&s.subject, table) {
+            (SubjectRef::TableGroup { table: t, .. }, _) => {
+                let n = usize::try_from(s.group_estimate.unwrap_or(0)).unwrap_or(usize::MAX);
+                let rows = count_label(n, "ligne", "lignes");
+                let place = if several_tables {
+                    let name = subject_label(st, assessed, &s.subject, None);
+                    if name.is_empty() {
+                        format!(" (tableau {})", t.saturating_add(1))
+                    } else {
+                        format!(" ({name})")
+                    }
+                } else {
+                    String::new()
+                };
+                match (head.is_empty(), targets.is_empty()) {
+                    (true, true) => {
+                        format!("{rows}{place} restent reconnaissables, sans indice lisible.")
+                    }
+                    (true, false) => {
+                        format!("On peut deviner {} pour {rows}{place}.", and_list(&targets))
+                    }
+                    (false, true) => {
+                        let whom = if n == 1 {
+                            "la personne d'une ligne".to_owned()
+                        } else {
+                            format!("les personnes de {rows}")
+                        };
+                        format!("{head} {verb} de reconnaître {whom}{place}.")
+                    }
+                    (false, false) => format!(
+                        "{head} {verb} de deviner {} pour {rows}{place}.",
+                        and_list(&targets)
+                    ),
+                }
+            }
+            _ => {
+                let label = subject_label(st, assessed, &s.subject, None);
+                match (head.is_empty(), targets.is_empty()) {
+                    (true, true) => format!("{label} reste reconnaissable, sans indice lisible."),
+                    (true, false) => format!(
+                        "{label} est liée à une donnée sensible : {}.",
+                        and_list(&targets)
+                    ),
+                    (false, true) => format!("{head} {verb} de reconnaître {label}."),
+                    (false, false) => format!(
+                        "{head} {verb} de reconnaître {label}, liée à une donnée sensible : {}.",
+                        and_list(&targets)
+                    ),
+                }
             }
         };
         if !out.contains(&line) {
@@ -768,6 +867,20 @@ pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
         }
     }
     out
+}
+
+/// Ce que dit « Continuer sans corriger » : « Les 3 personnes resteront
+/// reconnaissables pour l'IA. » ; `None` si personne ne reste reconnaissable.
+pub fn skip_consequence(a: &Assessment) -> Option<String> {
+    match a.verdict {
+        Verdict::Reidentifiable { subjects: 1 } => {
+            Some("La personne restera reconnaissable pour l'IA.".to_owned())
+        }
+        Verdict::Reidentifiable { subjects } => Some(format!(
+            "Les {subjects} personnes resteront reconnaissables pour l'IA."
+        )),
+        _ => None,
+    }
 }
 
 /// Libellé d'une réponse aux questions de contexte.
@@ -985,7 +1098,7 @@ mod tests {
         a.subjects = vec![report([true; 3]), report([false, true, false])];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "1 personne sur 2 se distingue encore"
+            "1 personne sur 2 reste reconnaissable"
         );
         assert_eq!(
             criterion_line(&a, Criterion::Linkage),
@@ -993,21 +1106,22 @@ mod tests {
         );
         assert_eq!(
             criterion_line(&a, Criterion::Inference),
-            "1 personne repérable est liée à une donnée sensible"
+            "1 personne reconnaissable est liée à une donnée sensible"
         );
         a.subjects = vec![report([true; 3]); 7];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "Aucune des 7 personnes ne se distingue"
+            "Aucune des 7 personnes n'est reconnaissable"
         );
         assert_eq!(
             criterion_line(&a, Criterion::Inference),
-            "Aucune donnée sensible (santé, opinions, religion…) liée à une personne repérable"
+            "Aucune donnée sensible (santé, opinions, religion…) liée à une personne \
+reconnaissable"
         );
         a.subjects = vec![report([true; 3])];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "La personne ne se distingue pas"
+            "La personne n'est pas reconnaissable"
         );
         // Échecs au pluriel, sur 12 personnes.
         let mut failing = vec![report([false, false, false]); 3];
@@ -1015,7 +1129,7 @@ mod tests {
         a.subjects = failing;
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "3 personnes sur 12 se distinguent encore"
+            "3 personnes sur 12 restent reconnaissables"
         );
         assert_eq!(
             criterion_line(&a, Criterion::Linkage),
@@ -1023,7 +1137,7 @@ mod tests {
         );
         assert_eq!(
             criterion_line(&a, Criterion::Inference),
-            "3 personnes repérables sont liées à une donnée sensible"
+            "3 personnes reconnaissables sont liées à une donnée sensible"
         );
         a.subjects = vec![report([true, false, true]), report([true; 3])];
         assert_eq!(
@@ -1040,7 +1154,7 @@ mod tests {
     #[test]
     fn criteria_speak_the_users_words_and_keep_the_cepd_term_in_the_hint() {
         let words = [
-            (Criterion::Isolation, "Repérer quelqu'un", "isolement"),
+            (Criterion::Isolation, "Reconnaître quelqu'un", "isolement"),
             (
                 Criterion::Linkage,
                 "Relier à d'autres fichiers",
@@ -1055,7 +1169,7 @@ mod tests {
             assert!(!criterion_question(c).to_lowercase().contains(term));
             assert!(!criterion_badge(c).to_lowercase().contains(term));
         }
-        assert_eq!(criterion_badge(Criterion::Isolation), "Repérable");
+        assert_eq!(criterion_badge(Criterion::Isolation), "Reconnaissable");
         assert_eq!(criterion_badge(Criterion::Linkage), "Reliable");
         assert_eq!(criterion_badge(Criterion::Inference), "Donnée sensible");
     }
@@ -1069,6 +1183,7 @@ mod tests {
                 file: "patients.xlsx".into(),
                 sheet: "Patients".into(),
                 headers: vec!["Sexe".into(), "Diagnostic".into()],
+                clue_columns: Vec::new(),
             }],
         }
     }
@@ -1200,12 +1315,83 @@ pareilles."
         assert_eq!(
             reason(2),
             "Environ 2 personnes correspondent à ces indices ; il en faut au moins 5 pour \
-qu'on ne puisse pas les repérer."
+qu'elles ne soient pas reconnaissables."
         );
         assert_eq!(
             reason(1),
             "Environ 1 personne correspond à ces indices ; il en faut au moins 5 pour \
-qu'on ne puisse pas la repérer."
+qu'elle ne soit pas reconnaissable."
+        );
+    }
+
+    /// Dossier d'un petit texte, avec la valeur `v` ajoutée à la main ; rend son
+    /// identifiant.
+    fn with_value(v: &str) -> (AnonymizeState, usize) {
+        let mut s = AnonymizeState::default();
+        s.add_files(
+            [FileEntry::new(PathBuf::from("C:/d/a.txt"), Some(1))],
+            &["txt"],
+        );
+        let _ = s.begin_analysis();
+        let inputs = vec![InputFile::new("a.txt", b"Sexe : F".to_vec())];
+        let session = Session::new();
+        let mut a = engine().analyze(&inputs, &s.analyze_options(), &session, &NoProgress);
+        let id = a.add_manual(EntityKind::Autre, v).unwrap_or(usize::MAX);
+        assert!(s.analysis_done(inputs, Vec::new(), a, &session));
+        (s, id)
+    }
+
+    #[test]
+    fn what_the_ai_could_guess_names_the_column_and_what_it_reveals() {
+        let (st, f) = with_value("F");
+        let mut assessed = patients();
+        assessed.tables[0].clue_columns = vec![(f, 0)];
+        assessed.assessment.failures = vec![Failure {
+            criterion: Criterion::Inference,
+            subject: group(1),
+            reason: FailureReason::HomogeneousGroup { column: 1 },
+            fixes: Vec::new(),
+        }];
+        assessed.assessment.subjects = vec![SubjectReport {
+            subject: group(1),
+            clues: vec![(EntityKind::Autre, f)],
+            group_estimate: Some(2),
+            passed: [true, true, false],
+        }];
+        assert_eq!(
+            guesses(&st, &assessed),
+            ["La colonne « Sexe » (« F ») permet de deviner « Diagnostic » pour 2 lignes."]
+        );
+        // Rien de sensible à deviner : l'indice permet de reconnaître.
+        assessed.assessment.failures.clear();
+        assessed.assessment.subjects[0].passed = [false, true, true];
+        assert_eq!(
+            guesses(&st, &assessed),
+            ["La colonne « Sexe » (« F ») permet de reconnaître les personnes de 2 lignes."]
+        );
+        // Plusieurs tableaux : le tableau est nommé.
+        assessed.tables.push(assessed.tables[0].clone());
+        assert_eq!(
+            guesses(&st, &assessed),
+            [
+                "La colonne « Sexe » (« F ») permet de reconnaître les personnes de 2 lignes \
+(patients.xlsx · Patients)."
+            ]
+        );
+        // « Continuer sans corriger » : ce qui reste.
+        let three = assessment(Verdict::Reidentifiable { subjects: 3 }, Vec::new());
+        assert_eq!(
+            skip_consequence(&three).as_deref(),
+            Some("Les 3 personnes resteront reconnaissables pour l'IA.")
+        );
+        let one = assessment(Verdict::Reidentifiable { subjects: 1 }, Vec::new());
+        assert_eq!(
+            skip_consequence(&one).as_deref(),
+            Some("La personne restera reconnaissable pour l'IA.")
+        );
+        assert_eq!(
+            skip_consequence(&assessment(Verdict::Anonymous, Vec::new())),
+            None
         );
     }
 
@@ -1226,10 +1412,7 @@ qu'on ne puisse pas la repérer."
         let lines = guesses(&st, &assessed);
         assert_eq!(
             lines,
-            [
-                "patients.xlsx · Patients (3 lignes) : aucun indice lisible, mais la personne reste \
-repérable."
-            ],
+            ["3 lignes restent reconnaissables, sans indice lisible."],
             "deux sujets au même libellé ne font qu'une ligne"
         );
     }
@@ -1452,7 +1635,7 @@ repérable."
         assert!(
             guesses
                 .iter()
-                .any(|g| g.contains("Farino") && g.contains("restent lisibles")),
+                .any(|g| g.contains("Farino") && g.contains("permettent de reconnaître")),
             "{guesses:?}"
         );
     }

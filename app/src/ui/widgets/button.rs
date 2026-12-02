@@ -365,6 +365,26 @@ pub fn more_button(ui: &mut Ui, label: &str, color: Color32) -> Response {
     })
 }
 
+/// [`more_button`] avec une infobulle propre : le nom accessible peut citer la
+/// ligne (« Plus d'actions : Jean Dupont »), l'infobulle reste courte.
+pub fn more_button_tip(ui: &mut Ui, label: &str, tip: &str, color: Color32) -> Response {
+    glyph_button_with(
+        ui,
+        label,
+        Some(tip),
+        color,
+        CONTROL_SM,
+        true,
+        |ui, rect, ink| {
+            let step = rect.width() / 3.0;
+            for i in [-1.0, 0.0, 1.0] {
+                ui.painter()
+                    .circle_filled(rect.center() + Vec2::new(i * step, 0.0), 1.75, ink);
+            }
+        },
+    )
+}
+
 /// Bouton rond sans texte : fond au survol, nom accessible, anneau de focus ;
 /// `paint` dessine le glyphe dans un carré de 18 px.
 fn glyph_button(

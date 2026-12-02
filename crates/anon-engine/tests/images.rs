@@ -492,6 +492,14 @@ fn apercu_des_images_analysees() {
     let zones = analysis.mask_previews(&session);
     assert!(!zones[0].contains(&widened(60, 0, 50, 10)));
     assert!(zones[0].contains(&widened(0, 20, 200, 10)));
+    // La zone d'une valeur est connue même décochée (surlignage d'une valeur
+    // à décider sur l'image) : la sienne seulement.
+    let own = analysis.value_regions(person);
+    assert_eq!(own.len(), 1);
+    assert!(own[0].contains(&widened(60, 0, 50, 10)), "{:?}", own[0]);
+    assert!(!own[0].contains(&widened(0, 20, 200, 10)), "l'autre valeur");
+    assert!(!own[0].contains(&widened(0, 0, 50, 10)), "« Contact »");
+    assert!(analysis.value_regions(usize::MAX).is_empty());
 
     // L'anonymisation masque exactement les zones annoncées.
     let mut session = Session::new();

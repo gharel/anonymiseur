@@ -20,10 +20,24 @@ pub enum IaStatus {
 }
 
 impl IaStatus {
-    /// Phrase affichée dans l'interface.
+    /// Phrase du pied de page : la reconnaissance des noms tourne sur cet
+    /// ordinateur, ou non.
     pub fn label(self) -> &'static str {
         match self {
-            IaStatus::Active => "Détection de noms par IA : active",
+            IaStatus::Active => "Reconnaissance des noms sur cet ordinateur : active",
+            IaStatus::Absente | IaStatus::Indisponible => {
+                "Reconnaissance des noms sur cet ordinateur : inactive"
+            }
+        }
+    }
+
+    /// Infobulle du pied de page : ce qui détecte les noms.
+    pub fn detail(self) -> &'static str {
+        match self {
+            IaStatus::Active => {
+                "Un modèle d'IA embarqué repère les noms, sans connexion, en plus des règles et \
+des dictionnaires."
+            }
             IaStatus::Absente => "Édition Lite : détection par règles et dictionnaires",
             IaStatus::Indisponible => {
                 "IA de noms indisponible : détection par règles et dictionnaires"

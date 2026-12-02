@@ -11,10 +11,11 @@
 //! Le contenu est dessiné ici ; `AnonApp` le place dans ses fenêtres (viewports
 //! egui secondaires).
 
-use crate::ui::screens::review::{PREVIEW_HINT, PREVIEW_LABEL};
+use crate::ui::screens::review::{MINE_LABEL, PREVIEW_GROUP, PREVIEW_HINT, PREVIEW_LABEL};
 use crate::ui::state::anonymize::needs_confirmation;
 pub use crate::ui::state::express::ReviewOutcome;
 use crate::ui::state::express::{ExpressReview, Notice};
+use crate::ui::state::review::remaining_label;
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{Weight, font, palette, radius};
 use crate::ui::widgets::field::{Mark, marked_label};
@@ -315,13 +316,20 @@ fn text_panel(ui: &mut Ui, r: &mut ExpressReview) {
         });
 }
 
-/// Interrupteur « Ce que l'IA verra », au-dessus du texte copié.
+/// Sélecteur « Mon document | Ce que l'IA verra », au-dessus du texte copié ;
+/// le choix est retenu dans les préférences, comme dans le dossier.
 fn preview_toggle(ui: &mut Ui, r: &mut ExpressReview) {
     let mut on = r.preview;
-    let resp = crate::ui::widgets::checkbox::toggle(ui, &mut on, PREVIEW_LABEL)
-        .on_hover_text(PREVIEW_HINT);
+    let resp = crate::ui::widgets::nav::segmented(
+        ui,
+        PREVIEW_GROUP,
+        &mut on,
+        &[(false, MINE_LABEL), (true, PREVIEW_LABEL)],
+    )
+    .on_hover_text(PREVIEW_HINT);
     if resp.changed() {
         r.preview = on;
+        r.preview_chosen = Some(on);
         r.reveal = true;
     }
 }
@@ -344,15 +352,20 @@ fn reason(r: &ExpressReview, id: usize) -> &'static str {
 fn queue_panel(ui: &mut Ui, r: &mut ExpressReview) {
     let p = palette();
     ui.spacing_mut().item_spacing.y = p.space(3);
+    // Compteur unique, comme dans le dossier : « 1 restante ».
     let (done, total) = r.progress();
     ui.horizontal(|ui| {
         overline(ui, "À décider");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
-                RichText::new(format!("{done} / {total}"))
+                RichText::new(remaining_label(total.saturating_sub(done)))
                     .font(font(Weight::Bold, p.text_sm))
                     .color(p.heading),
-            );
+            )
+            .on_hover_text(format!(
+                "{} sur {total}",
+                count_label(done, "valeur décidée", "valeurs décidées")
+            ));
         });
     });
     let Some(id) = r.current else {

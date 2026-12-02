@@ -930,6 +930,33 @@ impl Analysis {
             .collect()
     }
 
+    /// Zones de la valeur `id` dans chaque image, cochée ou non, en pixels de
+    /// l'image (même ordre que [`Analysis::images`]) : l'écran de validation
+    /// surligne ainsi une valeur à décider sur l'image. Vide si la valeur
+    /// n'existe pas.
+    pub fn value_regions(&self, id: usize) -> Vec<Vec<PixelRect>> {
+        let Some(c) = self.candidate(id) else {
+            return Vec::new();
+        };
+        let mut s = Session::new();
+        let Some(tag) = s.intern_with_case(c.kind, &c.value, c.source, c.case_sensitive) else {
+            return Vec::new();
+        };
+        for v in &c.variants {
+            s.add_variant(tag, v);
+        }
+        s.set_enabled(tag, true);
+        let replacer = Replacer::new(&s);
+        self.images()
+            .map(|i| {
+                regions_for(i.ocr, &replacer)
+                    .into_iter()
+                    .map(|r| r.rect)
+                    .collect()
+            })
+            .collect()
+    }
+
     pub(crate) fn file(&self, name: &str) -> Option<&FileAnalysis> {
         self.files.iter().find(|f| f.name == name)
     }

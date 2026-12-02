@@ -29,6 +29,8 @@ pub struct Column {
     pub right: bool,
     /// Le clic sur l'en-tête trie le tableau.
     pub sortable: bool,
+    /// Infobulle de l'en-tête (colonne non triable).
+    pub hint: Option<&'static str>,
 }
 
 impl Column {
@@ -38,6 +40,7 @@ impl Column {
             width: ColumnWidth::Fixed(px),
             right: false,
             sortable: false,
+            hint: None,
         }
     }
 
@@ -47,7 +50,14 @@ impl Column {
             width: ColumnWidth::Fill(weight),
             right: false,
             sortable: false,
+            hint: None,
         }
+    }
+
+    /// Infobulle de l'en-tête.
+    pub const fn hint(mut self, text: &'static str) -> Self {
+        self.hint = Some(text);
+        self
     }
 
     pub const fn right(mut self) -> Self {
@@ -292,6 +302,11 @@ impl<'a> DataTable<'a> {
                 {
                     out.sort_clicked = Some(i);
                 }
+            } else if let Some(hint) = col.hint {
+                let r = ui.interact(cell_rect, table_id.with(("en-tete", i)), Sense::hover());
+                let title = col.title;
+                r.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, title));
+                r.on_hover_text(hint);
             }
             let galley = ui.painter().layout_job(spaced_job(
                 &col.title.to_uppercase(),

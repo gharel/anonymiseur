@@ -24,7 +24,7 @@ use super::state::drop_hint;
 use super::state::express::ExpressState;
 use super::state::files::{self, FileEntry, FileFormat, FolderScan};
 use super::state::palette::{self as pal, PaletteState};
-use super::state::toasts::{ToastKind, Toasts, count_label};
+use super::state::toasts::{ToastAction, ToastKind, Toasts, count_label};
 use super::state::workspace::{self, FolderFacts, Primary, Screen, Step, StepStatus, Workspace};
 use super::theme::{
     self, CONTROL_MD, CONTROL_SM, ThemeChoice, Weight, font, palette, radius, with_alpha,
@@ -68,6 +68,17 @@ const ACTION_ICON_W: f32 = 18.0;
 const CLOSE_CONFIRM_W: f32 = 440.0;
 /// Largeur de la fenêtre d'un texte collé à balises.
 const TAGGED_PASTE_W: f32 = 560.0;
+/// Largeur et hauteur de la fenêtre « Texte exact qui sera copié ».
+const COPY_PREVIEW_W: f32 = 640.0;
+const COPY_PREVIEW_MAX_H: f32 = 420.0;
+/// Largeur de la confirmation « Changer d'objectif ? ».
+const GOAL_CONFIRM_W: f32 = 440.0;
+/// Texte de la confirmation du changement d'objectif après l'enregistrement.
+pub const GOAL_CONFIRM_TEXT: &str =
+    "Changer d'objectif oubliera les fichiers enregistrés à cette étape.";
+/// Lien de l'écran Envoyé, et titre de sa fenêtre.
+pub const COPY_PREVIEW_LINK: &str = "Voir le texte exact qui sera copié";
+pub const COPY_PREVIEW_TITLE: &str = "Texte exact qui sera copié";
 /// Texte de la confirmation « Fermer le dossier ? ».
 pub const CLOSE_CONFIRM_TEXT: &str = "Le dossier et vos décisions seront oubliés. \
 Les fichiers déjà enregistrés et la clé restent sur le disque.";
@@ -115,6 +126,11 @@ pub enum Effect {
     ExportText(String),
     /// Copier le texte masqué des documents, avec la phrase d'explication pour l'IA.
     CopyTextForAi,
+    /// Envoyé : montrer, en lecture seule, le texte que copiera
+    /// « Copier le texte pour l'IA ».
+    ShowCopyText,
+    /// Notification d'une décision, avec « Annuler » (vue tableau).
+    UndoableNotice(String),
     PickResponses,
     PickRestoreDir,
     /// Restaurer la réponse collée (à chaque modification).
@@ -193,6 +209,13 @@ pub const RESTORED_NAME: &str = "reponse-restauree";
 pub const COPY_FAILED: &str =
     "Copie impossible : le presse-papiers du système est indisponible. Réessayez.";
 
+/// Noms des fichiers que produira l'étape Envoyer, et ce dont ils dépendent :
+/// révision des décisions, objectif, verdict.
+type OutputsCache = (
+    (u64, Goal, Option<anon_core::Verdict>),
+    Vec<(String, String)>,
+);
+
 /// Destination du texte demandé au presse-papiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PasteTarget {
@@ -224,6 +247,18 @@ pub struct AnonApp {
     pub show_shortcuts: bool,
     /// Confirmation « Fermer le dossier ? » ouverte.
     pub close_confirm: bool,
+    /// Changement d'objectif qui attend sa confirmation (des fichiers sont
+    /// déjà enregistrés à l'étape Envoyer).
+    pub goal_confirm: Option<Goal>,
+    /// Texte exact que copiera « Copier le texte pour l'IA », montré en
+    /// lecture seule. En mémoire seulement : jamais écrit ni journalisé.
+    copy_preview: Option<String>,
+    /// Fichiers que produira l'étape Envoyer, pour (révision, objectif,
+    /// verdict) : noms affichés seulement.
+    outputs_cache: Option<OutputsCache>,
+    /// Révision des décisions juste après celle qu'annonce la notification
+    /// « Annuler » : une autre décision lui retire son action.
+    undo_toast_rev: Option<u64>,
     /// Texte collé à balises en attente : restaurer avec une clé, ou en faire
     /// un document. Jamais dans `Debug` (contenu de l'utilisateur).
     tagged_paste: Option<TaggedPaste>,
@@ -357,6 +392,7 @@ impl AnonApp {
         };
         let mut anonymize = AnonymizeState::default();
         anonymize.key_dir = platform.keys_dir();
+        anonymize.review.preview = prefs.ai_preview;
         Self {
             workspace,
             anonymize,
@@ -368,6 +404,10 @@ impl AnonApp {
             toasts: Toasts::default(),
             show_shortcuts: false,
             close_confirm: false,
+            goal_confirm: None,
+            copy_preview: None,
+            outputs_cache: None,
+            undo_toast_rev: None,
             tagged_paste: None,
             fixed_today: None,
             prefs,
@@ -497,6 +537,20 @@ impl AnonApp {
 
     fn toast(&mut self, kind: ToastKind, text: impl Into<String>) {
         self.toasts.push(kind, text, self.now);
+    }
+
+    /// Notification d'une décision, avec « Annuler » (Ctrl+Z). Seule la
+    /// dernière garde son action : « Annuler » défait la dernière décision.
+    fn toast_undo(&mut self, text: impl Into<String>) {
+        self.toasts.drop_actions();
+        self.toasts
+            .push_with(ToastKind::Info, text, Some(ToastAction::Undo), self.now);
+        self.undo_toast_rev = Some(self.anonymize.revision);
+    }
+
+    /// La fenêtre « Texte exact qui sera copié » est ouverte.
+    pub fn copy_preview_open(&self) -> bool {
+        self.copy_preview.is_some()
     }
 
     /// Applique le thème choisi au contexte (effectif à l'image suivante).
@@ -914,6 +968,18 @@ impl AnonApp {
                 // La confirmation est modale : Échap l'annule, le reste attend.
                 if c == Command::Back {
                     self.close_confirm = false;
+                }
+                continue;
+            }
+            if self.goal_confirm.is_some()
+                || self.copy_preview.is_some()
+                || self.anonymize.keep_all_confirm.is_some()
+            {
+                // Fenêtres modales : Échap les ferme sans rien changer.
+                if c == Command::Back {
+                    self.goal_confirm = None;
+                    self.copy_preview = None;
+                    self.anonymize.keep_all_confirm = None;
                 }
                 continue;
             }
@@ -1455,6 +1521,8 @@ impl AnonApp {
             Effect::Anonymize => self.anonymize_now(),
             Effect::ExportText(name) => self.export_text(&name),
             Effect::CopyTextForAi => self.copy_text_for_ai(ui.ctx()),
+            Effect::ShowCopyText => self.show_copy_text(),
+            Effect::UndoableNotice(text) => self.toast_undo(text),
             Effect::PickResponses => {
                 let files = self.platform.pick_responses();
                 let n = files.len();
@@ -1569,16 +1637,27 @@ impl AnonApp {
                 self.workspace.enter(step);
                 self.entered(step);
             }
-            Effect::SetGoal(g) => {
-                self.workspace.goal = g;
-                self.anonymize.apply_goal(g);
-                self.anonymize.apply_goal_to_analysis(g, &self.session);
+            // Des fichiers déjà enregistrés seraient oubliés : on le demande.
+            Effect::SetGoal(g) if self.anonymize.report.is_some() && g != self.workspace.goal => {
+                self.palette.close();
+                self.show_shortcuts = false;
+                self.goal_confirm = Some(g);
             }
+            Effect::SetGoal(g) => self.set_goal(g),
             Effect::SetRecipient(r) => {
                 self.workspace.recipient = r;
                 self.session.recipient = r;
             }
             Effect::Undo => {
+                // La décision qu'annonçait une notification « Annuler » est
+                // défaite : la notification part. Une autre décision a suivi :
+                // elle perd seulement son action.
+                if self.undo_toast_rev == Some(self.anonymize.revision) {
+                    self.toasts.dismiss_actionable();
+                } else {
+                    self.toasts.drop_actions();
+                }
+                self.undo_toast_rev = None;
                 let done = self
                     .engine
                     .clone()
@@ -1631,6 +1710,37 @@ impl AnonApp {
             Effect::SaveRestored(format) => self.save_restored(format),
             Effect::DestroyKey => self.destroy_key(),
         }
+    }
+
+    /// Change l'objectif : la protection suit, et les postes laissés visibles
+    /// par défaut changent avec lui.
+    fn set_goal(&mut self, g: Goal) {
+        self.goal_confirm = None;
+        self.workspace.goal = g;
+        self.anonymize.apply_goal(g);
+        self.anonymize.apply_goal_to_analysis(g, &self.session);
+    }
+
+    /// « Voir le texte exact qui sera copié » : le texte de « Copier le texte
+    /// pour l'IA », phrase d'explication comprise, gardé en mémoire le temps
+    /// de la fenêtre.
+    fn show_copy_text(&mut self) {
+        let (Some(engine), Some(report)) = (self.engine.clone(), self.anonymize.report.as_ref())
+        else {
+            return;
+        };
+        let (text, n) =
+            service::text_for_ai(&engine, &self.anonymize.inputs, report, &self.session);
+        if n == 0 {
+            self.toast(
+                ToastKind::Warning,
+                "Aucun texte à copier : joignez les fichiers à la conversation.",
+            );
+            return;
+        }
+        self.palette.close();
+        self.show_shortcuts = false;
+        self.copy_preview = Some(text);
     }
 
     /// « Tout corriger » : sur le fil de travail, une seule annulation.
@@ -1874,6 +1984,9 @@ impl AnonApp {
             ..Session::new()
         };
         self.anonymize.reset();
+        self.anonymize.review.preview = self.prefs.ai_preview;
+        self.goal_confirm = None;
+        self.copy_preview = None;
         self.deanonymize.lock();
         self.workspace = Workspace {
             recipient: self.workspace.recipient,
@@ -1947,6 +2060,43 @@ impl AnonApp {
         anon_engine::masked_file_name(&format!("{stem}.md"), &self.session, verdict)
     }
 
+    /// Fichiers que l'enregistrement produira : (document, fichier produit),
+    /// noms calculés comme à l'écriture (valeurs du nom masquées, suffixe de
+    /// l'objectif). Recalculés seulement quand les décisions, l'objectif ou le
+    /// verdict changent.
+    fn planned_outputs(&mut self) -> Vec<(String, String)> {
+        let goal = self.workspace.goal;
+        let verdict = self
+            .anonymize
+            .assessment(&self.assess_settings())
+            .map(|a| a.assessment.verdict);
+        let key = (self.anonymize.revision, goal, verdict);
+        if let Some((k, names)) = &self.outputs_cache
+            && *k == key
+        {
+            return names.clone();
+        }
+        let (Some(engine), Some(analysis)) =
+            (self.engine.as_ref(), self.anonymize.analysis.as_ref())
+        else {
+            return Vec::new();
+        };
+        let mut session = self.session.clone();
+        session.goal = goal;
+        engine.apply_selection(analysis, &mut session);
+        let names: Vec<(String, String)> = analysis
+            .files
+            .iter()
+            .filter(|f| f.error.is_none())
+            .map(|f| {
+                let out = anon_engine::masked_file_name(&f.name, &session, verdict);
+                (f.name.clone(), out)
+            })
+            .collect();
+        self.outputs_cache = Some((key, names.clone()));
+        names
+    }
+
     /// Texte masqué d'un fichier bloqué par la vérification finale, en `.md`.
     fn export_text(&mut self, name: &str) {
         let Some(engine) = self.engine.clone() else {
@@ -1989,9 +2139,11 @@ impl AnonApp {
         let in_folder = self.workspace.screen == Screen::Folder;
         let items = self.step_items();
         let bar = StepBar::new(&items);
-        // Annuler : seulement avec un dossier analysé, et pas pendant un
-        // traitement (le seul « Annuler » visible est alors celui du traitement).
-        let undo_shown = in_folder && !self.is_busy() && self.anonymize.analysis.is_some();
+        // Annuler : sa place est réservée dès qu'un dossier est ouvert, pour que
+        // les étapes ne bougent pas ; grisé sans dossier analysé ou pendant un
+        // traitement (le seul « Annuler » actif est alors celui du traitement).
+        let undo_shown = in_folder;
+        let undo_ready = !self.is_busy() && self.anonymize.analysis.is_some();
         let goal = self.workspace.goal.label();
         let recipient = self.workspace.recipient.label();
         let chip_name = format!("Objectif et destinataire : {goal} · {recipient}");
@@ -2073,9 +2225,11 @@ impl AnonApp {
                             .gap(4.0)
                             .show(|ui| self.context_panel(ui, fx));
                         if undo_shown {
-                            let can = self.anonymize.can_undo();
+                            let can = undo_ready && self.anonymize.can_undo();
                             let tip = if can {
                                 shortcuts::with_shortcut("Annuler", shortcuts::UNDO)
+                            } else if self.is_busy() {
+                                workspace::BUSY.to_owned()
                             } else {
                                 "Aucune décision à annuler.".to_owned()
                             };
@@ -2160,6 +2314,19 @@ impl AnonApp {
             if menu_row(ui, r.label(), selected, None, true).clicked() && !selected {
                 fx.push(Effect::SetRecipient(*r));
             }
+            // Qui est ce destinataire, en une phrase.
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(workspace::recipient_summary(*r))
+                            .font(font(Weight::Regular, p.text_xs))
+                            .color(p.text_secondary),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.add_space(4.0);
         }
         ui.add_space(4.0);
         ui.separator();
@@ -2212,6 +2379,13 @@ impl AnonApp {
         // en secondaire.
         let primary = workspace::primary(self.workspace.step, self.workspace.goal, &self.facts());
         let skip_fixes = self.workspace.step == Step::Bilan && primary == Primary::FixAll;
+        // Ce que laisse « Continuer sans corriger », en infobulle.
+        let skip_tip = self
+            .anonymize
+            .bilan
+            .latest
+            .as_ref()
+            .and_then(|a| bilan::skip_consequence(&a.assessment));
         // À Vérifier, tant que des valeurs restent à décider : « Vérifier les 4
         // restantes » est l'action principale, le Bilan passe en secondaire.
         let skip_review = primary == Primary::ReviewRemaining;
@@ -2288,6 +2462,10 @@ impl AnonApp {
                                 PillButton::secondary("Continuer sans corriger"),
                                 blocker,
                             );
+                            let skip = match (&skip_tip, blocker) {
+                                (Some(tip), None) => skip.on_hover_text(tip),
+                                _ => skip,
+                            };
                             if skip.clicked() {
                                 fx.push(Effect::Go(Step::Send));
                             }
@@ -2346,7 +2524,10 @@ impl AnonApp {
                         .ia
                         .map(IaStatus::label)
                         .unwrap_or("Chargement du moteur…");
-                    ui.label(small(ia));
+                    let r = ui.label(small(ia));
+                    if let Some(s) = self.ia {
+                        r.on_hover_text(s.detail());
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add(
@@ -2571,6 +2752,153 @@ impl AnonApp {
         }
     }
 
+    /// Confirmation du changement d'objectif après l'enregistrement des
+    /// fichiers : « Annuler » a le focus, Échap annule.
+    fn goal_confirmation(&mut self, ui: &Ui) {
+        let Some(goal) = self.goal_confirm else {
+            return;
+        };
+        let p = palette();
+        let modal = egui::Modal::new(egui::Id::unique("changer-d-objectif"))
+            .backdrop_color(with_alpha(egui::Color32::BLACK, 0.4))
+            .frame(
+                Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(radius(p.radius_xl))
+                    .shadow(p.shadow_xl)
+                    .inner_margin(Margin::same(24)),
+            )
+            .show(ui.ctx(), |ui| {
+                ui.set_width(GOAL_CONFIRM_W);
+                ui.spacing_mut().item_spacing.y = p.space(3);
+                ui.label(
+                    RichText::new(format!("Passer à « {} » ?", goal.label()))
+                        .font(font(Weight::Semibold, p.text_md))
+                        .color(p.heading),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(GOAL_CONFIRM_TEXT)
+                            .font(font(Weight::Regular, p.text_sm))
+                            .color(p.text),
+                    )
+                    .wrap(),
+                );
+                let mut choice = None;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = p.space(3);
+                    if ui
+                        .add(
+                            PillButton::primary("Changer")
+                                .small()
+                                .accessible_label("Confirmer le changement d'objectif"),
+                        )
+                        .clicked()
+                    {
+                        choice = Some(true);
+                    }
+                    let cancel = ui.add(
+                        PillButton::secondary("Annuler")
+                            .small()
+                            .accessible_label("Garder l'objectif actuel"),
+                    );
+                    focus_once(ui, &cancel, GOAL_FOCUS);
+                    if cancel.clicked() {
+                        choice = Some(false);
+                    }
+                });
+                choice
+            });
+        match modal.inner {
+            Some(true) => self.set_goal(goal),
+            Some(false) => self.goal_confirm = None,
+            None if modal.should_close() => self.goal_confirm = None,
+            None => {}
+        }
+    }
+
+    /// Fenêtre « Texte exact qui sera copié » : lecture seule, « Copier » et
+    /// « Fermer ». Rien n'est écrit sur le disque.
+    fn copy_preview_dialog(&mut self, ui: &Ui, fx: &mut Vec<Effect>) {
+        let Some(text) = self.copy_preview.as_deref() else {
+            return;
+        };
+        let p = palette();
+        let modal = egui::Modal::new(egui::Id::unique("texte-copie"))
+            .backdrop_color(with_alpha(egui::Color32::BLACK, 0.4))
+            .frame(
+                Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(radius(p.radius_xl))
+                    .shadow(p.shadow_xl)
+                    .inner_margin(Margin::same(24)),
+            )
+            .show(ui.ctx(), |ui| {
+                let w = COPY_PREVIEW_W.min(ui.ctx().content_rect().width() - 96.0);
+                ui.set_width(w);
+                ui.spacing_mut().item_spacing.y = p.space(3);
+                let close = ui
+                    .horizontal(|ui| {
+                        Icon::Clipboard.show(ui, p.accent, 20.0);
+                        ui.label(
+                            RichText::new(COPY_PREVIEW_TITLE)
+                                .font(font(Weight::Semibold, p.text_md))
+                                .color(p.heading),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add(PillButton::ghost("Fermer").small()).clicked()
+                        })
+                        .inner
+                    })
+                    .inner;
+                ui.label(
+                    RichText::new(
+                        "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le \
+presse-papiers.",
+                    )
+                    .font(font(Weight::Regular, p.text_xs))
+                    .color(p.text_secondary),
+                );
+                let h = COPY_PREVIEW_MAX_H.min(ui.ctx().content_rect().height() - 260.0);
+                Frame::new()
+                    .fill(p.sunken)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(radius(p.radius_md))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ScrollArea::vertical()
+                            .id_salt("texte-copie-defilement")
+                            .max_height(h.max(120.0))
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(text)
+                                            .font(super::widgets::field::mono_font())
+                                            .color(p.text),
+                                    )
+                                    .wrap()
+                                    .selectable(true),
+                                );
+                            });
+                    });
+                let copy = ui
+                    .add(PillButton::primary("Copier").icon(Icon::Copy).small())
+                    .on_hover_text("Copier ce texte, comme « Copier le texte pour l'IA »")
+                    .clicked();
+                (close, copy)
+            });
+        let (close, copy) = modal.inner;
+        if copy {
+            fx.push(Effect::CopyTextForAi);
+            self.copy_preview = None;
+        } else if close || modal.should_close() {
+            self.copy_preview = None;
+        }
+    }
+
     /// Fenêtre « Ce texte contient des balises » : un texte collé sans clé
     /// ouverte ressemble à la réponse d'une IA. Restaurer avec une clé, ou
     /// l'ajouter comme document ; Échap ne fait ni l'un ni l'autre.
@@ -2669,7 +2997,7 @@ impl AnonApp {
             A::PasteResponse => fx.push(Effect::PasteAndRestore),
             A::CopyInstruction => fx.push(Effect::Copy {
                 text: anon_engine::ai_instruction().to_owned(),
-                toast: "Explication copiée",
+                toast: pal::INSTRUCTION_COPIED,
                 sensitive: false,
             }),
             A::Find => fx.push(Effect::Find),
@@ -2733,12 +3061,18 @@ impl AnonApp {
                         );
                     }
                     Step::Send => {
+                        let outputs = if self.anonymize.report.is_none() {
+                            self.planned_outputs()
+                        } else {
+                            Vec::new()
+                        };
                         let ctx = screens::send::SendContext {
                             goal: self.workspace.goal,
                             settings: self.assess_settings(),
                             keychain: self.keychain.as_ref().err().cloned(),
                             reused: !self.session.entities.is_empty(),
                             today: self.today(),
+                            outputs,
                         };
                         screens::send::show(ui, &mut self.anonymize, &ctx, &shared, fx)
                     }
@@ -2834,6 +3168,22 @@ impl AnonApp {
         if self.tagged_paste.is_some() {
             self.tagged_paste_dialog(ui);
         }
+        if self.goal_confirm.is_some() {
+            self.goal_confirmation(ui);
+        } else {
+            forget_focus_once(ui.ctx(), GOAL_FOCUS);
+        }
+        if self.copy_preview.is_some() {
+            self.copy_preview_dialog(ui, &mut effects);
+        }
+        // Vérifier dans le document : bascule par clic (notification avec
+        // « Annuler »), choix de l'aperçu (retenu dans les préférences).
+        if let Some(text) = self.anonymize.review.notice.take() {
+            self.toast_undo(text);
+        }
+        if let Some(on) = self.anonymize.review.preview_chosen.take() {
+            self.prefs.ai_preview = on;
+        }
         self.apply(ui, effects);
         // Traitements synchrones (tests) : résultat visible dès cette image.
         self.poll();
@@ -2847,7 +3197,18 @@ impl AnonApp {
         } else {
             FOOTER_H
         };
-        toast::show(ui, &mut self.toasts, self.now, bottom);
+        // Une autre décision a suivi celle qu'annonce « Annuler » : le bouton
+        // ne la défairait plus, il part.
+        if self
+            .undo_toast_rev
+            .is_some_and(|r| r != self.anonymize.revision)
+        {
+            self.toasts.drop_actions();
+            self.undo_toast_rev = None;
+        }
+        if toast::show(ui, &mut self.toasts, self.now, bottom) == Some(ToastAction::Undo) {
+            self.apply_one(ui, Effect::Undo);
+        }
         self.drop_overlay(ui);
         self.express_windows(ui.ctx());
         self.track_prefs(ui.ctx());
@@ -2879,6 +3240,7 @@ pub(crate) fn forget_focus_once(ctx: &egui::Context, which: &str) {
 /// Confirmations dont le bouton qui annule reçoit le focus à l'ouverture.
 pub(crate) const CLOSE_FOCUS: &str = "fermer-le-dossier";
 pub(crate) const DESTROY_FOCUS: &str = "detruire-la-cle";
+pub(crate) const GOAL_FOCUS: &str = "changer-d-objectif";
 
 /// Notification après l'écriture des fichiers.
 fn written_message(report: &service::BatchReport) -> (ToastKind, String) {

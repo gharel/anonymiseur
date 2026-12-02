@@ -46,6 +46,15 @@ pub fn presence_in(occurrences: usize, files: &[String]) -> String {
     }
 }
 
+/// Compteur unique de la file : « 1 restante », « 3 restantes ».
+pub fn remaining_label(n: usize) -> String {
+    if n == 1 {
+        "1 restante".to_owned()
+    } else {
+        format!("{n} restantes")
+    }
+}
+
 /// Valeurs visibles citées au plus dans le bandeau des valeurs non vérifiées.
 pub const UNVERIFIED_CITED: usize = 3;
 
@@ -187,6 +196,14 @@ pub struct Review {
     pub selection_kind: EntityKind,
     /// Liste « Masquées » dépliée.
     pub masked_open: bool,
+    /// Liste « Laissées visibles » dépliée.
+    pub kept_open: bool,
+    /// Notification à montrer après une bascule par clic dans le document
+    /// (« « Jean Dupont » reste visible partout. »), avec « Annuler ».
+    pub notice: Option<String>,
+    /// Choix de l'aperçu fait par l'utilisateur à cette image, à retenir dans
+    /// les préférences.
+    pub preview_chosen: Option<bool>,
     /// Panneau « À décider » déplié (fenêtre de moins de 1280 px).
     pub queue_open: bool,
     /// Images affichées à la place du texte (document qui a les deux) ;
@@ -218,6 +235,9 @@ impl Default for Review {
             selection: None,
             selection_kind: EntityKind::Autre,
             masked_open: false,
+            kept_open: false,
+            notice: None,
+            preview_chosen: None,
             queue_open: false,
             show_images: None,
             search: String::new(),
@@ -245,11 +265,14 @@ impl std::fmt::Debug for Review {
 }
 
 impl Review {
-    /// Nouvelle analyse : tout repart de zéro, sauf la vue choisie.
+    /// Nouvelle analyse : tout repart de zéro, sauf la vue choisie et
+    /// l'aperçu (« Mon document » ou « Ce que l'IA verra »).
     pub fn reset(&mut self) {
         let mode = self.mode;
+        let preview = self.preview;
         *self = Self {
             mode,
+            preview,
             ..Self::default()
         };
     }
@@ -583,11 +606,7 @@ impl AnonymizeState {
         let all = self.undecided_count();
         let docs = self.review_documents();
         if docs.len() <= 1 {
-            return if all == 1 {
-                "1 restante".to_owned()
-            } else {
-                format!("{all} restantes")
-            };
+            return remaining_label(all);
         }
         let here = self
             .review_document_name()
@@ -617,6 +636,29 @@ impl AnonymizeState {
             .copied()
             .filter(|id| map.get(id).is_some_and(|c| !needs_confirmation(c)))
             .collect()
+    }
+
+    /// Valeurs du document laissées visibles, dans l'ordre de lecture : ni
+    /// masquées ni en attente de décision (« Laissées visibles · 3 »).
+    pub fn kept_values(&self) -> Vec<usize> {
+        let map = self.by_id();
+        self.review
+            .order
+            .iter()
+            .copied()
+            .filter(|id| map.get(id).is_some_and(|c| !c.selected) && !self.is_undecided(*id))
+            .collect()
+    }
+
+    /// Notification après une bascule dans le document : « « Jean Dupont »
+    /// reste visible partout. » ou « « Jean Dupont » est masquée partout. ».
+    pub fn toggle_notice(&self, id: usize) -> Option<String> {
+        let c = self.candidate(id)?;
+        Some(if c.selected {
+            format!("« {} » est masquée partout.", c.value)
+        } else {
+            format!("« {} » reste visible partout.", c.value)
+        })
     }
 
     /// Nombre de valeurs sûres du document actuellement masquées.
@@ -1643,9 +1685,36 @@ mod tests {
         assert!(s.selected_text().is_none() && s.review.cursor.is_none());
         s.set_preview(false);
         assert!(!s.review.preview);
-        // Une nouvelle analyse referme l'aperçu.
+        // Plan 7.1 : l'aperçu choisi est retenu ; une nouvelle analyse le garde.
         s.set_preview(true);
         s.review.reset();
-        assert!(!s.review.preview);
+        assert!(s.review.preview);
+    }
+
+    #[test]
+    fn kept_values_and_the_notice_of_a_toggle() {
+        let (mut s, session) = folder(&[("courrier.txt", COURRIER)]);
+        let gerant = id(&s, "gérant");
+        let garnier = id(&s, "Pierre Garnier");
+        // « gérant » attend une décision : ni masquée, ni laissée visible.
+        assert!(!s.kept_values().contains(&gerant));
+        assert!(s.decide(gerant, false, &session));
+        s.sync_review(&session);
+        assert_eq!(s.kept_values(), [gerant]);
+        assert_eq!(
+            s.toggle_notice(gerant).as_deref(),
+            Some("« gérant » reste visible partout.")
+        );
+        assert!(s.toggle_everywhere(garnier, &session));
+        s.sync_review(&session);
+        assert!(s.kept_values().contains(&garnier));
+        assert!(s.toggle_everywhere(garnier, &session));
+        assert_eq!(
+            s.toggle_notice(garnier).as_deref(),
+            Some("« Pierre Garnier » est masquée partout.")
+        );
+        assert_eq!(remaining_label(1), "1 restante");
+        assert_eq!(remaining_label(0), "0 restantes");
+        assert_eq!(remaining_label(3), "3 restantes");
     }
 }

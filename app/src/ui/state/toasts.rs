@@ -1,11 +1,30 @@
 //! Notifications discrètes (coin bas droit) : succès et informations
 //! disparaissent après 3 s ; une erreur reste jusqu'à ce qu'on la ferme.
+//! Une notification peut porter une action (« Annuler »), qui la prolonge.
 //! Le temps est passé en paramètre (secondes) : tout se teste sans horloge.
 
 /// Durée d'affichage d'une notification ordinaire, en secondes.
 pub const TOAST_SECONDS: f64 = 3.0;
 /// Notifications affichées au plus ; les plus anciennes partent d'abord.
 pub const MAX_TOASTS: usize = 4;
+/// Durée d'affichage d'une notification qui porte une action : le temps de
+/// lire et de cliquer.
+pub const ACTION_TOAST_SECONDS: f64 = 6.0;
+
+/// Action proposée dans une notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastAction {
+    /// « Annuler » : la même annulation que Ctrl+Z.
+    Undo,
+}
+
+impl ToastAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            ToastAction::Undo => "Annuler",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
@@ -22,6 +41,8 @@ pub struct Toast {
     pub text: String,
     /// Instant d'apparition (secondes).
     pub since: f64,
+    /// Action proposée (« Annuler »), s'il y en a une.
+    pub action: Option<ToastAction>,
 }
 
 impl Toast {
@@ -32,7 +53,12 @@ impl Toast {
 
     /// Temps restant avant disparition (`None` : reste affichée).
     pub fn remaining(&self, now: f64) -> Option<f64> {
-        (!self.is_sticky()).then(|| (self.since + TOAST_SECONDS - now).max(0.0))
+        let life = if self.action.is_some() {
+            ACTION_TOAST_SECONDS
+        } else {
+            TOAST_SECONDS
+        };
+        (!self.is_sticky()).then(|| (self.since + life - now).max(0.0))
     }
 }
 
@@ -46,6 +72,18 @@ impl Toasts {
     /// Ajoute une notification ; un message identique déjà affiché est
     /// renouvelé plutôt que doublé.
     pub fn push(&mut self, kind: ToastKind, text: impl Into<String>, now: f64) -> u64 {
+        self.push_with(kind, text, None, now)
+    }
+
+    /// Comme [`Toasts::push`], avec une action (« Annuler »). Une notification
+    /// identique déjà affichée prend l'action.
+    pub fn push_with(
+        &mut self,
+        kind: ToastKind,
+        text: impl Into<String>,
+        action: Option<ToastAction>,
+        now: f64,
+    ) -> u64 {
         let text = text.into();
         if let Some(t) = self
             .items
@@ -53,6 +91,7 @@ impl Toasts {
             .find(|t| t.kind == kind && t.text == text)
         {
             t.since = now;
+            t.action = action;
             return t.id;
         }
         self.next_id += 1;
@@ -62,6 +101,7 @@ impl Toasts {
             kind,
             text,
             since: now,
+            action,
         });
         while self.items.len() > MAX_TOASTS {
             // On garde les erreurs : la plus ancienne notification ordinaire part.
@@ -85,6 +125,20 @@ impl Toasts {
 
     pub fn dismiss(&mut self, id: u64) {
         self.items.retain(|t| t.id != id);
+    }
+
+    /// Retire l'action des notifications qui en portent une : après une autre
+    /// décision, « Annuler » ne défairait plus ce qu'elles annoncent.
+    pub fn drop_actions(&mut self) {
+        for t in &mut self.items {
+            t.action = None;
+        }
+    }
+
+    /// Retire les notifications qui portent une action : la décision qu'elles
+    /// annoncent vient d'être annulée.
+    pub fn dismiss_actionable(&mut self) {
+        self.items.retain(|t| t.action.is_none());
     }
 
     pub fn items(&self) -> &[Toast] {
@@ -158,6 +212,35 @@ mod tests {
         assert_eq!(t.texts()[0], "Erreur", "l'erreur reste");
         assert_eq!(t.texts().last(), Some(&"Message 5"));
         assert_eq!(t.items().last().map(|x| x.since), Some(7.0), "renouvelé");
+    }
+
+    #[test]
+    fn an_action_keeps_the_toast_longer_and_can_be_dropped() {
+        let mut t = Toasts::default();
+        t.push_with(
+            ToastKind::Info,
+            "« Jean Dupont » reste visible partout.",
+            Some(ToastAction::Undo),
+            0.0,
+        );
+        t.expire(TOAST_SECONDS + 0.5);
+        assert_eq!(t.items().len(), 1, "le temps de cliquer « Annuler »");
+        assert_eq!(t.items()[0].action, Some(ToastAction::Undo));
+        assert_eq!(ToastAction::Undo.label(), "Annuler");
+        t.drop_actions();
+        assert_eq!(t.items()[0].action, None);
+        t.push_with(
+            ToastKind::Info,
+            "« Léo » reste visible partout.",
+            Some(ToastAction::Undo),
+            0.0,
+        );
+        t.dismiss_actionable();
+        assert_eq!(t.texts(), ["« Jean Dupont » reste visible partout."]);
+        t.expire(TOAST_SECONDS + 0.5);
+        assert!(t.is_empty(), "sans action : la durée ordinaire");
+        t.push(ToastKind::Info, "Texte copié", 0.0);
+        assert_eq!(t.next_deadline(0.0), Some(TOAST_SECONDS));
     }
 
     #[test]

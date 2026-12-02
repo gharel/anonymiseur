@@ -283,6 +283,21 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, text: &str, action: Option<(&str, Ic
     clicked
 }
 
+/// Consigne d'une étape, sous l'en-tête : une seule ligne de texte secondaire
+/// (tronquée, en entier dans l'infobulle, si la fenêtre est étroite).
+pub fn instruction(ui: &mut Ui, text: &str) {
+    let p = palette();
+    let w = ui.available_width();
+    truncated_text(
+        ui,
+        w,
+        20.0,
+        RichText::new(text)
+            .font(font(Weight::Regular, p.text_sm))
+            .color(p.text_secondary),
+    );
+}
+
 /// Titre d'écran et sous-titre.
 pub fn page_title(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.vertical(|ui| {

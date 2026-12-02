@@ -35,14 +35,24 @@ const FICHE_FIELD_W: f32 = 560.0;
 const TWO_CHOICES_MIN_W: f32 = 640.0;
 /// Les deux façons de rouvrir la clé plus tard.
 const REMEMBER_TITLE: &str = "Retenir sur cet ordinateur";
-const REMEMBER_TEXT: &str =
-    "Recommandé. Rien à noter : la clé s'ouvre sur cet ordinateur, avec votre compte.";
+const REMEMBER_TEXT: &str = "Recommandé. Rien à noter : la clé s'ouvre sur cet ordinateur, \
+avec votre compte. Pour ouvrir la clé sur un autre ordinateur, choisissez « Noter la phrase de \
+passe ».";
 const NOTE_TITLE: &str = "Noter la phrase de passe";
 const NOTE_TEXT: &str = "Pour rouvrir la clé sur un autre ordinateur. Sans elle, la réponse de l'IA ne pourra pas être restaurée.";
 /// Case qui confirme que la phrase de passe est notée.
 pub const NOTED_LABEL: &str = "J'ai noté la phrase de passe";
 /// Largeur réservée aux boutons d'une ligne « chemin + Changer ».
 const CHANGE_BUTTON_W: f32 = 120.0;
+/// Consigne de l'étape, sous l'en-tête.
+pub const INSTRUCTION: &str = "Enregistrez les documents masqués, puis collez-les dans votre IA.";
+/// Fichiers produits montrés d'office ; au-delà, la liste est repliée.
+pub const OUTPUTS_SHOWN: usize = 5;
+/// Titres des deux façons d'envoyer, à l'écran Envoyé.
+pub const FILES_WAY: &str = "Joindre les fichiers dans votre IA";
+pub const TEXT_WAY: &str = "Coller le texte dans votre IA";
+/// Pastille d'un fichier dont les images masquées ne se restaureront pas.
+pub const NOT_RESTORABLE: &str = "Non restaurable";
 
 /// Ce que l'écran doit savoir en plus de l'état des documents.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +66,8 @@ pub struct SendContext {
     pub reused: bool,
     /// Date du jour, `AAAA-MM-JJ` (fin de conservation proposée).
     pub today: String,
+    /// Fichiers que l'enregistrement produira : (document, fichier produit).
+    pub outputs: Vec<(String, String)>,
 }
 
 pub fn show(
@@ -82,6 +94,7 @@ pub fn show(
         }
         _ => {}
     }
+    super::instruction(ui, INSTRUCTION);
     match st.report.clone() {
         Some(report) => {
             written(ui, &report, ctx.goal, fx);
@@ -121,6 +134,56 @@ jamais remplacé.",
     ) {
         fx.push(Effect::PickOutputDir);
     }
+    outputs_list(ui, st, &ctx.outputs);
+}
+
+/// Fichiers que l'enregistrement produira : « contrat.docx →
+/// contrat_masque.docx ». Au-delà de [`OUTPUTS_SHOWN`], la liste est repliée.
+fn outputs_list(ui: &mut Ui, st: &mut AnonymizeState, outputs: &[(String, String)]) {
+    if outputs.is_empty() {
+        return;
+    }
+    let p = palette();
+    let folded = outputs.len() > OUTPUTS_SHOWN;
+    let open = !folded || st.protect.outputs_open;
+    if folded {
+        let (label, icon) = if open {
+            (
+                "Replier la liste des fichiers produits".to_owned(),
+                Icon::ChevronDown,
+            )
+        } else {
+            (
+                format!("Afficher les {} fichiers produits", outputs.len()),
+                Icon::ChevronRight,
+            )
+        };
+        if ui
+            .add(PillButton::ghost(&label).icon(icon).small())
+            .clicked()
+        {
+            st.protect.outputs_open = !open;
+        }
+    } else {
+        overline(ui, "Fichiers produits");
+    }
+    if !open {
+        return;
+    }
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = p.space(1);
+        for (from, to) in outputs {
+            let w = ui.available_width();
+            truncated_text(
+                ui,
+                w,
+                20.0,
+                RichText::new(format!("{from} → {to}"))
+                    .font(font(Weight::Regular, p.text_sm))
+                    .color(p.text),
+            );
+        }
+    });
 }
 
 /// Texte tronqué (en entier dans l'infobulle) et lien « Changer » ; renvoie
@@ -755,9 +818,9 @@ fn written(ui: &mut Ui, report: &BatchReport, goal: Goal, fx: &mut Vec<Effect>) 
                 way(
                     a,
                     Icon::FolderOpen,
-                    "Envoyer les fichiers",
+                    FILES_WAY,
                     "Les fichiers masqués sont enregistrés dans un dossier. Joignez-les à votre \
-conversation avec l'IA.",
+conversation avec l'IA, avec la phrase qui lui demande de recopier les balises.",
                     |ui| {
                         if ui
                             .add(PillButton::primary("Ouvrir le dossier des fichiers").small())
@@ -765,12 +828,32 @@ conversation avec l'IA.",
                         {
                             fx.push(Effect::OpenFolder(report.out_dir.clone()));
                         }
+                        if copy_button(
+                            ui,
+                            "copier-phrase-a-joindre",
+                            PillButton::ghost(crate::ui::state::palette::COPY_INSTRUCTION)
+                                .icon(Icon::Copy)
+                                .small(),
+                            true,
+                        )
+                        .on_hover_text(
+                            "Les mots entre crochets, comme [PERSONNE_1], remplacent des données \
+personnelles : la phrase demande à l'IA de les recopier tels quels.",
+                        )
+                        .clicked()
+                        {
+                            fx.push(Effect::Copy {
+                                text: anon_engine::ai_instruction().to_owned(),
+                                toast: crate::ui::state::palette::INSTRUCTION_COPIED,
+                                sensitive: false,
+                            });
+                        }
                     },
                 );
                 way(
                     b,
                     Icon::Clipboard,
-                    "Envoyer le texte",
+                    TEXT_WAY,
                     "Le texte masqué est copié, prêt à coller dans la conversation.",
                     |ui| {
                         if copy_button(
@@ -788,6 +871,17 @@ conversation avec l'IA.",
                             "Une phrase est ajoutée au début pour que l'IA recopie les mots entre \
 crochets.",
                         );
+                        if ui
+                            .add(
+                                PillButton::ghost(crate::ui::app::COPY_PREVIEW_LINK)
+                                    .icon(Icon::Eye)
+                                    .small(),
+                            )
+                            .on_hover_text("Lecture seule : rien n'est copié ni enregistré")
+                            .clicked()
+                        {
+                            fx.push(Effect::ShowCopyText);
+                        }
                     },
                 );
             }
@@ -808,67 +902,50 @@ crochets.",
             file_line(ui, &f.name, &f.outcome, fx);
         }
     });
-    ui.columns(2, |cols| {
-        if let [a, b] = cols {
-            Card::new().show(a, |ui| {
-                ui.spacing_mut().item_spacing.y = p.space(2);
-                card_title(ui, Icon::Sparkles, "Explication pour l'IA");
-                muted(
-                    ui,
-                    "Les mots entre crochets, comme [PERSONNE_1], remplacent des données \
-personnelles. L'IA doit les recopier tels quels dans sa réponse.",
-                );
-                if copy_button(
-                    ui,
-                    "copier-explication",
-                    PillButton::ghost("Copier l'explication pour l'IA")
-                        .icon(Icon::Copy)
-                        .small(),
-                    true,
-                )
-                .clicked()
-                {
-                    fx.push(Effect::Copy {
-                        text: anon_engine::ai_instruction().to_owned(),
-                        toast: "Explication copiée",
-                        sensitive: false,
-                    });
+    Card::new().show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = p.space(2);
+        card_title(ui, Icon::KeyRound, "Clé de restauration");
+        match (&report.map_path, goal) {
+            (Some(map), _) => {
+                body(ui, &file_name(map));
+                if let Some(dir) = map.parent() {
+                    caption(ui, &format!("Dans {}", dir.display()));
                 }
-            });
-            Card::new().show(b, |ui| {
-                ui.spacing_mut().item_spacing.y = p.space(2);
-                card_title(ui, Icon::KeyRound, "Clé de restauration");
-                match (&report.map_path, goal) {
-                    (Some(map), _) => {
-                        body(ui, &file_name(map));
-                        if let Some(dir) = map.parent() {
-                            caption(ui, &format!("Dans {}", dir.display()));
-                        }
-                        if let Some(until) = &report.keep_until {
-                            muted(ui, &format!("À conserver jusqu'au {}.", french_date(until)));
-                        }
-                        match &report.remembered {
-                            Some(Ok(())) => muted(ui, "Mot de passe retenu sur cet ordinateur."),
-                            Some(Err(_)) => {
-                                muted(ui, "Mot de passe non retenu sur cet ordinateur : notez-le.")
-                            }
-                            None => muted(
-                                ui,
-                                "Ouverte jusqu'à la fermeture de l'application : la réponse se \
+                if let Some(until) = &report.keep_until {
+                    muted(ui, &format!("À conserver jusqu'au {}.", french_date(until)));
+                }
+                match &report.remembered {
+                    Some(Ok(())) => muted(ui, "Mot de passe retenu sur cet ordinateur."),
+                    Some(Err(_)) => {
+                        muted(ui, "Mot de passe non retenu sur cet ordinateur : notez-le.")
+                    }
+                    None => muted(
+                        ui,
+                        "Ouverte jusqu'à la fermeture de l'application : la réponse se \
 restaure sans redemander le mot de passe.",
-                            ),
-                        };
-                    }
-                    (None, Goal::Anonymize) => {
-                        muted(ui, "Aucune clé créée : aucun retour possible.");
-                    }
-                    (None, Goal::Mask) => {
-                        muted(ui, "Aucune clé écrite : aucun fichier n'a été livré.");
-                    }
-                }
-            });
+                    ),
+                };
+            }
+            (None, Goal::Anonymize) => {
+                muted(ui, "Aucune clé créée : aucun retour possible.");
+            }
+            (None, Goal::Mask) => {
+                muted(ui, "Aucune clé écrite : aucun fichier n'a été livré.");
+            }
         }
     });
+}
+
+/// Message d'un fichier dont les images masquées ne se restaureront pas :
+/// « carte-visite.png ne pourra pas être restaurée : gardez l'original. Le
+/// fichier masqué, lui, est protégé. »
+pub fn not_restorable_line(name: &str, format: FileFormat) -> String {
+    let what = if format == FileFormat::Image {
+        format!("{name} ne pourra pas être restaurée")
+    } else {
+        format!("Les images masquées de {name} ne pourront pas être restaurées")
+    };
+    format!("{what} : gardez l'original. Le fichier masqué, lui, est protégé.")
 }
 
 /// Une façon d'envoyer : titre, explication, bouton.
@@ -886,6 +963,8 @@ fn way(ui: &mut Ui, icon: Icon, title: &str, text: &str, action: impl FnOnce(&mu
 fn file_line(ui: &mut Ui, name: &str, outcome: &Outcome, fx: &mut Vec<Effect>) {
     let p = palette();
     let format = FileFormat::from_path(std::path::Path::new(name));
+    let unrestorable = matches!(outcome, Outcome::Written { warnings, .. }
+        if warnings.iter().any(|w| w.code == WarningCode::ImageNotRestorable));
     control_row(ui, CONTROL_MD + 8.0, |ui| {
         ui.spacing_mut().item_spacing.x = p.space(3);
         file_tile(ui, format);
@@ -893,7 +972,7 @@ fn file_line(ui: &mut Ui, name: &str, outcome: &Outcome, fx: &mut Vec<Effect>) {
             Outcome::Written { path, .. } => file_name(path),
             _ => name.to_owned(),
         };
-        let w = (ui.available_width() - 240.0).max(120.0);
+        let w = (ui.available_width() - if unrestorable { 380.0 } else { 240.0 }).max(120.0);
         truncated_text(
             ui,
             w,
@@ -902,6 +981,12 @@ fn file_line(ui: &mut Ui, name: &str, outcome: &Outcome, fx: &mut Vec<Effect>) {
                 .font(font(Weight::Semibold, p.text_sm))
                 .color(p.heading),
         );
+        if unrestorable {
+            ui.add(Badge::warning(NOT_RESTORABLE).small())
+                .on_hover_text(
+                    "Les images masquées de ce fichier ne reviendront pas à la restauration",
+                );
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (icon, ink, text) = match outcome {
                 Outcome::Written { replacements, .. } => (
@@ -927,17 +1012,8 @@ fn file_line(ui: &mut Ui, name: &str, outcome: &Outcome, fx: &mut Vec<Effect>) {
     });
     match outcome {
         Outcome::Written { warnings, .. } => {
-            for w in warnings
-                .iter()
-                .filter(|w| w.code == WarningCode::ImageNotRestorable)
-            {
-                let text = format!(
-                    "{} Le fichier masqué est bien protégé ; seule la restauration des images est impossible.",
-                    w.detail
-                );
-                Banner::warning(&text)
-                    .title("Images masquées non restaurables")
-                    .show(ui);
+            if unrestorable {
+                Banner::warning(&not_restorable_line(name, format)).show(ui);
             }
             for w in warnings
                 .iter()

@@ -37,20 +37,34 @@ impl<'a> StepBar<'a> {
         Self { steps }
     }
 
+    /// Largeur de la pilule d'une étape : libellé, coche si elle est faite.
     fn item_width(ui: &Ui, s: &StepItem<'_>) -> f32 {
-        let p = palette();
-        let g = ui.painter().layout_no_wrap(
-            s.label.to_owned(),
-            font(Weight::Semibold, p.text_sm),
-            p.text,
-        );
         let check = if s.done { STEP_CHECK } else { 0.0 };
-        g.size().x + check + 2.0 * STEP_PAD
+        Self::label_width(ui, s) + check + 2.0 * STEP_PAD
     }
 
-    /// Largeur totale, pour centrer la barre.
+    /// Place d'une étape : celle de sa pilule cochée. Faite ou non, une étape
+    /// garde la même place : les étapes ne bougent pas d'un écran à l'autre.
+    fn slot_width(ui: &Ui, s: &StepItem<'_>) -> f32 {
+        Self::label_width(ui, s) + STEP_CHECK + 2.0 * STEP_PAD
+    }
+
+    fn label_width(ui: &Ui, s: &StepItem<'_>) -> f32 {
+        let p = palette();
+        ui.painter()
+            .layout_no_wrap(
+                s.label.to_owned(),
+                font(Weight::Semibold, p.text_sm),
+                p.text,
+            )
+            .size()
+            .x
+    }
+
+    /// Largeur totale, pour centrer la barre : la même quelles que soient les
+    /// étapes faites.
     pub fn width(&self, ui: &Ui) -> f32 {
-        let items: f32 = self.steps.iter().map(|s| Self::item_width(ui, s)).sum();
+        let items: f32 = self.steps.iter().map(|s| Self::slot_width(ui, s)).sum();
         items + STEP_GAP * self.steps.len().saturating_sub(1) as f32
     }
 
@@ -61,14 +75,20 @@ impl<'a> StepBar<'a> {
             ui.spacing_mut().item_spacing.x = 0.0;
             let count = self.steps.len();
             for (i, s) in self.steps.iter().enumerate() {
-                let size = vec2(Self::item_width(ui, s), CONTROL_SM);
                 let enabled = s.blocked.is_none();
                 let sense = if enabled {
                     Sense::click()
                 } else {
                     Sense::hover()
                 };
-                let (rect, response) = ui.allocate_exact_size(size, sense);
+                // La pilule est centrée dans la place de l'étape.
+                let (slot, _) = ui
+                    .allocate_exact_size(vec2(Self::slot_width(ui, s), CONTROL_SM), Sense::hover());
+                let rect = Rect::from_center_size(
+                    slot.center(),
+                    vec2(Self::item_width(ui, s), CONTROL_SM),
+                );
+                let response = ui.interact(rect, ui.make_persistent_id(("etape", i)), sense);
                 let label = s.label.to_owned();
                 let current = s.current;
                 response.widget_info(|| WidgetInfo::selected(Role::Tab, enabled, current, &label));
@@ -404,6 +424,26 @@ pub fn pill_menu<T: PartialEq + Copy>(
     chosen
 }
 
+/// Marge intérieure d'un sélecteur segmenté, et marge horizontale d'un choix.
+const SEGMENT_PAD: f32 = 4.0;
+const SEGMENT_ITEM_PAD: f32 = 32.0;
+
+/// Largeur d'un sélecteur segmenté aux libellés `labels`.
+pub fn segmented_width(ui: &Ui, labels: &[&str]) -> f32 {
+    let p = palette();
+    let items: f32 = labels
+        .iter()
+        .map(|l| {
+            ui.painter()
+                .layout_no_wrap((*l).to_owned(), font(Weight::Semibold, p.text_sm), p.text)
+                .size()
+                .x
+                + SEGMENT_ITEM_PAD
+        })
+        .sum();
+    (items + 2.0 * SEGMENT_PAD).ceil()
+}
+
 /// Sélecteur segmenté (deux à quatre choix exclusifs) en pilule.
 pub fn segmented<T: PartialEq + Copy>(
     ui: &mut Ui,
@@ -412,7 +452,7 @@ pub fn segmented<T: PartialEq + Copy>(
     options: &[(T, &str)],
 ) -> Response {
     let p = palette();
-    let pad = 4.0;
+    let pad = SEGMENT_PAD;
     let item_h = 32.0;
     let galleys: Vec<_> = options
         .iter()
@@ -426,7 +466,10 @@ pub fn segmented<T: PartialEq + Copy>(
                 )
         })
         .collect();
-    let widths: Vec<f32> = galleys.iter().map(|g| g.size().x + 32.0).collect();
+    let widths: Vec<f32> = galleys
+        .iter()
+        .map(|g| g.size().x + SEGMENT_ITEM_PAD)
+        .collect();
     let total = widths.iter().sum::<f32>() + 2.0 * pad;
     let (outer, response) = ui.allocate_exact_size(vec2(total, item_h + 2.0 * pad), Sense::hover());
     let group = group_label.to_owned();

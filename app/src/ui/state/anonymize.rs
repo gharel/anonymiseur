@@ -272,6 +272,8 @@ pub struct ProtectState {
     /// « Modifier » : réglages de la clé dépliés (nouvelle clé ou clé reprise,
     /// conservation, dossier de la clé).
     pub settings_open: bool,
+    /// Liste des fichiers produits dépliée (plus de cinq fichiers).
+    pub outputs_open: bool,
     /// Objectif « Anonymiser définitivement » : envoi confirmé alors que
     /// l'évaluation ne conclut pas (fichiers `_masque_sans_cle`).
     pub confirmed: bool,
@@ -293,6 +295,7 @@ impl Default for ProtectState {
             reveal_phrase: false,
             keep_months: anon_vault::retention::DEFAULT_RETENTION_MONTHS,
             settings_open: false,
+            outputs_open: false,
             confirmed: false,
             existing_path: None,
             existing: None,
@@ -513,6 +516,10 @@ pub struct AssessJob {
     pub revision: u64,
 }
 
+/// Lignes laissées visibles d'un coup sans confirmation ; au-delà, « Tout
+/// laisser visible » demande confirmation (elles partiraient en clair).
+pub const KEEP_ALL_CONFIRM_ABOVE: usize = 5;
+
 /// Données confiées au fil de travail pour « Tout corriger ».
 #[derive(Debug)]
 pub struct FixAllJob {
@@ -629,6 +636,9 @@ pub struct AnonymizeState {
     pub revision: u64,
     /// Bilan : dernière évaluation, contexte, fiche.
     pub bilan: BilanState,
+    /// Vue tableau : « Tout laisser visible » attend sa confirmation pour ce
+    /// nombre de lignes.
+    pub keep_all_confirm: Option<usize>,
 }
 
 /// Colonnes triables du tableau de vérification.
@@ -683,6 +693,7 @@ impl Default for AnonymizeState {
             review: Review::default(),
             revision: 0,
             bilan: BilanState::default(),
+            keep_all_confirm: None,
         }
     }
 }
@@ -961,6 +972,27 @@ impl AnonymizeState {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Zones des valeurs encore à décider dans l'image `index` : elles sont
+    /// surlignées en ambre sur l'aperçu.
+    pub fn pending_zones(&self, index: usize) -> Vec<PixelRect> {
+        let Some(a) = self.analysis.as_ref() else {
+            return Vec::new();
+        };
+        let Some(file) = self.images().get(index).map(|i| i.file.clone()) else {
+            return Vec::new();
+        };
+        self.candidates()
+            .iter()
+            .filter(|c| c.files.contains(&file) && self.is_undecided(c.id))
+            .flat_map(|c| {
+                a.value_regions(c.id)
+                    .into_iter()
+                    .nth(index)
+                    .unwrap_or_default()
+            })
+            .collect()
     }
 
     /// Zones automatiques prévues pour l'image `index`.
@@ -1545,6 +1577,26 @@ impl AnonymizeState {
             .filter(|id| self.candidate(**id).is_some_and(|c| c.selected))
             .count();
         (checked, vis.len())
+    }
+
+    /// Lignes affichées qui changeraient avec « Tout laisser visible »
+    /// (`selected` faux) ou « Tout masquer ».
+    pub fn visible_changes(&self, selected: bool) -> usize {
+        self.visible()
+            .iter()
+            .filter(|id| self.candidate(**id).is_some_and(|c| c.selected != selected))
+            .count()
+    }
+
+    /// « Tout laisser visible » : tout de suite pour quelques lignes ; au-delà
+    /// de [`KEEP_ALL_CONFIRM_ABOVE`], une confirmation est demandée d'abord.
+    pub fn ask_keep_all_visible(&mut self, session: &Session) {
+        let n = self.visible_changes(false);
+        if n > KEEP_ALL_CONFIRM_ABOVE {
+            self.keep_all_confirm = Some(n);
+        } else {
+            self.set_all_visible(false, session);
+        }
     }
 
     /// Coche ou décoche toutes les lignes affichées.

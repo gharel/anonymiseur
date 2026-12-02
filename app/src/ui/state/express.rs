@@ -449,6 +449,8 @@ pub struct ExpressReview {
     pub reveal: bool,
     /// Aperçu « Ce que l'IA verra » : le texte copié avec ses balises.
     pub preview: bool,
+    /// Choix de l'aperçu fait dans la fenêtre, à retenir dans les préférences.
+    pub preview_chosen: Option<bool>,
     /// Balise de chaque valeur cochée (celle que l'enregistrement produira).
     tags: HashMap<usize, Tag>,
     /// Choix fait dans la fenêtre, à traiter par l'application.
@@ -482,6 +484,7 @@ impl ExpressReview {
             focus: true,
             reveal: true,
             preview: false,
+            preview_chosen: None,
             outcome: ReviewOutcome::None,
         };
         r.current = r.queue().into_iter().find(|id| r.prepared.is_pending(*id));

@@ -1,5 +1,6 @@
 //! Texte du document à vérifier : chaque occurrence d'une valeur est surlignée
-//! (« masqué » neutre, « à décider » jaune, valeur laissée visible sans surlignage).
+//! (« masqué » neutre, « à décider » jaune) ; une valeur laissée visible est
+//! soulignée d'un pointillé neutre.
 //!
 //! - Mise en page virtualisée : seuls les blocs visibles (plus celui du curseur
 //!   et celui à montrer) sont mis en page ; les autres gardent leur hauteur
@@ -45,6 +46,12 @@ const CHAR_WIDTH_EM: f32 = 0.5;
 pub const PAPER_PAD_X: f32 = 32.0;
 /// Marge intérieure du texte, en haut et en bas.
 const PAPER_PAD_Y: f32 = 20.0;
+
+/// Infobulle d'une valeur laissée visible.
+pub const KEPT_HINT: &str = "Laissée visible : cliquez pour la masquer";
+/// Pointillé d'une valeur laissée visible : rayon des points et écart.
+const KEPT_DOT_RADIUS: f32 = 0.9;
+const KEPT_DOT_SPACING: f32 = 3.5;
 
 /// Ce que l'interface sait d'une valeur pour la dessiner et l'annoncer.
 #[derive(Clone)]
@@ -136,6 +143,13 @@ pub fn announce(span: &Span, info: &ValueInfo) -> String {
 /// nombre d'occurrences et l'effet du clic.
 pub fn tooltip(span: &Span, info: &ValueInfo) -> String {
     let times = count_label(info.occurrences, "fois", "fois");
+    if !info.pending && !span.masked {
+        return format!(
+            "{KEPT_HINT}
+{} · {times}",
+            info.kind.label()
+        );
+    }
     let head = match (&info.replacement, span.masked) {
         (Some(r), true) => format!("{r} · {} · {times}", info.kind.label()),
         _ => format!("Laissé visible · {} · {times}", info.kind.label()),
@@ -385,6 +399,35 @@ pub fn highlight_rects(
         .collect()
 }
 
+/// Rectangles des valeurs laissées visibles d'un bloc (relatifs à la galée),
+/// à souligner d'un pointillé : un par ligne, comme [`highlight_rects`].
+pub fn kept_rects(
+    b: &DocBlock,
+    values: &HashMap<usize, ValueInfo>,
+    galley: &egui::Galley,
+    font_height: f32,
+) -> Vec<Rect> {
+    block_marks(b, values)
+        .into_iter()
+        .filter(|(_, look)| *look == Look::Kept)
+        .flat_map(|(m, _)| {
+            let (a, z) = (char_index(&b.text, m.start), char_index(&b.text, m.end));
+            mark_rects(galley, a, z, font_height)
+        })
+        .collect()
+}
+
+/// Soulignement pointillé neutre d'une valeur laissée visible, au bas de `r`.
+pub fn paint_kept(painter: &egui::Painter, r: Rect) {
+    let y = r.bottom() - 1.0;
+    painter.extend(egui::Shape::dotted_line(
+        &[pos2(r.left() + 1.0, y), pos2(r.right() - 1.0, y)],
+        palette().text_secondary,
+        KEPT_DOT_SPACING,
+        KEPT_DOT_RADIUS,
+    ));
+}
+
 /// Identifiant du nœud d'une occurrence.
 pub fn span_id(doc: &str, block: usize, start: usize) -> Id {
     Id::unique(("occurrence", doc, block, start))
@@ -551,12 +594,19 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
             });
         }
 
-        // Surlignages sous le texte, dans la hauteur du texte de chaque ligne.
+        // Surlignages sous le texte, dans la hauteur du texte de chaque ligne ;
+        // pointillé sous les valeurs laissées visibles (pas dans l'aperçu, où
+        // elles sont du texte ordinaire).
         let font_height = ui.fonts_mut(|f| f.row_height(&text_font()));
         for pl in &placed {
             for (r, look) in highlight_rects(&pl.shown, values, &pl.galley, font_height) {
                 if let Some((fill, _, line)) = look_style(look) {
                     paint_mark(ui.painter(), r.translate(pl.pos.to_vec2()), fill, line);
+                }
+            }
+            if !preview {
+                for r in kept_rects(&pl.shown, values, &pl.galley, font_height) {
+                    paint_kept(ui.painter(), r.translate(pl.pos.to_vec2()));
                 }
             }
         }
@@ -893,7 +943,7 @@ fn dist_y(y: f32, top: f32, bottom: f32) -> f32 {
     }
 }
 
-/// Repère de légende : « Masqué », « À décider ».
+/// Repère de légende : « Masqué », « À décider », « Laissé visible ».
 pub fn legend_swatch(ui: &mut Ui, look: Look, text: &str) {
     let p = palette();
     ui.horizontal(|ui| {
@@ -901,16 +951,22 @@ pub fn legend_swatch(ui: &mut Ui, look: Look, text: &str) {
         let (rect, _) = ui.allocate_exact_size(vec2(26.0, 14.0), Sense::hover());
         let (fill, edge, w) = match look {
             Look::Pending => (p.pending.fill, p.pending.edge, 3.0),
-            _ => (p.masked.fill, p.masked.edge, 2.0),
+            Look::Masked => (p.masked.fill, p.masked.edge, 2.0),
+            Look::Kept => {
+                paint_kept(ui.painter(), rect.shrink2(vec2(1.0, 0.0)));
+                (Color32::TRANSPARENT, Color32::TRANSPARENT, 0.0)
+            }
         };
-        ui.painter().rect_filled(rect, radius(4.0), fill);
-        ui.painter().line_segment(
-            [
-                pos2(rect.left() + 2.0, rect.bottom() - w / 2.0),
-                pos2(rect.right() - 2.0, rect.bottom() - w / 2.0),
-            ],
-            Stroke::new(w, edge),
-        );
+        if look != Look::Kept {
+            ui.painter().rect_filled(rect, radius(4.0), fill);
+            ui.painter().line_segment(
+                [
+                    pos2(rect.left() + 2.0, rect.bottom() - w / 2.0),
+                    pos2(rect.right() - 2.0, rect.bottom() - w / 2.0),
+                ],
+                Stroke::new(w, edge),
+            );
+        }
         ui.label(
             egui::RichText::new(text)
                 .font(font(Weight::Regular, p.text_xs))
@@ -1212,7 +1268,12 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
             announce(&kept, &info),
             "Jean Dupont, personne, laissé visible, 10 fois"
         );
-        assert!(tooltip(&kept, &info).ends_with("Clic : masquer partout"));
+        // Plan 7.2 : une valeur laissée visible dit comment la masquer.
+        assert_eq!(
+            tooltip(&kept, &info),
+            "Laissée visible : cliquez pour la masquer
+Personne · 10 fois"
+        );
         let pending = ValueInfo {
             pending: true,
             occurrences: 1,
@@ -1342,6 +1403,13 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
         assert!(rects.len() > 6, "{} rectangles", rects.len());
         assert_eq!(rects.iter().filter(|(_, l)| *l == Look::Pending).count(), 1);
         assert!(rects.iter().all(|(_, l)| *l != Look::Kept));
+        // La valeur gardée (« BP 1234 ») a son pointillé, sur sa seule ligne.
+        let kept = kept_rects(&b, &values, &galley, font_height);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let at = PARA.find("BP 1234").unwrap_or_default();
+        let (a, z) = (char_index(PARA, at), char_index(PARA, at + 7));
+        let expected = mark_rects(&galley, a, z, font_height);
+        assert_eq!(kept, expected);
         for (r, _) in &rects {
             let row = galley
                 .rows

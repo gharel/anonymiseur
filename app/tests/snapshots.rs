@@ -733,7 +733,20 @@ fn parcours_complet_au_clavier() {
     assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
     h.key_press_modifiers(Modifiers::COMMAND, Key::F);
     h.run();
-    tab_to(&mut h, "Tout décocher", 8);
+    // Plan 7.4 : « Tout laisser visible » (ancien « Tout décocher ») demande
+    // confirmation au-delà de cinq lignes ; « Annuler » a le focus.
+    tab_to(&mut h, "Tout laisser visible", 8);
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().anonymize.keep_all_confirm.is_some());
+    assert_eq!(h.state().anonymize.selected_count(), checked);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    h.run();
+    assert!(
+        h.get_by_label("Les laisser visibles")
+            .accesskit_node()
+            .is_focused()
+    );
     h.key_press(Key::Enter);
     h.run();
     assert_eq!(h.state().anonymize.selected_count(), 0);
@@ -825,7 +838,7 @@ fn parcours_complet_au_clavier() {
     assert!(r.restored > 0);
     assert!(!text.contains("[PERSONNE_1]"));
     assert_eq!(r.unknown, vec!["[PERSONNE_99]".to_owned()]);
-    h.get_by_label_contains("1 balise inconnue : [PERSONNE_99]");
+    h.get_by_label_contains("1 balise ne figure pas dans la clé : [PERSONNE_99].");
     // Ctrl+Entrée à la dernière étape : copie la réponse restaurée.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run();
@@ -1278,7 +1291,8 @@ fn annuler_retablir_une_zone_tracee() {
     h.key_press_modifiers(cmd_shift(), Key::Z);
     h.run();
     assert_eq!(h.state().anonymize.masks.len(), 1);
-    h.get_by_label("Retirer la zone 1").click();
+    // Plan 7.9 : « Zone ajoutée 1 » au lieu des pixels.
+    h.get_by_label("Retirer la zone ajoutée 1").click();
     h.run();
     assert!(h.state().anonymize.masks.is_empty());
 }
@@ -1291,7 +1305,12 @@ fn rapport_signale_les_images_non_restaurables() {
         neutralize_paths(app);
     });
     h.run();
-    h.get_by_label("Images masquées non restaurables");
+    // Plan 7.7 : le fichier est nommé, sa ligne porte la pastille.
+    h.get_by_label_contains(
+        "Les images masquées de courrier-scanne.pdf ne pourront pas être restaurées : gardez \
+l'original. Le fichier masqué, lui, est protégé.",
+    );
+    h.get_by_label("NON RESTAURABLE");
 }
 
 #[test]
@@ -1551,10 +1570,13 @@ fn controles_alignes_sur_chaque_ecran() {
     });
     h.run();
     let coller = h.get_by_label("Coller").rect();
-    let copier = h.get_by_label("Copier").rect();
+    let save = h.get_by_label("Enregistrer la réponse restaurée").rect();
     assert_aligned(
         "Réponse, colonnes",
-        &[("Coller".to_owned(), coller), ("Copier".to_owned(), copier)],
+        &[
+            ("Coller".to_owned(), coller),
+            ("Enregistrer".to_owned(), save),
+        ],
     );
 }
 
@@ -1673,13 +1695,15 @@ fn copie_avec_notification_et_libelle_copie() {
         neutralize_paths(app);
     });
     h.run();
-    h.get_by_label("Copier l'explication pour l'IA").click();
+    // Plan 7.7 : la phrase à joindre se copie depuis la carte des fichiers.
+    h.get_by_label("Copier la phrase à joindre aux fichiers")
+        .click();
     h.run();
     h.get_by_label("Copié");
-    assert_eq!(h.state().toasts.texts(), ["Explication copiée"]);
-    h.get_by_role_and_label(Role::Status, "Explication copiée");
+    assert_eq!(h.state().toasts.texts(), ["Phrase à joindre copiée"]);
+    h.get_by_role_and_label(Role::Status, "Phrase à joindre copiée");
     // Fermeture de la notification.
-    h.get_by_label("Fermer la notification : Explication copiée")
+    h.get_by_label("Fermer la notification : Phrase à joindre copiée")
         .click();
     h.run();
     assert!(h.state().toasts.is_empty());
@@ -1863,10 +1887,11 @@ fn coller_et_restaurer_en_un_geste() {
     assert!(!text.contains("[PERSONNE_1]"));
     assert_eq!(report.unknown, vec!["[PERSONNE_99]".to_owned()]);
     // Balise inconnue signalée, avec son nom.
-    h.get_by_label_contains("1 balise inconnue : [PERSONNE_99]");
-    h.get_by_label("Copier").click();
+    h.get_by_label_contains("1 balise ne figure pas dans la clé : [PERSONNE_99].");
+    // Plan 7.8 : un seul « Copier », celui de la barre d'action.
+    assert!(h.query_by_label("Copier").is_none());
+    h.get_by_label("Copier la réponse restaurée").click();
     h.run();
-    h.get_by_label("Copié");
     assert!(
         h.state()
             .toasts
@@ -1892,7 +1917,7 @@ fn copies_sensibles_hors_historique() {
     h.input_mut().events.push(egui::Event::Paste(reponse));
     h.run();
     let (text, _) = h.state().deanonymize.text_result.clone().unwrap();
-    h.get_by_label("Copier").click();
+    h.get_by_label("Copier la réponse restaurée").click();
     h.run();
     assert_eq!(clip.writes(), [(text.clone(), true)]);
     // Ctrl+Entrée à la dernière étape : même copie sensible.
@@ -2089,7 +2114,9 @@ fn vocabulaire_v2_sur_chaque_ecran() {
         }
         content.retain(|c| c.chars().count() >= 4);
         for text in all_texts(&h) {
-            let lower = text.to_lowercase();
+            // Plan 7.4 : « Respecter la casse » est le libellé voulu de la colonne
+            // du tableau (« casse » seul reste proscrit).
+            let lower = text.to_lowercase().replace("respecter la casse", "");
             // Nom d'un fichier produit ou d'un exemple, ou contenu d'un document.
             let not_ui = lower.contains("_anonymise")
                 || lower.contains('/')
@@ -2631,7 +2658,7 @@ fn bilan_appliquer_annuler_tout_corriger() {
     // Trois vérifications, une ligne chacune, dites en questions.
     h.get_by_label("Trois vérifications");
     for c in [
-        "Repérer quelqu'un",
+        "Reconnaître quelqu'un",
         "Relier à d'autres fichiers",
         "Deviner une information",
     ] {
@@ -2644,7 +2671,8 @@ fn bilan_appliquer_annuler_tout_corriger() {
             .count(),
         1
     );
-    h.get_by_label("REPÉRABLE");
+    // Plan 7.6 : un seul mot, « reconnaissable ».
+    h.get_by_label("RECONNAISSABLE");
     // Appliquer la correction conseillée du premier point.
     h.get_all_by_label_contains("Appliquer : ")
         .next()
@@ -2880,9 +2908,14 @@ fn reponse_exportee_en_md_et_docx() {
     });
     h.run();
     assert!(!h.state().deanonymize.restored_marks.is_empty());
-    h.get_by_label("Enregistrer en .md").click();
+    // Plan 7.8 : un seul bouton « Enregistrer », et son menu.
+    h.get_by_label("Enregistrer la réponse restaurée").click();
     h.run();
-    h.get_by_label("Enregistrer en .docx").click();
+    h.get_by_label("Texte Markdown (.md)").click();
+    h.run();
+    h.get_by_label("Enregistrer la réponse restaurée").click();
+    h.run();
+    h.get_by_label("Document Word (.docx)").click();
     h.run();
     let (text, _) = h.state().deanonymize.text_result.clone().unwrap();
     let md = std::fs::read_to_string(save.join("reponse-restauree.md")).unwrap();
@@ -3082,17 +3115,15 @@ fn controles_alignes_bilan_envoi_reponse() {
         h.get_by_label("Enregistrer la fiche").rect().height(),
         CONTROL_SM
     );
-    // Réponse : « Copier », « .md », « .docx » sur la ligne du titre.
+    // Réponse : « Enregistrer » sur la ligne du titre, à la hauteur de
+    // « Coller ».
     let mut h = app(1280.0, 800.0, |app| {
         anonymize_all(app, out_dir("alignement-reponse"));
         app.workspace.enter(Step::Response);
     });
     h.run();
-    let row = rects(
-        &h,
-        &["Copier", "Enregistrer en .md", "Enregistrer en .docx"],
-    );
-    assert_eq!(row[0].1.height(), CONTROL_SM);
+    let row = rects(&h, &["Coller", "Enregistrer la réponse restaurée"]);
+    assert_eq!(row[1].1.height(), CONTROL_SM);
     assert_aligned("Réponse, exports", &row);
 }
 
@@ -3101,9 +3132,9 @@ fn titres_de_la_reponse_sans_chevauchement() {
     let _rendu = rendu();
     use anonymiseur::ui::theme::CONTROL_SM;
     // Titres des deux colonnes et leurs boutons : sur une ligne, sans se
-    // chevaucher, en 1280 × 800 comme dans la fenêtre la plus étroite. En
-    // 900 × 650, « .md » et « .docx » se réduisent à leur icône (nom
-    // accessible et infobulle gardés).
+    // chevaucher, en 1280 × 800 comme dans la fenêtre la plus étroite (plan
+    // 7.8 : un seul « Enregistrer », en entier, au lieu de « .md » et
+    // « .docx » réduits à deux icônes identiques).
     for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
         let mut h = app(w, hh, |app| {
             anonymize_all(app, out_dir("titres-reponse"));
@@ -3115,7 +3146,7 @@ fn titres_de_la_reponse_sans_chevauchement() {
             ("Réponse de l'IA", &["Coller"][..]),
             (
                 "Réponse restaurée",
-                &["Copier", "Enregistrer en .md", "Enregistrer en .docx"][..],
+                &["Enregistrer la réponse restaurée"][..],
             ),
         ] {
             let t = h.get_by_label(title).rect();
@@ -3136,24 +3167,12 @@ fn titres_de_la_reponse_sans_chevauchement() {
                 }
             }
         }
-        let md = h.get_by_label("Enregistrer en .md").rect();
-        assert_eq!(md.height(), CONTROL_SM);
-        if w < 1000.0 {
-            assert_eq!(
-                md.width(),
-                md.height(),
-                "{screen} : « .md » réduit à l'icône"
-            );
-            // Survol : l'infobulle nomme l'action.
-            h.get_by_label("Enregistrer en .md").hover();
-            h.run_steps(10);
-            assert!(
-                h.query_all_by_label("Enregistrer en .md").count() >= 2,
-                "{screen} : infobulle de « .md »"
-            );
-        } else {
-            assert!(md.width() > md.height(), "{screen} : « .md » en entier");
-        }
+        let save = h.get_by_label("Enregistrer la réponse restaurée").rect();
+        assert_eq!(save.height(), CONTROL_SM);
+        assert!(
+            save.width() > save.height(),
+            "{screen} : « Enregistrer » en entier"
+        );
     }
 }
 
@@ -4245,7 +4264,7 @@ fn le_vocabulaire_du_parcours_n_emploie_aucun_mot_reserve() {
         mots_reserves("L'isolement et les Groupes gardés"),
         ["isolement", "groupes", "gardés"]
     );
-    assert!(mots_reserves("Repérer quelqu'un ; Laisser visible ; Masquée").is_empty());
+    assert!(mots_reserves("Reconnaître quelqu'un ; Laisser visible ; Masquée").is_empty());
     let mut faults: Vec<String> = Vec::new();
     for (screen, setup, act) in vocabulary_screens() {
         let mut h = app(1280.0, 2400.0, setup);
@@ -4815,38 +4834,46 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// bandeau des valeurs non vérifiées du Bilan et d'Envoyer. Le test
 /// échoue au-delà du plafond : l'interface ne se recharge pas au fil des
 /// versions. Relever un plafond demande une raison dans le message de commit.
+///
+/// Lot 7 : +1 sur les écrans qui montrent le document (le sélecteur « Mon
+/// document | Ce que l'IA verra » a deux segments au lieu d'une case, plan
+/// 7.1) ; +1 sur les écrans de Vérifier (« Laissées visibles », plan 7.2) ;
+/// +1 sur Envoyé (« Copier la phrase à joindre aux fichiers » et « Voir le
+/// texte exact qui sera copié » remplacent « Copier l'explication pour
+/// l'IA », plan 7.1 et 7.7) ; +1 sur la clé à ouvrir (« Annuler » de
+/// l'en-tête a sa place, grisé, dès qu'un dossier est ouvert, plan 7.9).
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 10),
-    ("vérifier", 22),
-    ("vérifier, images", 20),
+    ("vérifier", 24),
+    ("vérifier, images", 21),
     ("vérifier, vue tableau", 32),
     ("bilan", 15),
     ("envoyer", 26),
-    ("envoyé", 15),
+    ("envoyé", 16),
     ("réponse", 18),
-    ("clé à ouvrir", 15),
-    ("palette", 22),
+    ("clé à ouvrir", 16),
+    ("palette", 24),
     ("raccourcis", 11),
     ("bilan, tableau", 18),
     ("envoyer sans clé", 14),
-    ("envoyé sans clé", 15),
+    ("envoyé sans clé", 16),
     ("réponse, clé expirée", 19),
     ("vérifier, tableau", 32),
-    ("vérifier, sélection", 25),
-    ("vérifier, listes dépliées", 21),
+    ("vérifier, sélection", 27),
+    ("vérifier, listes dépliées", 23),
     ("bilan, corrigé", 15),
     ("bilan, anonymiser définitivement", 18),
     ("envoyer, retenir", 17),
     ("envoyer, noter la phrase", 20),
-    ("réponse, clé verrouillée", 15),
+    ("réponse, clé verrouillée", 16),
     ("réponse, restaurée avec repérage", 18),
-    ("fermer le dossier", 26),
-    ("puce du dossier, panneau ouvert", 31),
+    ("fermer le dossier", 28),
+    ("puce du dossier, panneau ouvert", 33),
     ("envoyer, réglages de la clé dépliés", 23),
-    ("envoyé, fiche dépliée", 21),
+    ("envoyé, fiche dépliée", 22),
     ("bilan, contexte déplié", 27),
     ("bilan, panneau du destinataire", 25),
-    ("vérifier, aperçu", 20),
+    ("vérifier, aperçu", 22),
     ("accueil, objectif anonymiser", 10),
 ];
 
@@ -5031,7 +5058,10 @@ fn occurrence_nodes(h: &Harness<'_, AnonApp>) -> usize {
         .count()
 }
 
+/// Sélecteur de l'aperçu (plan 7.1) : deux segments, « Mon document » et
+/// « Ce que l'IA verra ».
 const APERCU: &str = "Ce que l'IA verra";
+const MON_DOCUMENT: &str = "Mon document";
 
 #[test]
 fn apercu_ce_que_l_ia_verra_en_lecture_seule() {
@@ -5042,9 +5072,11 @@ fn apercu_ce_que_l_ia_verra_en_lecture_seule() {
     assert!(occurrence_nodes(&h) > 5);
     h.get_by_label("Rechercher dans le document");
     assert!(!h.state().anonymize.review.preview);
-    h.get_by_role_and_label(Role::CheckBox, APERCU).click();
+    h.get_by_role_and_label(Role::RadioButton, APERCU).click();
     h.run();
     assert!(h.state().anonymize.review.preview);
+    // Le choix est retenu dans les préférences.
+    assert!(h.state().prefs.ai_preview);
     // Lecture seule : ni surlignage cliquable, ni recherche (elle porte sur le
     // texte d'origine) ; la légende le dit.
     assert_eq!(occurrence_nodes(&h), 0);
@@ -5062,9 +5094,11 @@ fn apercu_ce_que_l_ia_verra_en_lecture_seule() {
     assert!(h.state().anonymize.undecided_count() < before);
     assert!(h.state().anonymize.review.preview);
     // Retour à la vue habituelle.
-    h.get_by_role_and_label(Role::CheckBox, APERCU).click();
+    h.get_by_role_and_label(Role::RadioButton, MON_DOCUMENT)
+        .click();
     h.run();
     assert!(!h.state().anonymize.review.preview);
+    assert!(!h.state().prefs.ai_preview);
     assert!(occurrence_nodes(&h) > 5);
     h.get_by_label("Rechercher dans le document");
 }
@@ -5079,7 +5113,7 @@ fn apercu_se_ferme_avec_la_recherche_et_lache_la_selection() {
     });
     h.run();
     assert!(h.state().anonymize.selected_text().is_some());
-    h.get_by_role_and_label(Role::CheckBox, APERCU).click();
+    h.get_by_role_and_label(Role::RadioButton, APERCU).click();
     h.run();
     assert!(h.state().anonymize.review.preview);
     assert!(h.state().anonymize.selected_text().is_none());
@@ -5099,8 +5133,9 @@ fn apercu_absent_d_un_document_image() {
     });
     h.run();
     assert!(
-        h.query_by_role_and_label(Role::CheckBox, APERCU).is_none(),
-        "l'interrupteur n'a rien à montrer sur une image"
+        h.query_by_role_and_label(Role::RadioButton, APERCU)
+            .is_none(),
+        "le sélecteur n'a rien à montrer sur une image"
     );
 }
 
@@ -5277,9 +5312,10 @@ fn express_preview_interrupteur() {
     let _rendu = rendu();
     let mut h = review_window(ThemeChoice::Light);
     assert!(!h.state().1.preview);
-    h.get_by_role_and_label(Role::CheckBox, APERCU).click();
+    h.get_by_role_and_label(Role::RadioButton, APERCU).click();
     h.run();
     assert!(h.state().1.preview);
+    assert_eq!(h.state().1.preview_chosen, Some(true));
     // L'aperçu est le texte que le presse-papiers recevra : plus aucune valeur
     // masquée, mais des balises.
     let r = &h.state().1;
@@ -5291,7 +5327,8 @@ fn express_preview_interrupteur() {
         .join("\n");
     assert!(!shown.contains("claire.martin@example.com"), "{shown}");
     assert!(shown.contains("[EMAIL_"), "{shown}");
-    h.get_by_role_and_label(Role::CheckBox, APERCU).click();
+    h.get_by_role_and_label(Role::RadioButton, MON_DOCUMENT)
+        .click();
     h.run();
     assert!(!h.state().1.preview);
 }
@@ -5788,4 +5825,679 @@ fn dossier_depose_parcouru_recursivement() {
     assert!(h.state().anonymize.analysis.is_some());
     // La clé du dossier n'est pas ouverte : elle est ignorée.
     assert!(!h.state().deanonymize.has_key());
+}
+
+// --- Voir ce qui part (lot 7) ---------------------------------------------------
+
+use anonymiseur::ui::app::{COPY_PREVIEW_LINK, COPY_PREVIEW_TITLE, GOAL_CONFIRM_TEXT};
+use anonymiseur::ui::screens::document::KEPT_HINT;
+use anonymiseur::ui::screens::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, LEGEND_HINT};
+use anonymiseur::ui::screens::verify::{KEEP_ALL, MASK_ALL, NEVER_MASK, keep_all_question};
+use anonymiseur::ui::state::workspace::recipient_summary;
+
+/// Première occurrence d'une valeur sûre, masquée d'office, du document
+/// affiché, et sa valeur.
+fn first_sure_masked(h: &Harness<'_, AnonApp>) -> (Occurrence, usize, String) {
+    let st = &h.state().anonymize;
+    let view = st.document_view().unwrap();
+    let (o, id) = view
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(bi, b)| b.spans.iter().map(move |s| (bi, *s)))
+        .find(|(_, s)| s.masked && !st.is_undecided(s.candidate))
+        .map(|(bi, s)| {
+            (
+                Occurrence {
+                    block: bi,
+                    start: s.start,
+                },
+                s.candidate,
+            )
+        })
+        .unwrap();
+    let value = st.candidate(id).unwrap().value.clone();
+    (o, id, value)
+}
+
+#[test]
+fn bascule_par_clic_notifiee_et_annulable_depuis_la_notification() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    // Légende et consigne (plan 7.3, 7.5).
+    let texts = all_texts(&h);
+    assert!(texts.iter().any(|t| t == LEGEND_HINT), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Laissé visible"));
+    assert!(texts.iter().any(|t| t == INSTRUCTION_RIGHT));
+    let (o, id, value) = first_sure_masked(&h);
+    let label = span_label(&h, o);
+    h.get_all_by_label(&label).next().unwrap().click();
+    h.run();
+    assert!(!is_masked(&h, id));
+    let kept_notice = format!("« {value} » reste visible partout.");
+    assert_eq!(h.state().toasts.texts(), [kept_notice.as_str()]);
+    // « Annuler » dans la notification : l'annulation habituelle (Ctrl+Z).
+    h.get_by_label(&format!("Annuler : {kept_notice}")).click();
+    h.run();
+    assert!(is_masked(&h, id));
+    assert_eq!(
+        h.state().toasts.texts(),
+        ["Annulé : valeur laissée visible."]
+    );
+    // Laissée visible de nouveau : le survol dit comment la masquer.
+    h.get_all_by_label(&label).next().unwrap().click();
+    h.run();
+    let kept = label.replace(", masqué, ", ", laissé visible, ");
+    h.get_all_by_label(&kept).next().unwrap().hover();
+    h.run_steps(10);
+    h.get_by_label_contains(KEPT_HINT);
+    // Masquée de nouveau par un clic : la notification le dit, et seule la
+    // dernière décision garde son « Annuler ».
+    h.get_all_by_label(&kept).next().unwrap().click();
+    h.run();
+    assert!(is_masked(&h, id));
+    let masked_notice = format!("« {value} » est masquée partout.");
+    assert!(h.state().toasts.texts().contains(&masked_notice.as_str()));
+    h.get_by_label(&format!("Annuler : {masked_notice}"));
+    assert!(
+        h.query_by_label(&format!("Annuler : {kept_notice}"))
+            .is_none()
+    );
+    // Une décision prise ailleurs (la file) : plus aucun « Annuler ».
+    h.get_by_label("Masquer").click();
+    h.run();
+    assert!(
+        h.query_by_label(&format!("Annuler : {masked_notice}"))
+            .is_none()
+    );
+}
+
+#[test]
+fn vue_tableau_menu_ne_jamais_masquer_et_tout_laisser_visible_confirme() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.review.mode = VerifyMode::Table;
+    });
+    h.run();
+    h.get_by_label(MASK_ALL);
+    assert!(h.query_by_label("Tout décocher").is_none());
+    assert!(h.query_by_label("Tout cocher").is_none());
+    h.get_by_role_and_label(Role::ColumnHeader, "Respecter la casse");
+    // « … » : « Ne jamais masquer cette valeur », puis « Annuler ».
+    let (id, value) = {
+        let st = &h.state().anonymize;
+        let id = st.visible()[0];
+        (id, st.candidate(id).unwrap().value.clone())
+    };
+    assert!(
+        h.query_by_label(&format!("Ne jamais masquer {value}"))
+            .is_none()
+    );
+    h.get_by_label(&format!("Plus d'actions : {value}")).click();
+    h.run();
+    h.get_by_label(NEVER_MASK).click();
+    h.run();
+    assert!(h.state().anonymize.candidate(id).is_none());
+    assert!(h.state().anonymize.never.contains(&value));
+    let notice = format!("« {value} » ne sera plus masquée.");
+    assert_eq!(h.state().toasts.texts(), [notice.as_str()]);
+    h.get_by_label(&format!("Annuler : {notice}")).click();
+    h.run();
+    assert!(h.state().anonymize.candidate(id).is_some());
+    assert!(!h.state().anonymize.never.contains(&value));
+    // « Tout laisser visible » : plus de cinq lignes, confirmation ; Échap
+    // annule, « Annuler » a le focus.
+    let before = h.state().anonymize.selected_count();
+    h.get_by_label(KEEP_ALL).click();
+    h.run();
+    let n = h.state().anonymize.keep_all_confirm.unwrap();
+    assert!(n > 5, "{n}");
+    h.get_by_label(&keep_all_question(n));
+    assert!(
+        h.get_by_label("Annuler : garder les valeurs masquées")
+            .accesskit_node()
+            .is_focused()
+    );
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.state().anonymize.keep_all_confirm.is_none());
+    assert_eq!(h.state().anonymize.selected_count(), before);
+    assert_eq!(
+        h.state().workspace.step,
+        Step::Verify,
+        "Échap ne quitte pas l'étape"
+    );
+    h.get_by_label(KEEP_ALL).click();
+    h.run();
+    h.get_by_label("Les laisser visibles").click();
+    h.run();
+    assert_eq!(h.state().anonymize.selected_count(), 0);
+    // Cinq lignes ou moins (après recherche) : sans confirmation.
+    h.state_mut().anonymize.search = value.clone();
+    h.run();
+    h.get_by_label(MASK_ALL).click();
+    h.run();
+    assert!(is_masked(&h, id));
+    h.get_by_label(KEEP_ALL).click();
+    h.run();
+    assert!(h.state().anonymize.keep_all_confirm.is_none());
+    assert!(!is_masked(&h, id));
+}
+
+#[test]
+fn laissees_visibles_listees_sous_masquees_sans_cacher_la_decision() {
+    let _rendu = rendu();
+    for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
+        let mut h = app(w, hh, |app| {
+            analyze_these(app, &["notes.txt"]);
+            app.anonymize.sync_review(&app.session);
+            // Une valeur sûre laissée visible.
+            let session = app.session.clone();
+            let st = &mut app.anonymize;
+            let sure = st
+                .sure_values()
+                .into_iter()
+                .find(|id| st.candidate(*id).is_some_and(|c| c.selected))
+                .unwrap();
+            st.set_selected(sure, false, &session);
+            st.review.kept_open = true;
+            st.review.queue_open = true;
+        });
+        h.run();
+        let screen = format!("{w} × {hh}");
+        let kept = h.state().anonymize.kept_values();
+        assert!(!kept.is_empty());
+        let n = kept.len();
+        let instruction = if w >= 1280.0 {
+            INSTRUCTION_RIGHT
+        } else {
+            INSTRUCTION_ABOVE
+        };
+        assert!(all_texts(&h).iter().any(|t| t == instruction), "{screen}");
+        h.get_by_label(&format!("Laissées visibles · {n}"));
+        // La carte de décision reste entière, au-dessus de la barre d'action.
+        let action = h.get_by_label("Accueil").rect();
+        for b in ["Masquer", "Laisser visible"] {
+            let r = h.get_by_label(b).rect();
+            assert!(r.max.y < action.min.y - 8.0, "{screen} : « {b} »");
+        }
+        if w >= 1280.0 {
+            let toggle = h
+                .get_all_by_label_contains("les valeurs laissées visibles")
+                .next()
+                .unwrap()
+                .rect();
+            for b in ["Masquer", "Laisser visible"] {
+                assert!(h.get_by_label(b).rect().max.y <= toggle.min.y, "{screen}");
+            }
+        }
+        // Un bouton « Masquer » par ligne.
+        let first = kept[0];
+        let value = h.state().anonymize.candidate(first).unwrap().value.clone();
+        h.get_by_label(&format!("Masquer {value}")).click();
+        h.run();
+        assert!(is_masked(&h, first), "{screen}");
+        assert!(!h.state().anonymize.kept_values().contains(&first));
+    }
+}
+
+#[test]
+fn etapes_a_la_meme_place_d_un_ecran_a_l_autre() {
+    let _rendu = rendu();
+    let centers = |h: &Harness<'_, AnonApp>| -> Vec<f32> {
+        ["Vérifier", "Bilan", "Envoyer", "Réponse"]
+            .iter()
+            .map(|s| h.get_by_role_and_label(Role::Tab, s).rect().center().x)
+            .collect()
+    };
+    // Vérifier, sans rien à annuler.
+    let mut h = app(1280.0, 800.0, analyze);
+    h.run();
+    let verify = centers(&h);
+    // « Annuler » a sa place, grisé.
+    assert!(h.get_by_label("Annuler").accesskit_node().is_disabled());
+    // Envoyer, deux étapes faites et une décision à annuler.
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze(app);
+        let session = app.session.clone();
+        app.anonymize.sync_review(&session);
+        let id = app.anonymize.sure_values()[0];
+        app.anonymize.toggle(id, &session);
+        ready_to_send(app);
+        app.workspace.enter(Step::Send);
+    });
+    h.run();
+    assert!(!h.get_by_label("Annuler").accesskit_node().is_disabled());
+    let send = centers(&h);
+    for (a, b) in verify.iter().zip(&send) {
+        assert!((a - b).abs() < 0.5, "Vérifier {verify:?}, Envoyer {send:?}");
+    }
+    // Analyse en cours : « Annuler » grisé, les étapes à leur place.
+    let mut h = app(1280.0, 800.0, |app| {
+        let paths = vec![exemple("notes.txt")];
+        app.anonymize
+            .add_files(paths.into_iter().map(file_entry), &[]);
+        app.anonymize.busy = Some(Busy::Analyzing);
+        app.workspace.enter(Step::Verify);
+    });
+    h.run();
+    // Deux « Annuler » : celui du traitement, actif, et celui de l'en-tête,
+    // grisé, à sa place.
+    assert!(
+        h.get_all_by_label("Annuler")
+            .any(|n| n.rect().max.y <= 72.0 && n.accesskit_node().is_disabled())
+    );
+    let busy = centers(&h);
+    for (a, b) in verify.iter().zip(&busy) {
+        assert!((a - b).abs() < 0.5, "Vérifier {verify:?}, analyse {busy:?}");
+    }
+}
+
+#[test]
+fn envoye_montre_le_texte_exact_qui_sera_copie() {
+    let _rendu = rendu();
+    let out = out_dir("texte-exact");
+    let mut h = app(1280.0, 1600.0, |app| {
+        anonymize_all(app, out.clone());
+        neutralize_paths(app);
+    });
+    h.run();
+    h.get_by_label("Joindre les fichiers dans votre IA");
+    h.get_by_label("Coller le texte dans votre IA");
+    assert!(h.query_by_label("Explication pour l'IA").is_none());
+    let files = std::fs::read_dir(&out).unwrap().count();
+    h.get_by_label(COPY_PREVIEW_LINK).click();
+    h.run();
+    assert!(h.state().copy_preview_open());
+    h.get_by_label(COPY_PREVIEW_TITLE);
+    // Le texte de « Copier le texte pour l'IA », phrase d'explication comprise.
+    let instruction = anon_engine::ai_instruction().trim_end().to_owned();
+    assert!(
+        all_texts(&h)
+            .iter()
+            .any(|t| t.starts_with(&instruction) && t.contains("--- Document 1 ---")),
+        "texte exact"
+    );
+    // Échap la ferme.
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().copy_preview_open());
+    assert_eq!(h.state().workspace.step, Step::Send);
+    // « Copier » : la même copie que « Copier le texte pour l'IA ».
+    h.get_by_label(COPY_PREVIEW_LINK).click();
+    h.run();
+    h.get_by_label("Copier").click();
+    h.run();
+    assert!(!h.state().copy_preview_open());
+    assert!(
+        h.state()
+            .toasts
+            .texts()
+            .iter()
+            .any(|t| t.starts_with("Texte pour l'IA copié : "))
+    );
+    // Rien n'est écrit sur le disque.
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), files);
+}
+
+#[test]
+fn changer_d_objectif_apres_l_enregistrement_demande_confirmation() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        anonymize_all(app, out_dir("objectif-apres-envoi"));
+    });
+    h.run();
+    assert!(h.state().anonymize.report.is_some());
+    open_chip(&mut h);
+    // Une phrase sous chaque destinataire.
+    for r in anon_core::Recipient::ALL {
+        h.get_by_label(recipient_summary(*r));
+    }
+    h.get_by_label(Goal::Anonymize.label()).click();
+    h.run();
+    assert_eq!(h.state().goal_confirm, Some(Goal::Anonymize));
+    h.get_by_label(GOAL_CONFIRM_TEXT);
+    assert!(
+        h.get_by_label("Garder l'objectif actuel")
+            .accesskit_node()
+            .is_focused()
+    );
+    // Échap : rien ne change.
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().goal_confirm, None);
+    assert_eq!(h.state().workspace.goal, Goal::Mask);
+    assert!(h.state().anonymize.report.is_some());
+    // « Changer » : l'objectif change, les fichiers enregistrés sont oubliés.
+    open_chip(&mut h);
+    h.get_by_label(Goal::Anonymize.label()).click();
+    h.run();
+    h.get_by_label("Confirmer le changement d'objectif").click();
+    h.run();
+    assert_eq!(h.state().workspace.goal, Goal::Anonymize);
+    assert!(h.state().anonymize.report.is_none());
+    // Avant l'enregistrement : sans confirmation.
+    let mut h = app(1280.0, 800.0, analyze);
+    h.run();
+    open_chip(&mut h);
+    h.get_by_label(Goal::Anonymize.label()).click();
+    h.run();
+    assert_eq!(h.state().goal_confirm, None);
+    assert_eq!(h.state().workspace.goal, Goal::Anonymize);
+}
+
+#[test]
+fn pied_de_page_et_reconnaissance_des_noms() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    let ia = h.state().ia.unwrap();
+    let label = ia.label();
+    let state = if cfg!(feature = "ia") {
+        "active"
+    } else {
+        "inactive"
+    };
+    assert_eq!(
+        label,
+        format!("Reconnaissance des noms sur cet ordinateur : {state}")
+    );
+    h.get_by_label(label);
+    assert!(
+        all_texts(&h)
+            .iter()
+            .all(|t| !t.contains("Détection de noms par IA"))
+    );
+    let _ = IaStatus::Indisponible.detail();
+}
+
+#[test]
+fn balise_inconnue_au_dessus_des_colonnes_meme_a_900x650() {
+    let _rendu = rendu();
+    for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
+        let mut h = app(w, hh, |app| {
+            anonymize_all(app, out_dir("balise-inconnue"));
+            app.workspace.enter(Step::Response);
+            let engine = app.engine.clone().unwrap();
+            app.deanonymize.pasted =
+                std::fs::read_to_string(exemple("reponse-ia-exemple.md")).unwrap();
+            app.deanonymize
+                .restore_text_marked(|t, s| engine.restore_text_marked(t, s))
+                .unwrap();
+        });
+        h.run();
+        let screen = format!("{w} × {hh}");
+        let all = all_texts(&h);
+        assert!(
+            all.iter()
+                .any(|t| t == "Collez la réponse de l'IA : les vrais noms reviennent."),
+            "{screen}"
+        );
+        let banner = h
+            .get_by_label_contains(
+                "1 balise ne figure pas dans la clé : [PERSONNE_99]. L'IA l'a peut-être inventée.",
+            )
+            .rect();
+        let action = h.get_by_label("Retour").rect();
+        assert!(banner.max.y < action.min.y, "{screen} : bandeau caché");
+        let restored = h.get_by_label("Réponse restaurée").rect();
+        assert!(
+            banner.max.y < restored.min.y,
+            "{screen} : au-dessus des colonnes"
+        );
+        assert!(h.query_by_label("Copier").is_none(), "{screen}");
+    }
+}
+
+#[test]
+fn envoyer_liste_les_fichiers_produits() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 1600.0, |app| {
+        analyze(app);
+        ready_to_send(app);
+        app.workspace.enter(Step::Send);
+    });
+    h.run();
+    let all = all_texts(&h);
+    assert!(
+        all.iter()
+            .any(|t| t == "Enregistrez les documents masqués, puis collez-les dans votre IA.")
+    );
+    h.get_by_label("contrat-prestation.docx → contrat-prestation_masque.docx");
+    h.get_by_label("notes.txt → notes_masque.txt");
+    h.get_by_label_contains(
+        "Pour ouvrir la clé sur un autre ordinateur, choisissez « Noter la phrase de passe ».",
+    );
+    // Plus de cinq fichiers : la liste est repliée.
+    let mut h = app(1280.0, 1600.0, |app| {
+        analyze_these(
+            app,
+            &[
+                "contrat-prestation.docx",
+                "notes.txt",
+                "export.csv",
+                "planning.ods",
+                "compte-rendu.odt",
+                "compte-rendu-conseil.txt",
+            ],
+        );
+        ready_to_send(app);
+        app.workspace.enter(Step::Send);
+    });
+    h.run();
+    assert!(h.query_by_label("notes.txt → notes_masque.txt").is_none());
+    h.get_by_label("Afficher les 6 fichiers produits").click();
+    h.run();
+    h.get_by_label("notes.txt → notes_masque.txt");
+}
+
+#[test]
+fn images_zones_ajoutees_numerotees() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 1600.0, |app| {
+        analyze_these(app, &["carte-visite.png"]);
+        let info = app.anonymize.images()[0].clone();
+        app.anonymize.add_mask(
+            &info.file,
+            &info.name,
+            PixelRect {
+                x: 50,
+                y: 160,
+                w: 500,
+                h: 70,
+            },
+        );
+    });
+    h.run();
+    h.get_by_label("Zone ajoutée 1");
+    h.get_by_label("Retirer la zone ajoutée 1");
+    assert!(all_texts(&h).iter().all(|t| !t.contains(" px)")));
+    // Une seule consigne de tracé.
+    let traces = all_texts(&h)
+        .iter()
+        .filter(|t| t.contains("Tracez un rectangle"))
+        .count();
+    assert_eq!(traces, 1);
+    // La valeur à décider a sa zone sur l'image.
+    if h.state().anonymize.undecided_count() > 0 {
+        assert!(!h.state().anonymize.pending_zones(0).is_empty());
+    }
+}
+
+#[test]
+fn apercu_retenu_d_un_dossier_a_l_autre() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    h.get_by_role_and_label(Role::RadioButton, APERCU).click();
+    h.run();
+    assert!(h.state().prefs.ai_preview);
+    close_dossier(&mut h);
+    analyze_these(h.state_mut(), &["notes.txt"]);
+    h.run();
+    assert!(h.state().anonymize.review.preview, "le choix est retenu");
+    // La vérification du presse-papiers part du même choix.
+    let (mut h, clip, keys) = express_app(1280.0, 800.0, |app| {
+        app.prefs.ai_preview = true;
+        app.anonymize.always = vec![("Léo".into(), EntityKind::Personne)];
+    });
+    h.run();
+    clip.set_text(COPIE);
+    keys.press(Action::Mask);
+    h.run();
+    let preview = h
+        .state()
+        .express
+        .with_review(|r| r.preview)
+        .unwrap_or(false);
+    assert!(preview);
+    // Compteur unique dans la fenêtre : « 1 restante ».
+    let mut w = review_window(ThemeChoice::Light);
+    w.run();
+    w.get_by_label("1 restante");
+}
+
+#[test]
+fn bilan_continuer_sans_corriger_dit_ce_qui_reste() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &BILAN);
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    h.run();
+    let latest = h.state().anonymize.bilan.latest.clone().unwrap();
+    let consequence = anonymiseur::ui::state::bilan::skip_consequence(&latest.assessment).unwrap();
+    h.get_by_label_contains("Continuer sans corriger : les ");
+    h.get_by_label("Continuer sans corriger").hover();
+    h.run_steps(10);
+    assert!(
+        h.query_all_by_label(&consequence).count() >= 1,
+        "{consequence}"
+    );
+    assert!(
+        all_texts(&h)
+            .iter()
+            .all(|t| !t.contains("en bas de la fenêtre"))
+    );
+    // Rien à deviner : le repli n'apparaît pas.
+    let guesses = anonymiseur::ui::state::bilan::guesses(&h.state().anonymize, &latest);
+    if guesses.is_empty() {
+        assert!(
+            h.query_by_label_contains("Ce que l'IA pourrait deviner")
+                .is_none()
+        );
+    } else {
+        h.get_by_label_contains("Ce que l'IA pourrait deviner");
+    }
+    // Tout corrigé : plus rien à deviner, pas de repli « (0) ».
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &BILAN);
+        app.workspace.enter(Step::Bilan);
+        assess_now(app);
+        fix_all(app);
+    });
+    h.run();
+    let latest = h.state().anonymize.bilan.latest.clone().unwrap();
+    if anonymiseur::ui::state::bilan::guesses(&h.state().anonymize, &latest).is_empty() {
+        assert!(
+            h.query_by_label_contains("Ce que l'IA pourrait deviner")
+                .is_none(),
+            "corrigé : pas de repli vide"
+        );
+    }
+}
+
+// --- Instantanés du lot 7 ---------------------------------------------------------
+
+#[test]
+fn verify_kept_list_open() {
+    let _rendu = rendu();
+    snap("dossier_1g_laissees_visibles", |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.sync_review(&app.session);
+        let session = app.session.clone();
+        let st = &mut app.anonymize;
+        let sure = st
+            .sure_values()
+            .into_iter()
+            .find(|id| st.candidate(*id).is_some_and(|c| c.selected))
+            .unwrap();
+        st.set_selected(sure, false, &session);
+        st.review.kept_open = true;
+        st.review.queue_open = true;
+    });
+}
+
+#[test]
+fn verify_less_precise_in_text() {
+    let _rendu = rendu();
+    // Une valeur rendue moins précise, lue dans le texte tel qu'il partira.
+    snap("dossier_1h_forme_moins_precise_dans_le_texte", |app| {
+        analyze_these(app, &["notes.txt"]);
+        let session = app.session.clone();
+        let st = &mut app.anonymize;
+        for id in st.visible() {
+            let general = st
+                .candidate(id)
+                .is_some_and(|c| matches!(c.kind, EntityKind::Age | EntityKind::Montant));
+            if general {
+                assert!(st.set_generalized(id, true, &session));
+            }
+        }
+        st.sync_review(&session);
+        st.set_preview(true);
+    });
+}
+
+#[test]
+fn verify_table_keep_all_confirm() {
+    let _rendu = rendu();
+    snap("dossier_1i_tout_laisser_visible", |app| {
+        analyze(app);
+        app.anonymize.review.mode = VerifyMode::Table;
+        let n = app.anonymize.visible_changes(false);
+        app.anonymize.keep_all_confirm = Some(n);
+    });
+}
+
+#[test]
+fn sent_copy_preview() {
+    let _rendu = rendu();
+    let mut results = SnapshotResults::new();
+    for (w, hh, label, theme) in SIZES {
+        let mut h = app(w, hh, |app| {
+            app.prefs.theme = theme;
+            anonymize_all(app, out_dir("instantane-texte-exact"));
+            neutralize_paths(app);
+        });
+        h.run();
+        h.get_by_label(COPY_PREVIEW_LINK).click();
+        h.run();
+        h.run();
+        shot(&mut h, format!("dossier_3i_texte_exact_copie_{label}"));
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+}
+
+#[test]
+fn goal_change_confirm() {
+    let _rendu = rendu();
+    snap("dossier_6b_changer_d_objectif", |app| {
+        anonymize_all(app, out_dir("instantane-objectif"));
+        app.goal_confirm = Some(Goal::Anonymize);
+    });
+}
+
+#[test]
+fn home_with_resumable_folder() {
+    let _rendu = rendu();
+    // Un dossier est ouvert : l'accueil propose de le reprendre.
+    snap("accueil_4_dossier_en_cours", |app| {
+        analyze(app);
+        app.workspace.home();
+    });
 }

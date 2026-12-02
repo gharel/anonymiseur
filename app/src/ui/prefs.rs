@@ -1,5 +1,6 @@
 //! Préférences retenues d'une session à l'autre : thème, destinataire choisi,
-//! taille de la fenêtre, raccourcis globaux du presse-papiers.
+//! taille de la fenêtre, raccourcis globaux du presse-papiers, aperçu du
+//! document (« Mon document » ou « Ce que l'IA verra »).
 //!
 //! Petit fichier JSON dans le dossier de configuration du système
 //! (`%APPDATA%\Anonymiseur\preferences.json` sous Windows). Il ne contient
@@ -35,6 +36,9 @@ pub struct Preferences {
     /// Raccourcis globaux du presse-papiers (Ctrl+Alt+M, Ctrl+Alt+R) : activés
     /// par défaut, désactivables dans la palette de commandes.
     pub clipboard_hotkeys: bool,
+    /// Aperçu « Ce que l'IA verra » choisi la dernière fois ; « Mon document »
+    /// par défaut.
+    pub ai_preview: bool,
 }
 
 impl Default for Preferences {
@@ -44,6 +48,7 @@ impl Default for Preferences {
             recipient: Recipient::default(),
             window: None,
             clipboard_hotkeys: true,
+            ai_preview: false,
         }
     }
 }
@@ -111,6 +116,7 @@ mod tests {
             recipient: Recipient::Publication,
             window: Some([1400.0, 900.0]),
             clipboard_hotkeys: false,
+            ai_preview: true,
         };
         assert!(p.save(&path));
         assert_eq!(Preferences::load(&path), p);
@@ -134,6 +140,7 @@ mod tests {
         assert_eq!(p.theme, ThemeChoice::Light);
         assert_eq!(p.recipient, Recipient::PublicAi);
         assert!(p.clipboard_hotkeys, "absent : activés par défaut");
+        assert!(!p.ai_preview, "absent : « Mon document »");
         if let Some(d) = path.parent().and_then(Path::parent) {
             let _ = std::fs::remove_dir_all(d);
         }
@@ -165,7 +172,14 @@ mod tests {
             ..Default::default()
         };
         let json = serde_json::to_string(&p).unwrap_or_default();
-        let keys: Vec<&str> = ["theme", "recipient", "window", "clipboard_hotkeys"].to_vec();
+        let keys: Vec<&str> = [
+            "theme",
+            "recipient",
+            "window",
+            "clipboard_hotkeys",
+            "ai_preview",
+        ]
+        .to_vec();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
         let found: Vec<String> = value
             .as_object()

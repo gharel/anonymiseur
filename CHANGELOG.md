@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+## [2.2.0] - 2026-12-03
+
 ### Ajouté
 - **Taille de groupe minimale réglable** dans le Bilan, sous « Préciser le contexte (facultatif) » : « Nombre minimal de personnes pareilles », « 5 (recommandé) », « 3 », « 10 », « 20 » (`AssessSettings.k_min` ; « groupe » reste réservé aux infobulles et à la fiche, test de vocabulaire), retenue dans les préférences ; sous 5, « Moins prudent que la recommandation (5). ». L'évaluation est refaite avec ce seuil, la phrase des critères le reprend (« il en faut au moins 10 ») et la fiche aussi (« 3 personnes, moins prudent que la recommandation (5) ») ; le mot « anonyme » suit le verdict calculé avec ce seuil. `CONFIDENTIALITE.md` ne dit plus « réglable de 2 à 20 » : 2 n'est pas proposé.
 - **Fiche d'évaluation plus utile** : champ « Organisation » ; organisation, base légale et finalité préremplies par un modèle que la case « Retenir ces valeurs pour les prochaines fiches » enregistre dans les préférences. Section « Fichiers produits » : l'empreinte SHA-256 de chaque fichier écrit, toujours, calculée à l'écriture ; le nom seulement avec « Inclure le nom des fichiers ». « Ajouter un rappel à mon agenda » enregistre un fichier `.ics` (iCalendar, RFC 5545 : lignes CRLF pliées à 75 octets, `UID` aléatoire) avec un seul événement, « Réévaluer le traitement (Anonymiseur) », à la date de réévaluation conseillée, sans nom de fichier ni valeur (`anon_engine::reassessment_ics`, `anon_vault::random_uid`).

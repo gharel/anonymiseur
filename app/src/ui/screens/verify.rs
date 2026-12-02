@@ -6,7 +6,7 @@
 
 use super::images::images_card;
 use super::{busy_card, card_title, control_row, empty_state};
-use crate::ui::app::{Effect, SEARCH_FIELD};
+use crate::ui::app::{Effect, OPEN_LIBRARY, SEARCH_FIELD};
 use crate::ui::runner::Shared;
 use crate::ui::service::Rejected;
 use crate::ui::shortcuts::{self, with_shortcut};
@@ -206,16 +206,31 @@ pub fn rejected_banner(ui: &mut Ui, rejected: &[Rejected]) -> bool {
     })
 }
 
+/// Texte de la carte « Masquées dans tous les dossiers » : les termes durent
+/// jusqu'à la fermeture de l'application seulement si l'utilisateur a choisi
+/// « Seulement pour cette session ».
+pub fn always_card_text(session_only: bool) -> String {
+    let mut text = "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit). L'analyse est relancée à chaque modification.".to_owned();
+    if session_only {
+        text.push_str(" Ils durent jusqu'à la fermeture de l'application.");
+    }
+    text
+}
+
 /// Liste « toujours masquer » : termes cherchés dans chaque analyse.
 fn always_card(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
     let p = palette();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
         card_title(ui, Icon::Plus, "Masquées dans tous les dossiers");
-        muted(
-            ui,
-            "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit), jusqu'à la fermeture de l'application. L'analyse est relancée à chaque modification.",
-        );
+        muted(ui, &always_card_text(st.terms_session_only));
+        if ui
+            .add(PillButton::ghost(OPEN_LIBRARY).icon(Icon::Lock).small())
+            .on_hover_text("Voir, partager ou importer les termes conservés d'un dossier à l'autre")
+            .clicked()
+        {
+            fx.push(Effect::OpenLibrary);
+        }
         let kinds = kind_options();
         let error = st.always_error.map(|e| e.message());
         let enter = control_row(ui, CONTROL_MD, |ui| {
@@ -229,9 +244,14 @@ fn always_card(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
                 .width(field_w)
                 .show_control(ui);
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            Select::new("type-toujours", "Type du terme", &mut st.always_kind, &kinds)
-                .width(200.0)
-                .show(ui);
+            Select::new(
+                "type-toujours",
+                "Type du terme",
+                &mut st.always_kind,
+                &kinds,
+            )
+            .width(200.0)
+            .show(ui);
             let add = ui.add(PillButton::secondary("Ajouter à la liste").icon(Icon::Plus));
             enter || add.clicked()
         });

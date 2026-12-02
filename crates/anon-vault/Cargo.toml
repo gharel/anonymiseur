@@ -16,7 +16,7 @@ argon2 = "0.6.0"
 ciborium = "0.2.2"
 getrandom = "0.4.3"
 keyring-core = "1.0.1"
-serde = "1.0.229"
+serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2.0.21"
 zeroize = "1.9.1"
 # Robustesse du mot de passe de la clé : dictionnaires et motifs (clavier,

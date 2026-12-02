@@ -5,8 +5,8 @@ mod common;
 
 use anon_core::{FormatError, Handler, TransformOptions};
 use anon_office::{
-    CsvHandler, DocxHandler, MAX_ENTRY_UNCOMPRESSED, OdfHandler, PptxHandler, TextHandler,
-    XlsxHandler, handler_for,
+    CsvHandler, DocxHandler, MAX_ENTRY_UNCOMPRESSED, OdfHandler, PptxHandler, SubtitleHandler,
+    TextHandler, XlsxHandler, handler_for,
 };
 use anon_replace::Replacer;
 use common::*;
@@ -22,10 +22,11 @@ fn exercise(h: &dyn Handler, bytes: &[u8]) {
     let _ = h.transform(bytes, &r, &TransformOptions::anonymize());
 }
 
-fn all_handlers() -> [&'static dyn Handler; 6] {
+fn all_handlers() -> [&'static dyn Handler; 7] {
     [
         &TextHandler,
         &CsvHandler,
+        &SubtitleHandler,
         &DocxHandler,
         &XlsxHandler,
         &PptxHandler,
@@ -41,6 +42,8 @@ const SAMPLES: &[&str] = &[
     "export.csv",
     "planning.ods",
     "compte-rendu.odt",
+    "reunion-equipe.srt",
+    "entretien-equipe.vtt",
 ];
 
 proptest! {

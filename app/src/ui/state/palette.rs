@@ -30,6 +30,10 @@ pub enum Action {
     CopyInstruction,
     Find,
     Shortcuts,
+    /// Ouvrir le panneau « Bibliothèque de termes ».
+    Library,
+    /// Ouvrir « À propos d'Anonymiseur ».
+    About,
     /// Fermer le dossier (après confirmation) : l'accueil, sans décision ni clé.
     CloseDossier,
     /// Bilan : appliquer toutes les corrections proposées.
@@ -278,6 +282,16 @@ pub fn entries(c: &Context) -> Vec<Entry> {
         )
         .key(shortcuts::HELP),
     );
+    v.push(Entry::new(
+        Action::Library,
+        "Ouvrir la bibliothèque de termes",
+        "toujours masquer ne jamais masquer liste termes mots chiffrée conserver partager importer exporter collègue",
+    ));
+    v.push(Entry::new(
+        Action::About,
+        "À propos d'Anonymiseur",
+        "version édition lite complète licence publications mises à jour limites",
+    ));
     v.push(
         Entry::new(
             Action::CloseDossier,
@@ -451,6 +465,30 @@ mod tests {
     }
 
     #[test]
+    fn library_and_about_are_found_by_their_words() {
+        let list = entries(&ctx());
+        assert_eq!(
+            labels(&list, "bibliothèque"),
+            ["Ouvrir la bibliothèque de termes"]
+        );
+        assert_eq!(
+            labels(&list, "toujours masquer"),
+            ["Ouvrir la bibliothèque de termes"]
+        );
+        assert_eq!(labels(&list, "ne jamais masquer").len(), 1);
+        assert_eq!(labels(&list, "propos"), ["À propos d'Anonymiseur"]);
+        assert_eq!(labels(&list, "édition lite"), ["À propos d'Anonymiseur"]);
+        // Toujours possibles : un dossier ouvert ou non, occupé ou non.
+        let mut busy = ctx();
+        busy.facts.busy = true;
+        for c in [ctx(), busy] {
+            for a in [Action::Library, Action::About] {
+                assert!(entries(&c).iter().any(|e| e.action == a && e.enabled()));
+            }
+        }
+    }
+
+    #[test]
     fn label_matches_come_before_keyword_matches() {
         let list = entries(&ctx());
         let found = labels(&list, "restaurer");
@@ -483,6 +521,8 @@ mod tests {
             Action::CopyInstruction,
             Action::Find,
             Action::Shortcuts,
+            Action::Library,
+            Action::About,
             Action::CloseDossier,
             Action::FixAll,
             Action::Clipboard(express::Action::Mask),

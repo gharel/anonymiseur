@@ -37,11 +37,12 @@ pub use limits::{
 };
 pub use newdoc::text_to_docx;
 pub use ooxml::{DocxHandler, OdfHandler, PptxHandler, XlsxHandler};
-pub use textfile::{CsvHandler, TextHandler};
+pub use textfile::{CsvHandler, SubtitleHandler, TextHandler};
 
 static HANDLERS: &[&dyn Handler] = &[
     &TextHandler,
     &CsvHandler,
+    &SubtitleHandler,
     &DocxHandler,
     &XlsxHandler,
     &PptxHandler,

@@ -1,0 +1,13 @@
+WEBVTT
+
+NOTE DONNÉES FICTIVES — exemple de test
+
+intro
+00:00:01.000 --> 00:00:05.000 align:start
+<v Marie-Claire de La Fontaine>Bonjour, voici le point du 14 mars 2026 sur le contrat de Martin Lefèvre.
+
+00:05.500 --> 00:11.000
+<v Martin Lefèvre>Merci. Mon numéro est le 07 11 22 33 44, et mon adresse martin.lefevre@example.com.
+
+00:11.500 --> 00:15.000
+<v Marie-Claire de La Fontaine>Le module est en version 1.2.3.4, et c'est la pierre angulaire du projet.

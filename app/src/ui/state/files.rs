@@ -35,7 +35,7 @@ impl FileFormat {
             "ods" | "ots" => FileFormat::OdfSheet,
             "odp" | "otp" => FileFormat::OdfSlides,
             "pdf" => FileFormat::Pdf,
-            "txt" | "md" | "json" | "log" => FileFormat::Text,
+            "txt" | "md" | "json" | "log" | "srt" | "vtt" => FileFormat::Text,
             "csv" | "tsv" => FileFormat::Csv,
             "png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "webp" => FileFormat::Image,
             "gdoc" | "gsheet" | "gslides" => FileFormat::GoogleShortcut,
@@ -328,6 +328,8 @@ mod tests {
         assert_eq!(f("carte.webp"), FileFormat::Image);
         assert_eq!(f("export.json"), FileFormat::Text);
         assert_eq!(f("serveur.log"), FileFormat::Text);
+        assert_eq!(f("reunion.srt"), FileFormat::Text);
+        assert_eq!(f("REUNION.VTT"), FileFormat::Text);
     }
 
     #[test]

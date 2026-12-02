@@ -139,9 +139,9 @@ pub type HandlerLookup = fn(&str) -> Option<&'static dyn Handler>;
 
 /// Extensions essayées sur les fonctions de recherche pour lister les formats gérés.
 const PROBED_EXTENSIONS: &[&str] = &[
-    "txt", "md", "csv", "tsv", "json", "log", "docx", "docm", "dotx", "xlsx", "xlsm", "xltx",
-    "pptx", "pptm", "potx", "odt", "ods", "odp", "pdf", "png", "jpg", "jpeg", "gif", "bmp", "tif",
-    "tiff", "webp", "rtf", "html", "htm", "xml", "eml",
+    "txt", "md", "csv", "tsv", "json", "log", "srt", "vtt", "docx", "docm", "dotx", "xlsx", "xlsm",
+    "xltx", "pptx", "pptm", "potx", "odt", "ods", "odp", "pdf", "png", "jpg", "jpeg", "gif", "bmp",
+    "tif", "tiff", "webp", "rtf", "html", "htm", "xml", "eml",
 ];
 
 /// Nom du détecteur d'IA de noms (`anon-ner`), non relancé pour les indices.

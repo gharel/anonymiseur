@@ -59,7 +59,7 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 | `crates/anon-detect` | Règles à clé, colonnes de tableur, indices, données sensibles, listes, fusion des détections. |
 | `crates/anon-dict` | Dictionnaires embarqués (prénoms, noms, communes), population (Insee, ISEE), métiers, hiérarchies de généralisation. |
 | `crates/anon-replace` | Normalisation, `Replacer`, `Restorer`, enregistrement des valeurs dans la session. |
-| `crates/anon-vault` | Clé de restauration `.anonmap` (session chiffrée par mot de passe), phrase de passe, trousseau du système, dates de conservation. |
+| `crates/anon-vault` | Clé de restauration `.anonmap` (session chiffrée par mot de passe), bibliothèque de termes `.anonlib` (même conteneur, autre marque), phrase de passe, trousseau du système, dates de conservation. |
 | `crates/anon-core` | **Contrats** partagés, rien d'autre. |
 
 `spikes/` contient des prototypes jetables, hors espace de travail.
@@ -73,7 +73,7 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 - `session` : `Session` (dont objectif, destinataire, dates de la clé), `Entity` — sérialisés dans `.anonmap`.
 - `assess` : `Goal`, `Recipient`, `AssessSettings`, `AssessInput` (textes, tableaux, images), `Criterion`, `Assessment`, `Verdict`, `Failure`, `Fix`, seuils `K_MIN_*`.
 
-Changer un contrat = mettre à jour tous les crates consommateurs et ce fichier ; pour `session`, incrémenter `FORMAT_VERSION` avec un test de relecture de l'ancien format (`crates/anon-vault/tests/fixtures`) ; pour `entities`, ajouter un type nouveau en fin d'`EntityKind`, sans jamais renommer ni réordonner l'existant.
+Changer un contrat = mettre à jour tous les crates consommateurs et ce fichier ; pour `session`, incrémenter `FORMAT_VERSION` avec un test de relecture de l'ancien format (`crates/anon-vault/tests/fixtures`) ; pour `entities`, ajouter un type nouveau en fin d'`EntityKind`, sans jamais renommer ni réordonner l'existant. La bibliothèque `.anonlib` (`anon-vault::library`) suit la même règle : incrémenter `LIBRARY_FORMAT_VERSION` et ajouter une référence dans `crates/anon-vault/tests/fixtures`.
 
 ### Modèle de fonctionnement
 
@@ -91,7 +91,7 @@ Changer un contrat = mettre à jour tous les crates consommateurs et ce fichier 
 3. **Aucun contenu utilisateur dans les journaux, erreurs, avertissements ou `Debug`.** Seulement des emplacements (`word/document.xml`, `page 3`) et des balises.
 4. **Aucune panique sur un fichier corrompu.** `unwrap`, `expect`, `panic!` et l'indexation non vérifiée sont interdits hors tests ; on renvoie `FormatError`.
 5. **Exemples uniquement fictifs.** Aucune donnée réelle dans `exemples/`, les tests ou les instantanés. Emails en `example.com`.
-6. **La table de correspondance ne touche le disque que chiffrée**, à l'endroit choisi par l'utilisateur. Aucun fichier temporaire contenant des données en clair.
+6. **La table de correspondance et la bibliothèque de termes ne touchent le disque que chiffrées**, à l'endroit choisi par l'utilisateur (la bibliothèque est écrite de façon atomique, dans le même dossier). Aucun fichier temporaire contenant des données en clair.
 7. **Le dépôt `design-skazy` (dossier voisin `../design-skazy`, ou variable `DESIGN_SKAZY`) est la source de la charte.** `assets/charte/` est une copie générée : ne pas l'éditer à la main, ne rien écrire dans `design-skazy`.
 8. **Textes de l'interface** : français, vouvoiement, aucun emoji, titres en majuscule initiale.
 9. **Le mot « anonyme » n'apparaît (écran, nom de fichier, fiche d'évaluation) que si l'évaluation des trois critères conclut à l'anonymat.**

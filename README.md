@@ -30,6 +30,10 @@ Pour un échange rapide avec une IA, sans passer par les étapes, l'application 
 
 Une notification en bas à droite de l'écran donne le résultat (« 12 valeurs masquées, presse-papiers prêt »), sans jamais afficher le texte copié. Sans dossier ouvert, le texte masqué devient le document « presse-papiers.txt » d'un dossier gardé en mémoire jusqu'à la fermeture, pour pouvoir restaurer ensuite. Si une autre application utilise déjà l'un de ces raccourcis, l'application le signale ; les actions « Masquer le presse-papiers » et « Restaurer le presse-papiers » restent disponibles dans la palette (Ctrl+K), où les raccourcis globaux se désactivent aussi.
 
+## Bibliothèque de termes
+
+Les listes « Toujours masquer » (termes cherchés dans chaque dossier : nom de projet, client, lieu-dit) et « Ne jamais masquer » sont conservées d'une session à l'autre dans une bibliothèque chiffrée. À la première valeur ajoutée, une fenêtre demande « Conserver cette liste pour les prochaines fois ? Elle sera chiffrée sur cet ordinateur. » : « Conserver » crée le fichier `Documents/Anonymiseur/Bibliothèque.anonlib` (même chiffrement que la clé de restauration) et range sa phrase de passe dans le trousseau du système ; « Seulement pour cette session » ne garde rien après la fermeture de l'application. Au démarrage, la bibliothèque s'ouvre en silence si sa phrase est dans le trousseau. Le panneau « Ouvrir la bibliothèque de termes » (palette, ou carte « Masquées dans tous les dossiers » de Vérifier) montre les deux listes, l'emplacement du fichier (modifiable), « Exporter pour un collègue » (une copie avec sa propre phrase de passe, affichée une fois, à transmettre à part) et « Importer » (les listes d'un collègue sont fusionnées avec les vôtres). Une bibliothèque partagée est un jeu de données personnelles : voir [CONFIDENTIALITE.md](CONFIDENTIALITE.md).
+
 ## Formats pris en charge
 
 | Type | Extensions |
@@ -42,14 +46,16 @@ Une notification en bas à droite de l'écran donne le résultat (« 12 valeurs 
 | PDF scanné | `.pdf` (lu par OCR) |
 | Images | `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, `.webp` (lues par OCR) |
 | Texte | `.txt`, `.md`, `.csv`, `.json`, `.log` |
+| Sous-titres et transcriptions de visioconférence | `.srt`, `.vtt` |
 
+- **Sous-titres `.srt` et `.vtt`** : les numéros de séquence et les horodatages ne sont ni détectés ni modifiés ; le nom du locuteur en tête de ligne (`Jean Dupont : …`) ou dans la balise `<v Jean Dupont>` est détecté et masqué comme le reste du texte. La restauration marche de même.
 - **Google Docs, Sheets, Slides** : dans Google, choisissez Fichier, Télécharger, puis le format Microsoft Office ou OpenDocument. Un raccourci `.gdoc` ou `.gsheet` ne contient pas le document.
 - **Anciens formats `.doc`, `.xls`, `.ppt`** : ouvrez le fichier dans Word, Excel ou PowerPoint et réenregistrez-le au format moderne. L'application affiche ce conseil si vous en déposez un.
 
 ## Deux éditions
 
 - **Complète** : règles, dictionnaires, IA de noms (deux modèles embarqués, un pour le français, un pour les autres langues) et détection des visages dans les images.
-- **Lite** : règles et dictionnaires seulement. Les visages ne sont pas vérifiés : le bilan d'un dossier qui contient des images est alors « non concluant ».
+- **Lite** : règles et dictionnaires seulement. Les noms de personnes et de sociétés sont repérés avec moins de fiabilité, et les visages ne sont pas vérifiés : le bilan d'un dossier qui contient des images est alors « non concluant ». Une pastille « Lite » dans l'en-tête le rappelle ; « À propos d'Anonymiseur » (palette, ou panneau des raccourcis F1) donne la version et l'édition, la licence, les limites connues et un bouton « Voir les publications » qui ouvre la page des publications dans le navigateur à votre demande (l'application ne se connecte à rien d'elle-même).
 
 Sur macOS avec processeur Intel, seule l'édition Lite est prévue.
 

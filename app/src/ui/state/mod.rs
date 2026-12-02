@@ -9,6 +9,8 @@
 //!   corrections, contexte du destinataire, champs de la fiche ;
 //! - `deanonymize` : clé de restauration et réponse de l'IA ;
 //! - `express` : presse-papiers express (masquer, restaurer le texte copié) ;
+//! - `library` : bibliothèque de termes chiffrée (« Toujours masquer », « Ne jamais
+//!   masquer »), conservée d'une session à l'autre ;
 //! - `palette` : palette de commandes.
 
 pub mod anonymize;
@@ -19,6 +21,7 @@ pub mod files;
 pub mod generalize;
 pub mod history;
 pub mod images;
+pub mod library;
 pub mod palette;
 pub mod review;
 pub mod toasts;

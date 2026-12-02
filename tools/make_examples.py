@@ -1063,6 +1063,61 @@ Versión del informe: {d.p(VERSION)}.
     chemin.write_text(t, encoding="utf-8", newline="\n")
 
 
+def construire_srt(d: Fiche, chemin: Path) -> None:
+    """Transcription de visioconférence SubRip : numéros de séquence et horodatages à
+    ne jamais détecter ni toucher, nom du locuteur en tête de ligne (« Jean Dupont : »)."""
+    E = d.e
+    cues = [
+        (
+            "00:00:00,000 --> 00:00:03,000",
+            MENTION,
+        ),
+        (
+            "00:00:03,500 --> 00:00:08,200",
+            f"{E('PERSONNE', JD, 'corps')} : Bonjour à tous, merci d'être là. Je suis le {E('FONCTION', FONC[JD], 'corps')} de {E('SOCIETE', SOC_N, 'corps')}.",
+        ),
+        (
+            "00:00:08,900 --> 00:00:14,000",
+            f"{E('PERSONNE', HK, 'corps')} : Bonjour Jean. Je reprends le dossier de {E('LIEU', 'Dumbéa', 'corps')} avec {E('PERSONNE', PG, 'corps')}.",
+        ),
+        (
+            "00:00:14,600 --> 00:00:20,300",
+            f"{E('PERSONNE', PG, 'corps')} : Vous pouvez m'écrire à {E('EMAIL', EM[PG], 'corps')} ou me joindre au {E('TEL', TEL_PG, 'corps')}.",
+        ),
+        (
+            "00:00:21,000 --> 00:00:26,400",
+            f"{E('PERSONNE', JD, 'corps')} : Parfait. Le budget est de {E('MONTANT', '12 500 000 XPF', 'corps')}, livraison avant le {E('DATE', '31 décembre 2026', 'corps')}.",
+        ),
+        (
+            f"{d.p('00:01:12,500')} --> 00:01:16,000",
+            f"{E('PERSONNE', HK, 'corps')} : Cette règle est la {d.p('pierre angulaire')} de la méthode.",
+        ),
+    ]
+    blocs = [f"{n}\n{horodatage}\n{texte}\n" for n, (horodatage, texte) in enumerate(cues, 1)]
+    chemin.write_text("\n".join(blocs), encoding="utf-8", newline="\n")
+
+
+def construire_vtt(d: Fiche, chemin: Path) -> None:
+    """Transcription WebVTT : en-tête, note, identifiant de séquence, réglages de
+    position, nom du locuteur dans la balise <v …>."""
+    E = d.e
+    t = f"""WEBVTT
+
+NOTE {MENTION}
+
+intro
+00:00:01.000 --> 00:00:05.000 align:start
+<v {E('PERSONNE', MC, 'corps')}>Bonjour, voici le point du {E('DATE', '14 mars 2026', 'corps')} sur le contrat de {E('PERSONNE', ML, 'corps')}.
+
+00:05.500 --> 00:11.000
+<v {E('PERSONNE', ML, 'corps')}>Merci. Mon numéro est le {E('TEL', TEL_ML, 'corps')}, et mon adresse {E('EMAIL', EM[ML], 'corps')}.
+
+00:11.500 --> 00:15.000
+<v {E('PERSONNE', MC, 'corps')}>Le module est en version {d.p(VERSION)}, et c'est la {d.p('pierre angulaire')} du projet.
+"""
+    chemin.write_text(t, encoding="utf-8", newline="\n")
+
+
 def construire_reponse_ia(d: Fiche, chemin: Path) -> None:
     d.p("[PERSONNE_1]")
     d.p("[SOCIETE_1]")
@@ -1274,6 +1329,7 @@ La vérité terrain lisible par les tests est dans `attendu.json` : toute valeur
 | `courrier-arret-maladie.txt` | donnée de santé liée à une personne (arrêt maladie, suivi médical), arrêt de travail, mentions générales à ne pas détecter |
 | `fiche-liaison-sociale.txt` | noms kanak, wallisiens et polynésiens après une civilité ou un prénom ; tribu (« Saint-Louis ») et lieu (« Wé ») qui ne sont pas des personnes |
 | `releve-identifiants.txt` | identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes en ligne, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter |
+| `reunion-equipe.srt`, `entretien-equipe.vtt` | transcriptions de visioconférence : numéros de séquence et horodatages ni détectés ni modifiés, nom du locuteur détecté (`Jean Dupont : …` ou `<v Marie-Claire de La Fontaine>`) |
 | `reponse-ia-exemple.md` | réponse d'IA avec balises correctes, altérées, réécrites (restaurées avec réserve) et inventée |
 
 Les mêmes sociétés et les mêmes sept personnes reviennent d'un fichier à l'autre : Jean Dupont (écrit aussi
@@ -1403,7 +1459,7 @@ def pdf_texte(data: bytes) -> tuple[str, str]:
 def seaux(chemin: Path) -> dict[str, str] | None:
     """Extrait le texte par emplacement. None pour les images pures."""
     ext = chemin.suffix.lower()
-    if ext in (".txt", ".csv", ".md"):
+    if ext in (".txt", ".csv", ".md", ".srt", ".vtt"):
         t = chemin.read_text(encoding="utf-8")
         return {k: t for k in ("corps", "cellule", "lien", "note", "commentaire")}
     if ext == ".pdf":
@@ -1568,6 +1624,10 @@ def main() -> int:
          "Noms kanak, wallisiens et polynésiens (après une civilité ou un prénom connu, prénom de la liste du Pacifique) ; tribu au nom de commune (Saint-Louis) et lieu (Wé) qui ne sont pas des personnes."),
         ("releve-identifiants.txt", "fr", construire_releve_identifiants,
          "Identifiants reconnus par leur libellé (N° CAFAT, client, contrat, facture, commande, passeport, CNI, permis, RPPS, numéro fiscal), pseudonymes après un nom de réseau, coordonnées GPS ; référence, numéro de liste, page et heure à ne pas détecter."),
+        ("reunion-equipe.srt", "fr", construire_srt,
+         "Transcription SubRip : numéros de séquence et horodatages à ne jamais détecter, nom du locuteur en tête de ligne (« Jean Dupont : »)."),
+        ("entretien-equipe.vtt", "fr", construire_vtt,
+         "Transcription WebVTT : en-tête, note, identifiant de séquence, réglages de position, nom du locuteur dans la balise <v …>."),
         ("reponse-ia-exemple.md", "fr", construire_reponse_ia,
          "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99], et réécrites, restaurées avec réserve : forme nue PERSONNE_1, [PERSON_2], [COMPANY_1], [PERSONNE_1, PERSONNE_2], [PERSONNE_1 et SOCIETE_2])."),
     ]

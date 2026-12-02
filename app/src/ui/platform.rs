@@ -15,6 +15,17 @@ pub fn keys_dir_in(documents: &Path) -> PathBuf {
         .fold(documents.to_path_buf(), |d, part| d.join(part))
 }
 
+/// Sous-dossier de la bibliothèque de termes sous le dossier Documents :
+/// `Anonymiseur/Bibliothèque.anonlib`, à côté du dossier des clés.
+pub const LIBRARY_SUBDIR: &str = "Anonymiseur";
+
+/// Fichier de la bibliothèque de termes sous un dossier Documents.
+pub fn library_path_in(documents: &Path) -> PathBuf {
+    documents
+        .join(LIBRARY_SUBDIR)
+        .join(anon_vault::library::LIBRARY_FILE_NAME)
+}
+
 /// Dialogue « Enregistrer sous » : titre, dossier de départ, nom proposé et
 /// formats (libellé, extensions sans point).
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +43,11 @@ pub trait Platform {
     fn pick_map(&mut self) -> Option<PathBuf>;
     /// Dialogue de choix de fichiers à restaurer.
     fn pick_responses(&mut self) -> Vec<FileEntry>;
+    /// Dialogue de choix d'une bibliothèque de termes `.anonlib` à importer.
+    fn pick_library(&mut self) -> Option<PathBuf>;
+    /// Emplacement habituel de la bibliothèque de termes
+    /// (`Documents/Anonymiseur/Bibliothèque.anonlib`), s'il est connu.
+    fn library_path(&mut self) -> Option<PathBuf>;
     /// Dialogue de choix d'un dossier.
     fn pick_folder(&mut self, start: Option<&Path>) -> Option<PathBuf>;
     /// Emplacement fixe des exemples (`Documents/Anonymiseur/Exemples`), s'il
@@ -85,6 +101,17 @@ impl Platform for NativePlatform {
             .into_iter()
             .map(file_entry)
             .collect()
+    }
+
+    fn pick_library(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choisir la bibliothèque de termes")
+            .add_filter("Bibliothèque de termes", &["anonlib"])
+            .pick_file()
+    }
+
+    fn library_path(&mut self) -> Option<PathBuf> {
+        dirs::document_dir().map(|d| library_path_in(&d))
     }
 
     fn pick_folder(&mut self, start: Option<&Path>) -> Option<PathBuf> {
@@ -148,6 +175,12 @@ pub struct NullPlatform {
     pub save_to: Option<PathBuf>,
     /// Clé rendue par [`Platform::pick_map`] ; `None` : le choix est annulé.
     pub map: Option<PathBuf>,
+    /// Emplacement habituel de la bibliothèque de termes ; `None` : inconnu.
+    pub library: Option<PathBuf>,
+    /// Bibliothèque rendue par [`Platform::pick_library`] ; `None` : annulé.
+    pub library_to_import: Option<PathBuf>,
+    /// Dossier rendu par [`Platform::pick_folder`] ; `None` : annulé.
+    pub folder: Option<PathBuf>,
 }
 
 impl Platform for NullPlatform {
@@ -166,9 +199,18 @@ impl Platform for NullPlatform {
         Vec::new()
     }
 
+    fn pick_library(&mut self) -> Option<PathBuf> {
+        self.requests.push("bibliothèque");
+        self.library_to_import.clone()
+    }
+
+    fn library_path(&mut self) -> Option<PathBuf> {
+        self.library.clone()
+    }
+
     fn pick_folder(&mut self, _start: Option<&Path>) -> Option<PathBuf> {
         self.requests.push("dossier de sortie");
-        None
+        self.folder.clone()
     }
 
     fn examples_dir(&mut self) -> Option<PathBuf> {
@@ -197,6 +239,14 @@ impl Platform for NullPlatform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_library_goes_next_to_the_keys_folder() {
+        assert_eq!(
+            library_path_in(Path::new("C:/Users/x/Documents")),
+            PathBuf::from("C:/Users/x/Documents/Anonymiseur/Bibliothèque.anonlib")
+        );
+    }
 
     #[test]
     fn keys_go_under_documents() {

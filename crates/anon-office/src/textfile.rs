@@ -1,8 +1,10 @@
-//! Texte brut : `txt`, `md`, `csv`, `json`, `log`.
+//! Texte brut : `txt`, `md`, `csv`, `json`, `log`, et sous-titres `srt` et `vtt`.
 //!
 //! Encodage détecté : UTF-8 (avec ou sans BOM), UTF-16 avec BOM, sinon
 //! Windows-1252. La sortie garde l'encodage, le BOM et les fins de ligne.
-//! Un bloc par ligne (pour un CSV, la ligne entière).
+//! Un bloc par ligne (pour un CSV, la ligne entière). Dans un fichier de
+//! sous-titres, les horodatages et les numéros de séquence ne sont jamais lus ni
+//! touchés ; le texte des répliques l'est, nom du locuteur compris.
 
 use crate::xml::{Patch, apply_patches};
 use anon_core::{
@@ -205,6 +207,109 @@ impl Handler for TextHandler {
     ) -> Result<Output, FormatError> {
         let (s, enc) = decode(input)?;
         let (out, count) = transform_lines(&s, tr);
+        finish(input, &out, count, enc)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sous-titres : SubRip (`srt`) et WebVTT (`vtt`)
+
+/// Sous-titres et transcriptions de visioconférence : texte brut dont les lignes
+/// de structure (horodatages, numéros de séquence, en-tête et blocs de style) sont
+/// recopiées telles quelles. Le texte des répliques, avec le nom du locuteur en
+/// tête de ligne (`Jean Dupont : …`) ou dans la balise `<v Jean Dupont>`, est lu et
+/// transformé comme du texte brut.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SubtitleHandler;
+
+/// Flèche qui sépare le début et la fin d'une réplique.
+const CUE_ARROW: &str = "-->";
+
+/// Ligne d'horodatage : `00:00:01,000 --> 00:00:04,000`, avec en WebVTT des réglages
+/// de position après la fin.
+fn is_cue_timing(line: &str) -> bool {
+    let t = line.trim();
+    t.contains(CUE_ARROW) && t.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// Pour chaque ligne, vrai si c'est de la structure (jamais lue ni touchée) :
+/// horodatage, numéro de séquence suivi de son horodatage, première ligne
+/// `WEBVTT`, blocs `STYLE` et `REGION` jusqu'à la ligne vide.
+fn subtitle_structure(lines: &[(&str, &str)]) -> Vec<bool> {
+    let mut structure = vec![false; lines.len()];
+    let mut in_block = false;
+    for (i, (line, _)) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t.is_empty() {
+            in_block = false;
+            continue;
+        }
+        let starts_block = !in_block && (t == "STYLE" || t == "REGION");
+        let next_is_timing = lines
+            .get(i + 1)
+            .is_some_and(|(next, _)| is_cue_timing(next));
+        let is_structure = in_block
+            || starts_block
+            || is_cue_timing(t)
+            || (i == 0 && t == "WEBVTT")
+            || (t.bytes().all(|b| b.is_ascii_digit()) && next_is_timing);
+        if starts_block {
+            in_block = true;
+        }
+        if let Some(s) = structure.get_mut(i) {
+            *s = is_structure;
+        }
+    }
+    structure
+}
+
+impl Handler for SubtitleHandler {
+    fn extensions(&self) -> &'static [&'static str] {
+        &["srt", "vtt"]
+    }
+
+    fn extract(&self, input: &[u8]) -> Result<Extraction, FormatError> {
+        let (s, _) = decode(input)?;
+        let all = lines(&s);
+        let structure = subtitle_structure(&all);
+        let blocks = all
+            .iter()
+            .enumerate()
+            .filter(|(n, (l, _))| {
+                !l.trim().is_empty() && !structure.get(*n).copied().unwrap_or(false)
+            })
+            .map(|(n, (l, _))| TextBlock {
+                text: (*l).to_string(),
+                ctx: ctx(n),
+            })
+            .collect();
+        Ok(Extraction {
+            blocks,
+            ..Default::default()
+        })
+    }
+
+    fn transform(
+        &self,
+        input: &[u8],
+        tr: &dyn TextTransform,
+        _opts: &TransformOptions<'_>,
+    ) -> Result<Output, FormatError> {
+        let (s, enc) = decode(input)?;
+        let all = lines(&s);
+        let structure = subtitle_structure(&all);
+        let mut out = String::with_capacity(s.len());
+        let mut count = 0usize;
+        for (n, (line, eol)) in all.into_iter().enumerate() {
+            if structure.get(n).copied().unwrap_or(false) {
+                out.push_str(line);
+            } else {
+                let reps = tr.replacements(line, &ctx(n));
+                count += reps.len();
+                out.push_str(&anon_core::text::apply_replacements(line, &reps));
+            }
+            out.push_str(eol);
+        }
         finish(input, &out, count, enc)
     }
 }
@@ -560,5 +665,105 @@ mod tests {
             .unwrap();
         assert_eq!(ex.blocks.len(), 2);
         assert_eq!(ex.blocks[0].ctx.role, BlockRole::Body);
+    }
+
+    const SRT: &str = "1\r\n00:00:01,000 --> 00:00:04,000\r\nKaloï : Bonjour à tous.\r\n\r\n2\r\n00:00:05,500 --> 00:00:08,000\r\nMerci Kaloï, 12 points à voir.\r\n";
+
+    #[test]
+    fn srt_keeps_numbers_and_timings_out_of_the_blocks() {
+        let ex = SubtitleHandler.extract(SRT.as_bytes()).unwrap();
+        let texts: Vec<_> = ex.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["Kaloï : Bonjour à tous.", "Merci Kaloï, 12 points à voir."]
+        );
+        assert_eq!(ex.blocks[1].ctx.part, "ligne 7");
+    }
+
+    #[test]
+    fn srt_replaces_the_speaker_and_leaves_timings_untouched() {
+        let out = SubtitleHandler
+            .transform(SRT.as_bytes(), &Upper, &TransformOptions::anonymize())
+            .unwrap();
+        assert_eq!(out.replacements, 2);
+        assert_eq!(
+            String::from_utf8(out.bytes).unwrap(),
+            "1\r\n00:00:01,000 --> 00:00:04,000\r\n[NOM_1] : Bonjour à tous.\r\n\r\n2\r\n00:00:05,500 --> 00:00:08,000\r\nMerci [NOM_1], 12 points à voir.\r\n"
+        );
+    }
+
+    #[test]
+    fn a_value_found_in_a_timing_line_is_never_replaced() {
+        // « 00 » ne figure que dans les horodatages : rien ne change.
+        let out = SubtitleHandler
+            .transform(
+                SRT.as_bytes(),
+                &Swap("00", "[X]"),
+                &TransformOptions::anonymize(),
+            )
+            .unwrap();
+        assert_eq!(out.replacements, 0);
+        assert_eq!(out.bytes, SRT.as_bytes());
+        // « 1 » figure aussi dans un numéro de séquence et dans les horodatages.
+        let out = SubtitleHandler
+            .transform(
+                SRT.as_bytes(),
+                &Swap("1", "[X]"),
+                &TransformOptions::anonymize(),
+            )
+            .unwrap();
+        let text = String::from_utf8(out.bytes).unwrap();
+        assert!(text.contains("00:00:01,000 --> 00:00:04,000"));
+        assert!(text.starts_with("1\r\n"), "numéro de séquence intact");
+        assert!(text.contains("[X]2 points"), "la réplique, elle, change");
+    }
+
+    const VTT: &str = "WEBVTT\n\nSTYLE\n::cue { color: red }\n\nNOTE relu par Kaloï\n\nintro-1\n00:00:01.000 --> 00:00:04.000 align:start\n<v Kaloï>Bonjour</v>\n\n00:05.000 --> 00:08.000\n42\n";
+
+    #[test]
+    fn vtt_reads_the_voice_tag_notes_and_cue_text() {
+        let ex = SubtitleHandler.extract(VTT.as_bytes()).unwrap();
+        let texts: Vec<_> = ex.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "NOTE relu par Kaloï",
+                "intro-1",
+                "<v Kaloï>Bonjour</v>",
+                "42"
+            ]
+        );
+        let out = SubtitleHandler
+            .transform(VTT.as_bytes(), &Upper, &TransformOptions::anonymize())
+            .unwrap();
+        let text = String::from_utf8(out.bytes).unwrap();
+        assert!(text.starts_with("WEBVTT\n\nSTYLE\n::cue { color: red }\n"));
+        assert!(text.contains("NOTE relu par [NOM_1]"));
+        assert!(text.contains("<v [NOM_1]>Bonjour</v>"));
+        assert!(text.contains("00:00:01.000 --> 00:00:04.000 align:start\n"));
+    }
+
+    #[test]
+    fn a_number_that_is_not_a_sequence_number_is_text() {
+        let ex = SubtitleHandler
+            .extract(b"1\n00:00:01,000 --> 00:00:02,000\nOK\n\n42\nCette ligne est seule.\n")
+            .unwrap();
+        let texts: Vec<_> = ex.blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(texts, ["OK", "42", "Cette ligne est seule."]);
+    }
+
+    #[test]
+    fn subtitles_untouched_are_identical_and_extensions_are_found() {
+        let out = SubtitleHandler
+            .transform(
+                SRT.as_bytes(),
+                &Swap("introuvable", "x"),
+                &TransformOptions::anonymize(),
+            )
+            .unwrap();
+        assert_eq!(out.bytes, SRT.as_bytes());
+        assert!(crate::handler_for("srt").is_some());
+        assert!(crate::handler_for(".VTT").is_some());
+        assert!(SubtitleHandler.extract(&[0xFF, 0xFE, 0x41]).is_err());
     }
 }

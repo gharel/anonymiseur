@@ -57,6 +57,7 @@ pub const EXAMPLES: &[ExampleFile] = &[
     example!("contrat-prestation.docx", true),
     example!("courrier-arret-maladie.txt", true),
     example!("courrier-scanne.pdf", true),
+    example!("entretien-equipe.vtt", true),
     example!("export.csv", true),
     example!("facture.pdf", true),
     example!("fiche-liaison-sociale.txt", true),
@@ -69,6 +70,7 @@ pub const EXAMPLES: &[ExampleFile] = &[
     example!("releve-identifiants.txt", true),
     example!("reponse-ia-exemple.md", false),
     example!("report-en.docx", true),
+    example!("reunion-equipe.srt", true),
     example!("support.odp", true),
 ];
 

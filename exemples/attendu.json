@@ -4212,6 +4212,163 @@
       ]
     },
     {
+      "fichier": "reunion-equipe.srt",
+      "langue": "fr",
+      "notes": "Transcription SubRip : numéros de séquence et horodatages à ne jamais détecter, nom du locuteur en tête de ligne (« Jean Dupont : »).",
+      "entites": [
+        {
+          "type": "PERSONNE",
+          "valeur": "Jean Dupont",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "FONCTION",
+          "valeur": "gérant",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "SOCIETE",
+          "valeur": "Nautilus Pacifique SARL",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Hélène Kaloï",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "LIEU",
+          "valeur": "Dumbéa",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Pierre Garnier",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "EMAIL",
+          "valeur": "pierre.garnier@example.org",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "TEL",
+          "valeur": "06 98 76 54 32",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "MONTANT",
+          "valeur": "12 500 000 XPF",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "DATE",
+          "valeur": "31 décembre 2026",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": [
+        "00:01:12,500",
+        "pierre angulaire"
+      ]
+    },
+    {
+      "fichier": "entretien-equipe.vtt",
+      "langue": "fr",
+      "notes": "Transcription WebVTT : en-tête, note, identifiant de séquence, réglages de position, nom du locuteur dans la balise <v …>.",
+      "entites": [
+        {
+          "type": "PERSONNE",
+          "valeur": "Marie-Claire de La Fontaine",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "DATE",
+          "valeur": "14 mars 2026",
+          "profil": "renforce",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "PERSONNE",
+          "valeur": "Martin Lefèvre",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "TEL",
+          "valeur": "07 11 22 33 44",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        },
+        {
+          "type": "EMAIL",
+          "valeur": "martin.lefevre@example.com",
+          "profil": "standard",
+          "ocr": false,
+          "emplacements": [
+            "corps"
+          ]
+        }
+      ],
+      "ne_pas_detecter": [
+        "1.2.3.4",
+        "pierre angulaire"
+      ]
+    },
+    {
       "fichier": "reponse-ia-exemple.md",
       "langue": "fr",
       "notes": "Aucune donnée sensible : sert à tester la restauration (balises correctes, altérées [Personne 1], [PERSONNE\\_1], **[SOCIETE_1]**, [personne_2], inventée [PERSONNE_99], et réécrites, restaurées avec réserve : forme nue PERSONNE_1, [PERSON_2], [COMPANY_1], [PERSONNE_1, PERSONNE_2], [PERSONNE_1 et SOCIETE_2]).",

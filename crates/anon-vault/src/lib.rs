@@ -17,6 +17,7 @@
 //! fait échouer le déchiffrement. Aucun contenu utilisateur n'apparaît dans les erreurs.
 
 pub mod keychain;
+pub mod library;
 mod passphrase;
 pub mod retention;
 
@@ -123,6 +124,8 @@ pub enum VaultError {
     WrongPassword,
     #[error("Ce fichier n'est pas une table de correspondance Anonymiseur.")]
     NotAVault,
+    #[error("Ce fichier n'est pas une bibliothèque de termes Anonymiseur.")]
+    NotALibrary,
     #[error("Version de fichier non prise en charge ({0}).")]
     UnsupportedVersion(u32),
     #[error("Le fichier est corrompu ou tronqué.")]
@@ -237,7 +240,24 @@ pub fn seal(session: &Session, password: &str) -> Result<Vec<u8>, VaultError> {
 
 /// Ouvre un fichier `.anonmap`.
 pub fn open(bytes: &[u8], password: &str) -> Result<Session, VaultError> {
-    let (params, salt, nonce) = parse_header(bytes)?;
+    let plain = open_payload(MAGIC, bytes, password)?;
+    let session: Session =
+        ciborium::from_reader(plain.as_slice()).map_err(|_| VaultError::Corrupt)?;
+    drop(plain);
+    if session.format_version > FORMAT_VERSION {
+        return Err(VaultError::UnsupportedVersion(session.format_version));
+    }
+    Ok(session)
+}
+
+/// Déchiffre l'enveloppe d'un conteneur de marque `magic` : le texte en clair
+/// (CBOR) est rendu tel quel, dans un tampon effacé à sa libération.
+fn open_payload(
+    magic: &[u8; 8],
+    bytes: &[u8],
+    password: &str,
+) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    let (params, salt, nonce) = parse_header_with(magic, bytes)?;
     let argon_params = params.validate()?;
     let header = bytes.get(..HEADER_LEN).ok_or(VaultError::Corrupt)?;
     let body = bytes.get(HEADER_LEN..).ok_or(VaultError::Corrupt)?;
@@ -254,14 +274,7 @@ pub fn open(bytes: &[u8], password: &str) -> Result<Session, VaultError> {
             },
         )
         .map_err(|_| VaultError::WrongPassword)?;
-    let plain = Zeroizing::new(plain);
-    let session: Session =
-        ciborium::from_reader(plain.as_slice()).map_err(|_| VaultError::Corrupt)?;
-    drop(plain);
-    if session.format_version > FORMAT_VERSION {
-        return Err(VaultError::UnsupportedVersion(session.format_version));
-    }
-    Ok(session)
+    Ok(Zeroizing::new(plain))
 }
 
 /// Variante déterministe (sel et nonce fournis), paramètres de production.
@@ -285,7 +298,6 @@ fn seal_params(
     if session.irreversible {
         return Err(VaultError::Irreversible);
     }
-    let argon_params = params.validate()?;
     // Un fichier scellé par ce code est au format de ce code, même quand la session
     // vient d'une clé plus ancienne (reprise d'une table existante).
     let upgraded;
@@ -299,17 +311,31 @@ fn seal_params(
         session
     };
 
-    let mut out = Vec::with_capacity(HEADER_LEN + 1024);
-    out.extend_from_slice(MAGIC);
+    let mut plain = Zeroizing::new(Vec::new());
+    ciborium::into_writer(session, &mut *plain).map_err(|_| VaultError::Crypto)?;
+    seal_payload(MAGIC, plain.as_slice(), password, params, salt, nonce)
+}
+
+/// Chiffre `plain` dans un conteneur de marque `magic` : en-tête (marque,
+/// version, paramètres Argon2id, sel, nonce) puis AES-256-GCM, l'en-tête servant
+/// de données associées.
+fn seal_payload(
+    magic: &[u8; 8],
+    plain: &[u8],
+    password: &str,
+    params: KdfParams,
+    salt: [u8; SALT_LEN],
+    nonce: [u8; NONCE_LEN],
+) -> Result<Vec<u8>, VaultError> {
+    let argon_params = params.validate()?;
+    let mut out = Vec::with_capacity(HEADER_LEN + plain.len() + TAG_LEN);
+    out.extend_from_slice(magic);
     out.push(CONTAINER_VERSION);
     out.extend_from_slice(&params.memory_kib.to_le_bytes());
     out.extend_from_slice(&params.iterations.to_le_bytes());
     out.push(params.parallelism);
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
-
-    let mut plain = Zeroizing::new(Vec::new());
-    ciborium::into_writer(session, &mut *plain).map_err(|_| VaultError::Crypto)?;
 
     let key = derive_key(password, &salt, argon_params)?;
     let cipher = Aes256Gcm::new_from_slice(key.as_slice()).map_err(|_| VaultError::Crypto)?;
@@ -318,12 +344,11 @@ fn seal_params(
         .encrypt(
             &Nonce::from(nonce),
             Payload {
-                msg: plain.as_slice(),
+                msg: plain,
                 aad: &out,
             },
         )
         .map_err(|_| VaultError::Crypto)?;
-    drop(plain);
     out.extend_from_slice(&body);
     Ok(out)
 }
@@ -346,17 +371,25 @@ fn derive_key(
 }
 
 fn parse_header(bytes: &[u8]) -> Result<(KdfParams, [u8; SALT_LEN], [u8; NONCE_LEN]), VaultError> {
-    if bytes.get(..MAGIC.len()) != Some(MAGIC.as_slice()) {
+    parse_header_with(MAGIC, bytes)
+}
+
+/// En-tête d'un conteneur de marque `magic` ; `NotAVault` si la marque diffère.
+fn parse_header_with(
+    magic: &[u8; 8],
+    bytes: &[u8],
+) -> Result<(KdfParams, [u8; SALT_LEN], [u8; NONCE_LEN]), VaultError> {
+    if bytes.get(..magic.len()) != Some(magic.as_slice()) {
         return Err(VaultError::NotAVault);
     }
-    let version = *bytes.get(MAGIC.len()).ok_or(VaultError::Corrupt)?;
+    let version = *bytes.get(magic.len()).ok_or(VaultError::Corrupt)?;
     if version != CONTAINER_VERSION {
         return Err(VaultError::UnsupportedVersion(u32::from(version)));
     }
     if bytes.len() < HEADER_LEN + TAG_LEN {
         return Err(VaultError::Corrupt);
     }
-    let mut pos = MAGIC.len() + 1;
+    let mut pos = magic.len() + 1;
     let memory_kib = u32::from_le_bytes(take(bytes, &mut pos)?);
     let iterations = u32::from_le_bytes(take(bytes, &mut pos)?);
     let [parallelism] = take::<1>(bytes, &mut pos)?;

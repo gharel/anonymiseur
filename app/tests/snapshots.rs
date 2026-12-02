@@ -747,7 +747,7 @@ fn parcours_complet_au_clavier() {
     assert!(!h.state().palette.open);
     assert_eq!(h.state().workspace.screen, Screen::Folder);
     assert_eq!(h.state().workspace.step, Step::Verify);
-    assert_eq!(h.state().anonymize.files.len(), 20);
+    assert_eq!(h.state().anonymize.files.len(), 22);
     let checked = h.state().anonymize.selected_count();
     assert!(checked > 10);
 
@@ -1364,7 +1364,7 @@ fn bouton_exemples_reutilise_le_meme_dossier() {
     h.get_by_label("Essayer avec des exemples").click();
     h.run();
     let files = h.state().anonymize.files.clone();
-    assert_eq!(files.len(), 20, "documents d'exemple seulement");
+    assert_eq!(files.len(), 22, "documents d'exemple seulement");
     assert!(files.iter().all(|f| f.path.starts_with(&dir)));
     assert!(
         files
@@ -1385,7 +1385,7 @@ fn bouton_exemples_reutilise_le_meme_dossier() {
     h.run();
     h.get_by_label("Essayer avec des exemples").click();
     h.run();
-    assert_eq!(h.state().anonymize.files.len(), 20);
+    assert_eq!(h.state().anonymize.files.len(), 22);
     assert_eq!(
         std::fs::read_to_string(dir.join("notes.txt")).unwrap(),
         "modifié"
@@ -4257,6 +4257,56 @@ fn vocabulary_screens() -> Vec<(String, Setup, Option<Act>)> {
         }),
         None,
     );
+    // Écrans du lot 9 : bibliothèque de termes (conservée, fermée, avec une copie
+    // exportée et une importation), « À propos », sur l'accueil : le plafond ne
+    // compte que leurs propres contrôles. La fenêtre « Conserver cette liste
+    // pour les prochaines fois ? » n'y est pas : son bouton « Seulement pour cette
+    // session » est le libellé voulu par le plan, avec un mot réservé.
+    add(
+        "bibliothèque de termes",
+        Box::new(|app: &mut AnonApp| {
+            library_screen(app, Persistence::Stored);
+        }),
+        None,
+    );
+    add(
+        "bibliothèque de termes, fermée",
+        Box::new(|app: &mut AnonApp| {
+            library_screen(app, Persistence::Locked);
+        }),
+        None,
+    );
+    add(
+        "bibliothèque de termes, copie exportée",
+        Box::new(|app: &mut AnonApp| {
+            library_screen(app, Persistence::Stored);
+            app.library.exported = Some(Exported {
+                phrase: PHRASE.into(),
+                file: LIBRARY_FILE_NAME.into(),
+            });
+        }),
+        None,
+    );
+    add(
+        "bibliothèque de termes, importation",
+        Box::new(|app: &mut AnonApp| {
+            library_screen(app, Persistence::Stored);
+            app.library.import = Some(ImportDraft {
+                path: PathBuf::from("C:/Partage").join(LIBRARY_FILE_NAME),
+                file: LIBRARY_FILE_NAME.into(),
+                phrase: String::new(),
+                error: None,
+            });
+        }),
+        None,
+    );
+    add(
+        "à propos",
+        Box::new(|app: &mut AnonApp| {
+            app.about_open = true;
+        }),
+        None,
+    );
     out
 }
 
@@ -4868,23 +4918,31 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// texte exact qui sera copié » remplacent « Copier l'explication pour
 /// l'IA », plan 7.1 et 7.7) ; +1 sur la clé à ouvrir (« Annuler » de
 /// l'en-tête a sa place, grisé, dès qu'un dossier est ouvert, plan 7.9).
+///
+/// Lot 9 : +1 sur « vérifier, vue tableau » et « vérifier, tableau » (le bouton
+/// « Ouvrir la bibliothèque de termes » de la carte « Masquées dans tous les
+/// dossiers », seule porte d'entrée du panneau depuis Vérifier, plan 9.1) ; +1 sur
+/// « raccourcis » (le lien « À propos d'Anonymiseur », plan 9.6). Les cinq écrans
+/// nouveaux (panneau de la bibliothèque dans ses quatre états, « À propos ») se
+/// comptent sur l'accueil, qui en fait 10 : le panneau ajoute de 8 à 12 contrôles
+/// (les termes retirables en font la différence), « À propos » 3.
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 10),
     ("vérifier", 24),
     ("vérifier, images", 21),
-    ("vérifier, vue tableau", 32),
+    ("vérifier, vue tableau", 33),
     ("bilan", 15),
     ("envoyer", 26),
     ("envoyé", 16),
     ("réponse", 18),
     ("clé à ouvrir", 16),
     ("palette", 24),
-    ("raccourcis", 11),
+    ("raccourcis", 12),
     ("bilan, tableau", 18),
     ("envoyer sans clé", 14),
     ("envoyé sans clé", 16),
     ("réponse, clé expirée", 19),
-    ("vérifier, tableau", 32),
+    ("vérifier, tableau", 33),
     ("vérifier, sélection", 27),
     ("vérifier, listes dépliées", 23),
     ("bilan, corrigé", 15),
@@ -4901,6 +4959,11 @@ const BUDGET: &[(&str, usize)] = &[
     ("bilan, panneau du destinataire", 25),
     ("vérifier, aperçu", 22),
     ("accueil, objectif anonymiser", 10),
+    ("bibliothèque de termes", 18),
+    ("bibliothèque de termes, fermée", 21),
+    ("bibliothèque de termes, copie exportée", 20),
+    ("bibliothèque de termes, importation", 22),
+    ("à propos", 13),
 ];
 
 /// Rôles qui comptent comme des contrôles interactifs.
@@ -5393,7 +5456,9 @@ fn express_preview_interrupteur() {
 
 use anonymiseur::ui::app::{TAGGED_PASTE_DOCUMENT, TAGGED_PASTE_RESTORE, tagged_paste_question};
 use anonymiseur::ui::screens::UNVERIFIED_ACTION;
-use anonymiseur::ui::screens::review::{NEXT_FOLDERS_HINT, NEXT_VALUE, PREVIOUS_VALUE, UNFOLD};
+use anonymiseur::ui::screens::review::{
+    NEXT_FOLDERS_HINT, NEXT_FOLDERS_SESSION_HINT, NEXT_VALUE, PREVIOUS_VALUE, UNFOLD,
+};
 
 /// Libellé d'un nœud (texte lu par les lecteurs d'écran).
 fn node_text(n: &egui_kittest::Node<'_>) -> String {
@@ -5654,9 +5719,15 @@ fn accueil_texte_a_balises() {
 #[test]
 fn liste_toujours_masquer_reprise_dans_le_dossier_suivant() {
     let _rendu = rendu();
+    // Lot 9 : la bibliothèque de termes conserve la liste ; « jusqu'à la
+    // fermeture de l'application » ne s'ajoute que pour « Seulement pour cette session ».
     assert_eq!(
         NEXT_FOLDERS_HINT,
-        "Le masque partout et le cherche aussi dans les prochains dossiers, jusqu'à la fermeture de l'application"
+        "Le masque partout, maintenant et dans les prochains dossiers"
+    );
+    assert_eq!(
+        NEXT_FOLDERS_SESSION_HINT,
+        "Le masque partout, maintenant et dans les prochains dossiers, jusqu'à la fermeture de l'application"
     );
     let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
     h.run();
@@ -6556,4 +6627,672 @@ fn home_with_resumable_folder() {
         analyze(app);
         app.workspace.home();
     });
+}
+
+// --- Bibliothèque de termes, À propos, édition Lite (lot 9) ---------------------
+
+use anon_vault::library::{LIBRARY_FILE_NAME, LIBRARY_KEY_ID, Library, open_library};
+use anonymiseur::ui::app::{
+    ABOUT_TITLE, ASK_SESSION, ASK_TEXT, ASK_TITLE, COPY_LINK, COPY_PHRASE, EXPORT, IMPORT,
+    LIBRARY_TITLE, LINK_COPIED, LITE_PILL, LITE_TIP, MERGE, PHRASE_COPIED, RELEASES_URL,
+    SEE_RELEASES, UNLOCK, edition, version_line,
+};
+use anonymiseur::ui::screens::verify::always_card_text;
+use anonymiseur::ui::state::library::{Exported, ImportDraft, Persistence};
+use std::path::Path;
+
+/// Panneau de la bibliothèque ouvert sur des listes d'exemple, sans fichier : l'état
+/// `persistence` et un emplacement affiché, rien n'est écrit.
+fn library_screen(app: &mut AnonApp, persistence: Persistence) {
+    app.anonymize.always = vec![
+        ("Projet Nautilus".to_owned(), EntityKind::Societe),
+        ("Anse Vata".to_owned(), EntityKind::Lieu),
+    ];
+    app.anonymize.never = vec!["Bonjour".to_owned(), "Hélène".to_owned()];
+    app.library.persistence = persistence;
+    app.library.path = Some(PathBuf::from("C:/Documents/Anonymiseur").join(LIBRARY_FILE_NAME));
+    app.library.open = true;
+}
+
+/// Nom accessible du bouton « Conserver » de la fenêtre de proposition.
+const CONSERVER: &str = "Conserver la bibliothèque de termes";
+
+/// Fichier de bibliothèque propre au test, dans un dossier « Anonymiseur »
+/// temporaire : jamais le vrai dossier Documents. Le trousseau de l'application
+/// est en mémoire dans les tests : jamais le vrai trousseau.
+fn library_file(tag: &str) -> PathBuf {
+    out_dir(&format!("bibliotheque-{tag}"))
+        .join("Anonymiseur")
+        .join(LIBRARY_FILE_NAME)
+}
+
+fn library_platform(path: &Path) -> NullPlatform {
+    NullPlatform {
+        library: Some(path.to_path_buf()),
+        ..NullPlatform::default()
+    }
+}
+
+fn library_app(path: &Path, setup: impl FnOnce(&mut AnonApp)) -> Harness<'static, AnonApp> {
+    library_app_with(1280.0, 800.0, library_platform(path), setup)
+}
+
+fn library_app_with(
+    width: f32,
+    height: f32,
+    platform: NullPlatform,
+    setup: impl FnOnce(&mut AnonApp),
+) -> Harness<'static, AnonApp> {
+    app_with(width, height, platform, |a| {
+        setup(a);
+        neutralize_paths(a);
+    })
+}
+
+/// Ajoute un terme à « Toujours masquer » comme le fait la carte de Vérifier,
+/// sans analyse affichée (rien à relancer).
+fn add_always(h: &mut Harness<'static, AnonApp>, term: &str, kind: EntityKind) {
+    let st = &mut h.state_mut().anonymize;
+    st.always_term = term.to_owned();
+    st.always_kind = kind;
+    st.add_always().unwrap();
+    h.run();
+}
+
+fn add_never(h: &mut Harness<'static, AnonApp>, term: &str) {
+    h.state_mut().anonymize.never.push(term.to_owned());
+    h.run();
+}
+
+fn has_text(h: &Harness<'_, AnonApp>, text: &str) -> bool {
+    all_texts(h).iter().any(|t| t == text)
+}
+
+fn toast_texts(h: &Harness<'_, AnonApp>) -> String {
+    h.state().toasts.texts().join(" | ")
+}
+
+fn stored_phrase(h: &Harness<'_, AnonApp>) -> String {
+    h.state()
+        .keychain()
+        .unwrap()
+        .recall(LIBRARY_KEY_ID)
+        .unwrap()
+        .unwrap()
+        .as_str()
+        .to_owned()
+}
+
+fn on_disk(path: &Path, phrase: &str) -> Library {
+    open_library(&std::fs::read(path).unwrap(), phrase).unwrap()
+}
+
+/// Bibliothèque conservée avec deux termes « Toujours masquer » et deux valeurs
+/// « Ne jamais masquer » : le parcours de l'utilisateur, jusqu'à « Conserver ».
+fn kept_library(h: &mut Harness<'static, AnonApp>) {
+    add_always(h, "Projet Nautilus", EntityKind::Societe);
+    assert!(h.state().library.asking, "première valeur : la proposition");
+    h.get_by_label(CONSERVER).click();
+    h.run();
+    assert_eq!(h.state().library.persistence, Persistence::Stored);
+    add_always(h, "Anse Vata", EntityKind::Lieu);
+    add_never(h, "Bonjour");
+    add_never(h, "Hélène");
+}
+
+#[test]
+fn bibliotheque_proposee_a_la_premiere_valeur_puis_conservee() {
+    let _rendu = rendu();
+    let path = library_file("proposition");
+    let mut h = library_app(&path, |_| {});
+    h.run();
+    assert!(
+        !h.state().library.asking && !path.exists(),
+        "rien à proposer d'abord"
+    );
+    add_always(&mut h, "Projet Nautilus", EntityKind::Societe);
+    assert!(h.state().library.asking);
+    assert!(has_text(&h, ASK_TITLE) && has_text(&h, ASK_TEXT));
+    assert!(!path.exists(), "rien n'est écrit avant la réponse");
+    shot(&mut h, "bibliotheque_1_proposition");
+
+    h.get_by_label(CONSERVER).click();
+    h.run();
+    assert_eq!(h.state().library.persistence, Persistence::Stored);
+    assert!(!h.state().library.asking && path.exists());
+    assert!(
+        toast_texts(&h).contains("Bibliothèque conservée"),
+        "{}",
+        toast_texts(&h)
+    );
+    // Le fichier est chiffré, avec la phrase rangée dans le trousseau.
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("Nautilus"));
+    let phrase = stored_phrase(&h);
+    assert_eq!(
+        on_disk(&path, &phrase).always_terms(),
+        vec![("Projet Nautilus".to_owned(), EntityKind::Societe)]
+    );
+    // Chaque modification réécrit le fichier, sans fichier temporaire à côté.
+    add_never(&mut h, "Bonjour");
+    assert!(!h.state().library.asking, "une seule proposition");
+    assert_eq!(
+        on_disk(&path, &phrase).never_terms(),
+        vec!["Bonjour".to_owned()]
+    );
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+    // Retirer un terme (ici par « Annuler ») réécrit aussi.
+    h.state_mut().anonymize.always.clear();
+    h.run();
+    assert!(on_disk(&path, &phrase).always.is_empty());
+}
+
+#[test]
+fn seulement_pour_cette_session_ne_garde_rien_sur_le_disque() {
+    let _rendu = rendu();
+    let path = library_file("session");
+    // Carte « Masquées dans tous les dossiers » : sans choix, rien sur la fermeture.
+    let mut h = library_app_with(1280.0, 2400.0, library_platform(&path), |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.review.mode = VerifyMode::Table;
+    });
+    h.run();
+    assert!(has_text(&h, &always_card_text(false)));
+    assert!(!always_card_text(false).contains("fermeture"));
+    h.state_mut().anonymize.always_term = "Pacifique".into();
+    h.get_by_label("Ajouter à la liste").click();
+    h.run();
+    assert!(h.state().library.asking);
+    h.get_by_label(ASK_SESSION).click();
+    h.run();
+    assert_eq!(h.state().library.persistence, Persistence::SessionOnly);
+    assert!(!h.state().library.asking && !path.exists());
+    assert!(
+        h.state()
+            .keychain()
+            .unwrap()
+            .recall(LIBRARY_KEY_ID)
+            .unwrap()
+            .is_none()
+    );
+    // Choisi : la carte dit « jusqu'à la fermeture de l'application ».
+    assert!(has_text(&h, &always_card_text(true)));
+    assert!(always_card_text(true).contains("jusqu'à la fermeture de l'application"));
+    // La question ne revient pas.
+    h.state_mut().anonymize.always_term = "Corail".into();
+    h.get_by_label("Ajouter à la liste").click();
+    h.run();
+    assert!(!h.state().library.asking && !path.exists());
+
+    // Échap ne conserve rien non plus.
+    let path = library_file("echap");
+    let mut h = library_app(&path, |_| {});
+    h.run();
+    add_always(&mut h, "Projet Nautilus", EntityKind::Societe);
+    assert!(h.state().library.asking);
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().library.persistence, Persistence::SessionOnly);
+    assert!(!h.state().library.asking && !path.exists());
+}
+
+#[test]
+fn bibliotheque_rechargee_en_silence_au_demarrage() {
+    let _rendu = rendu();
+    let path = library_file("redemarrage");
+    let mut h = library_app(&path, |_| {});
+    h.run();
+    kept_library(&mut h);
+    let phrase = stored_phrase(&h);
+    let always = h.state().anonymize.always.clone();
+    let never = h.state().anonymize.never.clone();
+    assert_eq!(always.len(), 2);
+    assert_eq!(never.len(), 2);
+    drop(h);
+
+    // Nouvelle application : la phrase est dans le trousseau, la bibliothèque s'ouvre
+    // sans fenêtre.
+    let mut next = library_app(&path, |app| {
+        app.keychain()
+            .unwrap()
+            .remember(LIBRARY_KEY_ID, &phrase)
+            .unwrap();
+        app.library_startup();
+    });
+    next.run();
+    assert_eq!(next.state().library.persistence, Persistence::Stored);
+    assert_eq!(next.state().anonymize.always, always);
+    assert_eq!(next.state().anonymize.never, never);
+    assert!(!next.state().library.asking && !next.state().library.open);
+    // Les listes alignées : rien n'est réécrit (mêmes octets).
+    let before = std::fs::read(&path).unwrap();
+    next.run();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn bibliotheque_fermee_sans_phrase_reste_intacte_puis_s_ouvre() {
+    let _rendu = rendu();
+    let path = library_file("fermee");
+    let mut h = library_app(&path, |_| {});
+    h.run();
+    kept_library(&mut h);
+    let phrase = stored_phrase(&h);
+    drop(h);
+    let before = std::fs::read(&path).unwrap();
+
+    // Un autre ordinateur : le fichier est là, la phrase n'est pas dans le trousseau.
+    let mut h = library_app(&path, |app| app.library_startup());
+    h.run();
+    assert_eq!(h.state().library.persistence, Persistence::Locked);
+    assert!(
+        h.state().anonymize.always.is_empty(),
+        "aucune fenêtre, listes vides"
+    );
+    assert!(!h.state().library.asking);
+    // Un terme ajouté pendant que la bibliothèque est fermée ne la remplace pas.
+    add_always(&mut h, "Corail", EntityKind::Lieu);
+    assert!(!h.state().library.asking);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // Le panneau propose de l'ouvrir avec sa phrase.
+    h.state_mut().library.open = true;
+    h.run();
+    assert!(has_text(
+        &h,
+        "La bibliothèque enregistrée est fermée : sa phrase de passe n'est pas dans le trousseau de cet ordinateur."
+    ));
+    shot(&mut h, "bibliotheque_5_fermee");
+    // Mauvaise phrase : refusée, rien ne change.
+    h.state_mut().library.unlock_phrase = "mauvaise-phrase".into();
+    h.get_by_label(UNLOCK).click();
+    h.run();
+    assert!(
+        has_text(
+            &h,
+            "Phrase de passe incorrecte. Vérifiez les majuscules et les tirets."
+        ),
+        "{:?}",
+        all_texts(&h)
+    );
+    assert_eq!(h.state().library.persistence, Persistence::Locked);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // Bonne phrase : les termes du fichier et ceux de la session sont réunis.
+    h.state_mut().library.unlock_phrase = phrase.clone();
+    h.get_by_label(UNLOCK).click();
+    h.run();
+    assert_eq!(h.state().library.persistence, Persistence::Stored);
+    assert_eq!(h.state().anonymize.always.len(), 3);
+    assert_eq!(h.state().anonymize.never.len(), 2);
+    assert_eq!(on_disk(&path, &phrase).always.len(), 3);
+    assert_eq!(
+        stored_phrase(&h),
+        phrase,
+        "phrase retenue sur cet ordinateur"
+    );
+    assert!(
+        toast_texts(&h).contains("Bibliothèque ouverte"),
+        "{}",
+        toast_texts(&h)
+    );
+}
+
+#[test]
+fn panneau_de_la_bibliotheque_listes_emplacement_et_suppression() {
+    let _rendu = rendu();
+    let path = library_file("panneau");
+    let mut h = library_app(&path, |_| {});
+    h.run();
+    kept_library(&mut h);
+    let phrase = stored_phrase(&h);
+    h.state_mut().library.open = true;
+    h.run();
+    assert!(has_text(&h, LIBRARY_TITLE));
+    assert!(has_text(&h, "Conservée et chiffrée sur cet ordinateur."));
+    h.get_by_label_contains("Emplacement : Documents › Anonymiseur › Bibliothèque.anonlib");
+    for term in ["Projet Nautilus", "Anse Vata", "Bonjour", "Hélène"] {
+        assert!(has_text(&h, term), "{term}");
+    }
+    shot(&mut h, "bibliotheque_2_panneau");
+    h.state_mut().prefs.theme = ThemeChoice::Dark;
+    h.run();
+    shot(&mut h, "bibliotheque_2_panneau_sombre");
+    h.state_mut().prefs.theme = ThemeChoice::Light;
+    h.run();
+
+    // Retirer un terme de chaque liste : l'application et le fichier suivent.
+    h.get_by_label("Retirer Anse Vata de Toujours masquer")
+        .click();
+    h.run();
+    assert_eq!(
+        h.state().anonymize.always,
+        vec![("Projet Nautilus".to_owned(), EntityKind::Societe)]
+    );
+    h.get_by_label("Retirer Bonjour de Ne jamais masquer")
+        .click();
+    h.run();
+    assert_eq!(h.state().anonymize.never, vec!["Hélène".to_owned()]);
+    let lib = on_disk(&path, &phrase);
+    assert_eq!(lib.always_terms(), h.state().anonymize.always);
+    assert_eq!(lib.never_terms(), h.state().anonymize.never);
+    assert!(!has_text(&h, "Anse Vata") && !has_text(&h, "Bonjour"));
+    // Échap ferme le panneau.
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().library.open);
+}
+
+#[test]
+fn exporter_pour_un_collegue_puis_importer_et_fusionner() {
+    let _rendu = rendu();
+    let path = library_file("partage");
+    let export_dir = out_dir("bibliotheque-export");
+    let mut platform = library_platform(&path);
+    platform.save_to = Some(export_dir.clone());
+    // Fenêtre haute : le panneau montre d'un coup la copie exportée et l'importation.
+    let mut h = library_app_with(1280.0, 1600.0, platform, |_| {});
+    h.run();
+    kept_library(&mut h);
+    let own_phrase = stored_phrase(&h);
+    h.state_mut().library.open = true;
+    h.run();
+
+    // Export : une copie, avec une phrase neuve, montrée une fois.
+    h.get_by_label(EXPORT).click();
+    h.run();
+    let copy = export_dir.join(LIBRARY_FILE_NAME);
+    assert!(copy.exists());
+    let phrase = h.state().library.exported.as_ref().unwrap().phrase.clone();
+    assert_ne!(phrase, own_phrase, "la phrase personnelle ne sort pas");
+    assert_eq!(on_disk(&copy, &phrase).always.len(), 2);
+    assert!(open_library(&std::fs::read(&copy).unwrap(), &own_phrase).is_err());
+    assert!(has_text(&h, &phrase));
+    assert!(has_text(&h, anonymiseur::ui::app::EXPORT_ADVICE));
+    h.get_by_label(COPY_PHRASE).click();
+    h.run();
+    assert!(
+        toast_texts(&h).contains(PHRASE_COPIED),
+        "{}",
+        toast_texts(&h)
+    );
+    // Phrase fixe pour l'instantané (celle de l'export change à chaque fois).
+    h.state_mut().library.exported = Some(Exported {
+        phrase: PHRASE.into(),
+        file: LIBRARY_FILE_NAME.into(),
+    });
+    h.run();
+    shot(&mut h, "bibliotheque_3_export");
+    h.get_by_label("Terminé").click();
+    h.run();
+    assert!(h.state().library.exported.is_none());
+    assert!(!has_text(&h, PHRASE), "la phrase n'est plus affichée");
+
+    // Import chez un collègue : ses propres listes, fusion sans doublon.
+    let other_path = library_file("collegue");
+    let mut platform = library_platform(&other_path);
+    platform.library_to_import = Some(copy.clone());
+    let mut other = library_app_with(1280.0, 1600.0, platform, |app| {
+        app.library.session_only();
+        app.anonymize.always = vec![
+            ("projet nautilus".to_owned(), EntityKind::Societe),
+            ("Koné".to_owned(), EntityKind::Lieu),
+        ];
+        app.anonymize.never = vec!["Merci".to_owned()];
+    });
+    other.state_mut().library.open = true;
+    other.run();
+    other.get_by_label(IMPORT).click();
+    other.run();
+    assert!(has_text(
+        &other,
+        &format!("Fichier choisi : {LIBRARY_FILE_NAME}")
+    ));
+    // Mauvaise phrase : message, rien n'est fusionné.
+    other.state_mut().library.import.as_mut().unwrap().phrase = "mauvaise".into();
+    other.get_by_label(MERGE).click();
+    other.run();
+    assert!(has_text(
+        &other,
+        "Phrase de passe incorrecte. Vérifiez les majuscules et les tirets."
+    ));
+    assert_eq!(other.state().anonymize.always.len(), 2);
+    shot(&mut other, "bibliotheque_4_import");
+    other.state_mut().library.import.as_mut().unwrap().phrase = phrase.clone();
+    other.get_by_label(MERGE).click();
+    other.run();
+    assert!(other.state().library.import.is_none());
+    // Projet Nautilus existait déjà (casse ignorée) ; Anse Vata, Bonjour et Hélène arrivent.
+    assert_eq!(other.state().anonymize.always.len(), 3);
+    assert_eq!(other.state().anonymize.never.len(), 3);
+    assert!(
+        toast_texts(&other).contains("3 termes ajoutés"),
+        "{}",
+        toast_texts(&other)
+    );
+    // Fichier qui n'est pas une bibliothèque : une clé.
+    let dir = out_dir("bibliotheque-import-cle");
+    let key = dir.join("cle.anonmap");
+    std::fs::write(&key, anon_vault::seal(&Session::new(), "x").unwrap()).unwrap();
+    let mut platform = library_platform(&library_file("collegue-2"));
+    platform.library_to_import = Some(key);
+    let mut third = library_app_with(1280.0, 800.0, platform, |_| {});
+    third.state_mut().library.open = true;
+    third.run();
+    third.get_by_label(IMPORT).click();
+    third.run();
+    third.state_mut().library.import.as_mut().unwrap().phrase = "x".into();
+    third.get_by_label(MERGE).click();
+    third.run();
+    assert!(has_text(
+        &third,
+        "Ce fichier n'est pas une bibliothèque de termes Anonymiseur."
+    ));
+    // Trois applications dans le même test : leurs instantanés se règlent ensemble.
+    let mut results = SnapshotResults::new();
+    results.extend_harness(&mut h);
+    results.extend_harness(&mut other);
+    results.extend_harness(&mut third);
+    results.unwrap();
+}
+
+#[test]
+fn changer_l_emplacement_de_la_bibliotheque() {
+    let _rendu = rendu();
+    let path = library_file("deplacement");
+    let target = out_dir("bibliotheque-nouvel-emplacement");
+    let mut platform = library_platform(&path);
+    platform.folder = Some(target.clone());
+    let mut h = library_app_with(1280.0, 800.0, platform, |_| {});
+    h.run();
+    kept_library(&mut h);
+    let phrase = stored_phrase(&h);
+    h.state_mut().library.open = true;
+    h.run();
+    h.get_by_label("Changer l'emplacement").click();
+    h.run();
+    let moved = target.join(LIBRARY_FILE_NAME);
+    assert!(moved.exists() && !path.exists());
+    assert_eq!(on_disk(&moved, &phrase).always.len(), 2);
+    assert_eq!(
+        h.state().prefs.library_path.as_deref(),
+        Some(moved.as_path())
+    );
+    h.get_by_label_contains(
+        "Emplacement : dossier « anonymiseur-instantanes-bibliotheque-nouvel-emplacement »",
+    );
+    // Une modification suivante est écrite au nouvel endroit.
+    add_never(&mut h, "Merci");
+    assert_eq!(on_disk(&moved, &phrase).never.len(), 3);
+    // Au démarrage suivant, l'emplacement des préférences prime sur l'emplacement habituel.
+    let prefs_path = moved.clone();
+    let mut next = library_app(&library_file("autre-emplacement"), |app| {
+        app.prefs.library_path = Some(prefs_path);
+        app.keychain()
+            .unwrap()
+            .remember(LIBRARY_KEY_ID, &phrase)
+            .unwrap();
+        app.library_startup();
+    });
+    next.run();
+    assert_eq!(next.state().library.persistence, Persistence::Stored);
+    assert_eq!(next.state().anonymize.never.len(), 3);
+    let mut results = SnapshotResults::new();
+    results.extend_harness(&mut h);
+    results.extend_harness(&mut next);
+    results.unwrap();
+}
+
+#[test]
+fn palette_ouvre_la_bibliotheque_et_a_propos() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    h.run();
+    h.event(egui::Event::Text("bibliothèque".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().library.open && !h.state().palette.open);
+    assert!(has_text(&h, LIBRARY_TITLE));
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().library.open);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    h.run();
+    h.event(egui::Event::Text("propos".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().about_open && !h.state().palette.open);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().about_open);
+    // La carte « Masquées dans tous les dossiers » mène aussi au panneau.
+    let mut h = library_app_with(1280.0, 2400.0, NullPlatform::default(), |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.review.mode = VerifyMode::Table;
+    });
+    h.run();
+    h.get_by_label(anonymiseur::ui::app::OPEN_LIBRARY).click();
+    h.run();
+    assert!(h.state().library.open);
+}
+
+/// Commandes de la sortie de la dernière image : liens ouverts, textes copiés.
+fn output_commands(h: &Harness<'_, AnonApp>) -> Vec<egui::OutputCommand> {
+    h.output().platform_output.commands.clone()
+}
+
+#[test]
+fn a_propos_version_edition_licence_limites_et_publications() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    // Le lien du panneau des raccourcis (F1).
+    h.key_press(Key::F1);
+    h.run();
+    assert!(h.state().show_shortcuts);
+    h.get_by_label(ABOUT_TITLE).click();
+    h.run();
+    assert!(h.state().about_open && !h.state().show_shortcuts);
+    assert!(has_text(&h, &version_line()));
+    assert!(version_line().starts_with(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
+    assert!(version_line().ends_with(&format!("édition {}", edition())));
+    assert!(has_text(&h, "Licence AGPL-3.0. Fait par Skazy Formation."));
+    for limit in anonymiseur::ui::app::KNOWN_LIMITS {
+        assert!(has_text(&h, limit), "{limit}");
+    }
+    shot(&mut h, "a_propos_1");
+    h.state_mut().prefs.theme = ThemeChoice::Dark;
+    h.run();
+    shot(&mut h, "a_propos_1_sombre");
+    h.state_mut().prefs.theme = ThemeChoice::Light;
+    h.run();
+
+    // « Voir les publications » : ouvre l'adresse dans le navigateur, à la demande.
+    assert_eq!(
+        RELEASES_URL,
+        "https://github.com/gharel/anonymiseur/releases"
+    );
+    h.get_by_label(SEE_RELEASES).click();
+    h.step();
+    assert!(
+        output_commands(&h)
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::OpenUrl(u) if u.url == RELEASES_URL)),
+        "{:?}",
+        output_commands(&h)
+    );
+    // « Copier le lien ».
+    h.get_by_label(COPY_LINK).click();
+    h.step();
+    assert!(
+        output_commands(&h)
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t == RELEASES_URL)),
+        "{:?}",
+        output_commands(&h)
+    );
+    h.run();
+    assert!(toast_texts(&h).contains(LINK_COPIED), "{}", toast_texts(&h));
+    h.get_by_label("Fermer").click();
+    h.run();
+    assert!(!h.state().about_open);
+}
+
+#[test]
+fn pastille_lite_dans_l_en_tete_sans_decaler_les_etapes() {
+    let _rendu = rendu();
+    let lite = cfg!(not(feature = "ia"));
+    assert_eq!(edition(), if lite { "Lite" } else { "complète" });
+    for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
+        let mut h = app(w, hh, |app| analyze_these(app, &["notes.txt"]));
+        h.run();
+        let pill_label = LITE_PILL.to_uppercase();
+        let pill = h.query_by_label(&pill_label).map(|n| n.rect());
+        assert_eq!(pill.is_some(), lite, "pastille « Lite » à {w} × {hh}");
+        let bar = |h: &Harness<'_, AnonApp>| -> Vec<egui::Rect> {
+            ["Vérifier", "Bilan", "Envoyer", "Réponse"]
+                .iter()
+                .map(|l| step_tab(h, l).rect())
+                .collect()
+        };
+        let verify = bar(&h);
+        // Avec la pastille, les étapes restent après elle, avant « Annuler », et
+        // gardent leur place d'un écran à l'autre (plan 7.9 : la pastille est là dès
+        // la première image, elle ne les pousse pas quand le moteur finit de charger).
+        if let Some(r) = pill {
+            assert!(r.min.x > 100.0, "après le logo : {r:?}");
+            assert!(r.max.x <= verify[0].min.x, "avant les étapes : {r:?}");
+        }
+        let undo = h.get_by_label("Annuler").rect();
+        assert!(
+            verify[3].max.x <= undo.min.x,
+            "les étapes ne passent pas sous les boutons"
+        );
+        for step in [Step::Bilan, Step::Send, Step::Response] {
+            h.state_mut().workspace.enter(step);
+            h.run();
+            // La pastille de l'étape en cours est plus large : on compare les centres.
+            for (now, before) in bar(&h).iter().zip(&verify) {
+                assert!(
+                    (now.center().x - before.center().x).abs() <= 1.0,
+                    "{w} × {hh} : les étapes bougent à {step:?}"
+                );
+            }
+        }
+    }
+    if lite {
+        let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+        h.run();
+        hover_label(&mut h, &LITE_PILL.to_uppercase());
+        assert!(has_text(&h, LITE_TIP));
+        assert_eq!(
+            LITE_TIP,
+            "Édition Lite : les noms de personnes et de sociétés sont repérés avec moins de fiabilité. Relisez avec soin."
+        );
+    }
 }

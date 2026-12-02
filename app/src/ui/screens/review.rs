@@ -82,10 +82,11 @@ pub const INSTRUCTION_ABOVE: &str =
     "Les valeurs grises seront masquées. Décidez des jaunes ci-dessus.";
 /// Interligne de l'extrait autour de la valeur à décider.
 const EXCERPT_LINE_HEIGHT: f32 = 22.0;
-/// Infobulle de « Masquer aussi dans les prochains dossiers » : la liste dure
-/// jusqu'à la fermeture de l'application.
-pub const NEXT_FOLDERS_HINT: &str = "Le masque partout et le cherche aussi dans les prochains \
-dossiers, jusqu'à la fermeture de l'application";
+/// Infobulle de « Masquer aussi dans les prochains dossiers » : la liste est
+/// conservée par la bibliothèque de termes.
+pub const NEXT_FOLDERS_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers";
+/// La même, quand l'utilisateur a choisi « Seulement pour cette session ».
+pub const NEXT_FOLDERS_SESSION_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers, jusqu'à la fermeture de l'application";
 /// Chevrons de la file en panneau (fenêtre de moins de 1280 px) : noms
 /// accessibles, repris en infobulle.
 pub const PREVIOUS_VALUE: &str = "Valeur précédente";
@@ -824,7 +825,7 @@ fn selection_bar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, text: 
         ui.ctx().request_repaint();
     }
     let more = more_button(ui, "Plus d'actions", p.text_secondary);
-    if more_actions_menu(&more) {
+    if more_actions_menu(&more, st.terms_session_only) {
         st.mask_selection(true, session);
         ui.ctx().request_repaint();
     }
@@ -836,13 +837,17 @@ fn selection_bar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, text: 
 /// Menu « … » de la sélection : vrai si « Masquer aussi dans les prochains
 /// dossiers » est choisi (le texte est masqué partout et cherché dans les
 /// prochains dossiers).
-fn more_actions_menu(response: &egui::Response) -> bool {
+fn more_actions_menu(response: &egui::Response, session_only: bool) -> bool {
     let mut chosen = false;
     egui::Popup::menu(response).show(|ui| {
         ui.set_min_width(280.0);
         chosen = ui
             .selectable_label(false, "Masquer aussi dans les prochains dossiers")
-            .on_hover_text(NEXT_FOLDERS_HINT)
+            .on_hover_text(if session_only {
+                NEXT_FOLDERS_SESSION_HINT
+            } else {
+                NEXT_FOLDERS_HINT
+            })
             .clicked();
     });
     chosen

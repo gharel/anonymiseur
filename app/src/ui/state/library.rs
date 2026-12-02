@@ -1,0 +1,648 @@
+//! Bibliothèque de termes : les listes « Toujours masquer » et « Ne jamais
+//! masquer », conservées d'une session à l'autre dans un fichier `.anonlib`
+//! chiffré (`anon_vault::library`). Sans egui : l'état, les écritures et les
+//! lectures se testent seuls, avec un trousseau en mémoire et un dossier
+//! temporaire.
+//!
+//! La bibliothèque en mémoire reflète toujours les listes de l'application. Elle
+//! n'est écrite que si l'utilisateur l'a demandé ([`Persistence::Stored`]) : la
+//! phrase de passe est alors dans le trousseau du système, sous un identifiant
+//! fixe. Si le fichier existe mais que sa phrase manque ([`Persistence::Locked`]),
+//! rien n'est jamais écrit tant qu'il n'est pas ouvert : une bibliothèque
+//! existante n'est pas remplacée par des listes vides.
+
+use anon_core::EntityKind;
+use anon_vault::keychain::SecretStore;
+use anon_vault::library::{
+    LIBRARY_KEY_ID, Library, is_library, open_library, seal_library, write_atomic,
+};
+use anon_vault::{DEFAULT_PASSPHRASE_WORDS, VaultError, try_generate_passphrase};
+use std::path::{Path, PathBuf};
+
+/// « Toujours masquer » : terme et type.
+pub type AlwaysList = Vec<(String, EntityKind)>;
+
+/// Où en est la conservation des listes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Persistence {
+    /// Rien n'a été proposé : la fenêtre « Conserver cette liste ? » s'ouvre à
+    /// la première valeur ajoutée.
+    Unasked,
+    /// « Seulement pour cette session » : les listes durent jusqu'à la
+    /// fermeture de l'application.
+    SessionOnly,
+    /// Fichier et phrase de passe connus : chaque modification est écrite.
+    Stored,
+    /// Le fichier existe, mais sa phrase n'est pas dans le trousseau (ou il est
+    /// illisible) : on le laisse intact en attendant la phrase.
+    Locked,
+}
+
+/// Issue de la recherche d'une bibliothèque au démarrage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Startup {
+    /// Pas de fichier : première utilisation.
+    Fresh,
+    /// Fichier ouvert avec la phrase du trousseau : listes chargées.
+    Loaded,
+    /// Fichier présent, phrase absente ou refusée.
+    Locked,
+}
+
+/// Importation en cours : fichier choisi, phrase saisie.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ImportDraft {
+    pub path: PathBuf,
+    /// Nom du fichier choisi, seul montré.
+    pub file: String,
+    pub phrase: String,
+    pub error: Option<String>,
+}
+
+impl std::fmt::Debug for ImportDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ImportDraft")
+    }
+}
+
+/// Copie exportée pour un collègue : sa phrase de passe, montrée une fois.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Exported {
+    pub phrase: String,
+    /// Nom du fichier écrit.
+    pub file: String,
+}
+
+impl std::fmt::Debug for Exported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Exported")
+    }
+}
+
+/// État de la bibliothèque de termes.
+pub struct LibraryState {
+    /// Les deux listes, miroir de celles de l'application.
+    pub library: Library,
+    /// Emplacement du fichier, s'il est connu.
+    pub path: Option<PathBuf>,
+    pub persistence: Persistence,
+    /// Phrase de passe de la bibliothèque, tenue en mémoire pour la réécrire.
+    password: Option<String>,
+    /// Listes de l'application telles que la bibliothèque les a vues.
+    synced: (AlwaysList, Vec<String>),
+    /// Fenêtre « Conserver cette liste pour les prochaines fois ? » ouverte.
+    pub asking: bool,
+    /// Panneau « Bibliothèque de termes » ouvert.
+    pub open: bool,
+    /// Phrase saisie pour ouvrir une bibliothèque fermée, et son erreur.
+    pub unlock_phrase: String,
+    pub unlock_error: Option<String>,
+    /// Importation en cours.
+    pub import: Option<ImportDraft>,
+    /// Dernière copie exportée.
+    pub exported: Option<Exported>,
+}
+
+impl std::fmt::Debug for LibraryState {
+    /// Jamais un terme ni la phrase de passe.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LibraryState")
+            .field("persistence", &self.persistence)
+            .field("library", &self.library)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for LibraryState {
+    fn default() -> Self {
+        Self {
+            library: Library::new(),
+            path: None,
+            persistence: Persistence::Unasked,
+            password: None,
+            synced: (Vec::new(), Vec::new()),
+            asking: false,
+            open: false,
+            unlock_phrase: String::new(),
+            unlock_error: None,
+            import: None,
+            exported: None,
+        }
+    }
+}
+
+/// Message d'une erreur du coffre, dans le vocabulaire de la bibliothèque.
+pub fn message(e: &VaultError) -> String {
+    match e {
+        VaultError::WrongPassword => {
+            "Phrase de passe incorrecte. Vérifiez les majuscules et les tirets.".to_owned()
+        }
+        VaultError::NotALibrary | VaultError::NotAVault => {
+            "Ce fichier n'est pas une bibliothèque de termes Anonymiseur.".to_owned()
+        }
+        VaultError::Corrupt => "Le fichier est abîmé ou incomplet.".to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// Texte quand le fichier ne peut pas être écrit.
+pub const WRITE_FAILED: &str = "Écriture impossible à cet endroit.";
+/// Texte quand le fichier ne peut pas être lu.
+pub const READ_FAILED: &str = "Lecture impossible : le fichier a peut-être été déplacé.";
+/// Texte quand le trousseau manque.
+pub const NO_KEYCHAIN: &str =
+    "Le trousseau du système n'est pas disponible : la phrase de passe ne peut pas être retenue.";
+
+impl LibraryState {
+    /// Cherche la bibliothèque à `path` et l'ouvre avec la phrase du trousseau.
+    pub fn startup(&mut self, path: Option<PathBuf>, store: Option<&dyn SecretStore>) -> Startup {
+        self.path = path;
+        let Some(path) = self.path.clone() else {
+            return Startup::Fresh;
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Startup::Fresh,
+            Err(_) => {
+                self.persistence = Persistence::Locked;
+                self.unlock_error = Some(READ_FAILED.to_owned());
+                return Startup::Locked;
+            }
+        };
+        self.persistence = Persistence::Locked;
+        if !is_library(&bytes) {
+            self.unlock_error = Some(message(&VaultError::NotALibrary));
+            return Startup::Locked;
+        }
+        let phrase = store.and_then(|s| s.recall(LIBRARY_KEY_ID).ok().flatten());
+        let Some(phrase) = phrase else {
+            return Startup::Locked;
+        };
+        match open_library(&bytes, phrase.as_str()) {
+            Ok(library) => {
+                self.synced = (library.always_terms(), library.never_terms());
+                self.library = library;
+                self.password = Some(phrase.as_str().to_owned());
+                self.persistence = Persistence::Stored;
+                Startup::Loaded
+            }
+            Err(e) => {
+                self.unlock_error = Some(message(&e));
+                Startup::Locked
+            }
+        }
+    }
+
+    /// Les listes à donner à l'application.
+    pub fn lists(&self) -> (AlwaysList, Vec<String>) {
+        (self.library.always_terms(), self.library.never_terms())
+    }
+
+    /// Aligne la bibliothèque sur les listes de l'application. Vrai si elles ont
+    /// changé depuis le dernier passage.
+    pub fn sync(&mut self, always: &[(String, EntityKind)], never: &[String], today: &str) -> bool {
+        if self.synced.0 == always && self.synced.1 == never {
+            return false;
+        }
+        self.library.set_lists(always, never, today);
+        self.synced = (always.to_vec(), never.to_vec());
+        true
+    }
+
+    /// Lancer la proposition de conservation : la bibliothèque a du contenu, et
+    /// rien n'a encore été décidé.
+    pub fn should_offer(&self) -> bool {
+        self.persistence == Persistence::Unasked && !self.library.is_empty()
+    }
+
+    /// Réécrit le fichier si la bibliothèque est conservée ; sans effet sinon.
+    pub fn persist(&self) -> Result<(), String> {
+        if self.persistence != Persistence::Stored {
+            return Ok(());
+        }
+        let (Some(path), Some(phrase)) = (&self.path, &self.password) else {
+            return Ok(());
+        };
+        let bytes = seal_library(&self.library, phrase).map_err(|e| message(&e))?;
+        write_atomic(path, &bytes).map_err(|_| WRITE_FAILED.to_owned())
+    }
+
+    /// « Conserver » : phrase générée, rangée dans le trousseau, fichier écrit à
+    /// `path`. Un fichier existant n'est jamais remplacé.
+    pub fn keep(&mut self, path: PathBuf, store: Option<&dyn SecretStore>) -> Result<(), String> {
+        let store = store.ok_or_else(|| NO_KEYCHAIN.to_owned())?;
+        if path.exists() {
+            return Err("Un fichier existe déjà à cet emplacement.".to_owned());
+        }
+        let phrase = try_generate_passphrase(DEFAULT_PASSPHRASE_WORDS).map_err(|e| message(&e))?;
+        let bytes = seal_library(&self.library, &phrase).map_err(|e| message(&e))?;
+        store
+            .remember(LIBRARY_KEY_ID, &phrase)
+            .map_err(|e| message(&e))?;
+        if write_atomic(&path, &bytes).is_err() {
+            let _ = store.forget(LIBRARY_KEY_ID);
+            return Err(WRITE_FAILED.to_owned());
+        }
+        self.path = Some(path);
+        self.password = Some(phrase);
+        self.persistence = Persistence::Stored;
+        self.asking = false;
+        Ok(())
+    }
+
+    /// « Seulement pour cette session ».
+    pub fn session_only(&mut self) {
+        self.asking = false;
+        if self.persistence == Persistence::Unasked {
+            self.persistence = Persistence::SessionOnly;
+        }
+    }
+
+    /// Ouvre la bibliothèque fermée avec `phrase` : les listes du fichier et
+    /// celles de la session sont réunies, le fichier est réécrit, la phrase est
+    /// retenue dans le trousseau. `Ok(Some(raison))` : ouverte, mais phrase non
+    /// retenue.
+    pub fn unlock(
+        &mut self,
+        phrase: &str,
+        store: Option<&dyn SecretStore>,
+    ) -> Result<Option<String>, String> {
+        let path = self.path.clone().ok_or_else(|| READ_FAILED.to_owned())?;
+        let bytes = std::fs::read(&path).map_err(|_| READ_FAILED.to_owned())?;
+        let mut merged = open_library(&bytes, phrase).map_err(|e| message(&e))?;
+        merged.merge(&self.library);
+        self.library = merged;
+        self.password = Some(phrase.to_owned());
+        self.persistence = Persistence::Stored;
+        self.unlock_error = None;
+        self.unlock_phrase.clear();
+        let remembered = match store {
+            Some(s) => s
+                .remember(LIBRARY_KEY_ID, phrase)
+                .err()
+                .map(|e| message(&e)),
+            None => Some(NO_KEYCHAIN.to_owned()),
+        };
+        self.persist()?;
+        Ok(remembered)
+    }
+
+    /// Fusionne les listes d'un fichier `.anonlib` reçu d'un collègue. Renvoie le
+    /// nombre de termes ajoutés.
+    pub fn import(&mut self, bytes: &[u8], phrase: &str) -> Result<usize, String> {
+        let other = open_library(bytes, phrase).map_err(|e| message(&e))?;
+        Ok(self.library.merge(&other))
+    }
+
+    /// Copie à transmettre : le fichier, scellé avec une phrase de passe neuve
+    /// (celle de la bibliothèque personnelle ne sort pas), et cette phrase.
+    pub fn export(&self) -> Result<(Vec<u8>, String), String> {
+        let phrase = try_generate_passphrase(DEFAULT_PASSPHRASE_WORDS).map_err(|e| message(&e))?;
+        let bytes = seal_library(&self.library, &phrase).map_err(|e| message(&e))?;
+        Ok((bytes, phrase))
+    }
+
+    /// Déplace le fichier vers `new_path` (sans le rouvrir : mêmes octets). Un
+    /// fichier existant à la destination n'est jamais remplacé.
+    pub fn move_to(&mut self, new_path: PathBuf) -> Result<(), String> {
+        if new_path.exists() {
+            return Err("Une bibliothèque existe déjà à cet endroit.".to_owned());
+        }
+        if let Some(old) = self.path.clone()
+            && old.exists()
+        {
+            if let Some(dir) = new_path.parent() {
+                std::fs::create_dir_all(dir).map_err(|_| WRITE_FAILED.to_owned())?;
+            }
+            std::fs::copy(&old, &new_path).map_err(|_| WRITE_FAILED.to_owned())?;
+            let _ = std::fs::remove_file(&old);
+        }
+        self.path = Some(new_path);
+        Ok(())
+    }
+}
+
+/// Emplacement montré à l'écran : « Documents › Anonymiseur › Bibliothèque.anonlib »
+/// à l'emplacement habituel, sinon le dossier choisi. Jamais le dossier personnel.
+pub fn place(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parent = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if parent == crate::ui::platform::LIBRARY_SUBDIR {
+        format!("Documents › {parent} › {name}")
+    } else {
+        format!("dossier « {parent} », fichier {name}")
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use anon_vault::keychain::MemoryStore;
+    use anon_vault::library::LIBRARY_FILE_NAME;
+
+    const TODAY: &str = "2026-12-02";
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "anonymiseur-bibliotheque-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn lists() -> (AlwaysList, Vec<String>) {
+        (
+            vec![
+                ("Projet Nautilus".to_owned(), EntityKind::Societe),
+                ("Anse Vata".to_owned(), EntityKind::Lieu),
+            ],
+            vec!["Bonjour".to_owned()],
+        )
+    }
+
+    fn kept(path: &Path, store: &MemoryStore) -> LibraryState {
+        let mut s = LibraryState::default();
+        let (always, never) = lists();
+        assert!(s.sync(&always, &never, TODAY));
+        assert!(s.should_offer());
+        s.keep(path.to_path_buf(), Some(store)).unwrap();
+        s
+    }
+
+    #[test]
+    fn keeping_writes_an_encrypted_file_and_remembers_the_phrase() {
+        let d = dir("creation");
+        let path = d.join("Anonymiseur").join(LIBRARY_FILE_NAME);
+        let store = MemoryStore::new();
+        let s = kept(&path, &store);
+        assert_eq!(s.persistence, Persistence::Stored);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(is_library(&bytes));
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains("Nautilus"),
+            "le fichier est chiffré"
+        );
+        let phrase = store.recall(LIBRARY_KEY_ID).unwrap().unwrap();
+        assert_eq!(open_library(&bytes, phrase.as_str()).unwrap(), s.library);
+        // Aucun fichier temporaire ne reste à côté.
+        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_library_is_loaded_silently_at_startup() {
+        let d = dir("demarrage");
+        let path = d.join(LIBRARY_FILE_NAME);
+        let store = MemoryStore::new();
+        let first = kept(&path, &store);
+        let mut next = LibraryState::default();
+        assert_eq!(next.startup(Some(path), Some(&store)), Startup::Loaded);
+        assert_eq!(next.persistence, Persistence::Stored);
+        assert_eq!(next.lists(), lists());
+        assert_eq!(next.library, first.library);
+        // Les listes de l'application sont déjà alignées : rien à écrire.
+        let (always, never) = next.lists();
+        assert!(!next.sync(&always, &never, TODAY));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn no_file_is_a_fresh_start() {
+        let d = dir("neuve");
+        let mut s = LibraryState::default();
+        let missing = d.join(LIBRARY_FILE_NAME);
+        assert_eq!(
+            s.startup(Some(missing), Some(&MemoryStore::new())),
+            Startup::Fresh
+        );
+        assert_eq!(s.persistence, Persistence::Unasked);
+        assert_eq!(s.startup(None, None), Startup::Fresh);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_change_rewrites_the_file_and_a_removal_too() {
+        let d = dir("modification");
+        let path = d.join(LIBRARY_FILE_NAME);
+        let store = MemoryStore::new();
+        let mut s = kept(&path, &store);
+        let (mut always, mut never) = lists();
+        never.push("Merci".to_owned());
+        always.remove(0);
+        assert!(s.sync(&always, &never, TODAY));
+        s.persist().unwrap();
+        let phrase = store.recall(LIBRARY_KEY_ID).unwrap().unwrap();
+        let on_disk = open_library(&std::fs::read(&path).unwrap(), phrase.as_str()).unwrap();
+        assert_eq!(on_disk.always_terms(), always);
+        assert_eq!(on_disk.never_terms(), never);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn without_the_phrase_the_library_is_locked_and_never_overwritten() {
+        let d = dir("fermee");
+        let path = d.join(LIBRARY_FILE_NAME);
+        let store = MemoryStore::new();
+        let first = kept(&path, &store);
+        let before = std::fs::read(&path).unwrap();
+        // Autre trousseau (autre ordinateur) : la phrase manque.
+        let mut s = LibraryState::default();
+        assert_eq!(
+            s.startup(Some(path.clone()), Some(&MemoryStore::new())),
+            Startup::Locked
+        );
+        assert_eq!(s.persistence, Persistence::Locked);
+        // Des termes ajoutés pendant que la bibliothèque est fermée ne l'écrasent pas.
+        s.sync(&[("Corail".to_owned(), EntityKind::Lieu)], &[], TODAY);
+        assert!(!s.should_offer());
+        s.persist().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        // Mauvaise phrase : refusée, rien ne change.
+        let err = s
+            .unlock("mauvaise phrase", Some(&MemoryStore::new()))
+            .unwrap_err();
+        assert!(err.starts_with("Phrase de passe incorrecte"), "{err}");
+        assert_eq!(s.persistence, Persistence::Locked);
+        // Bonne phrase : les deux listes sont réunies, la phrase est retenue.
+        let phrase = store.recall(LIBRARY_KEY_ID).unwrap().unwrap();
+        let other = MemoryStore::new();
+        assert_eq!(s.unlock(phrase.as_str(), Some(&other)), Ok(None));
+        assert_eq!(s.persistence, Persistence::Stored);
+        let (always, never) = s.lists();
+        assert_eq!(always.len(), first.library.always.len() + 1);
+        assert_eq!(never, vec!["Bonjour".to_owned()]);
+        assert!(other.recall(LIBRARY_KEY_ID).unwrap().is_some());
+        let on_disk = open_library(&std::fs::read(&path).unwrap(), phrase.as_str()).unwrap();
+        assert_eq!(on_disk, s.library);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_library_is_left_alone() {
+        let d = dir("autre-fichier");
+        let path = d.join(LIBRARY_FILE_NAME);
+        std::fs::write(&path, b"un document qui n'a rien a voir").unwrap();
+        let mut s = LibraryState::default();
+        assert_eq!(
+            s.startup(Some(path.clone()), Some(&MemoryStore::new())),
+            Startup::Locked
+        );
+        assert_eq!(
+            s.unlock_error.as_deref(),
+            Some("Ce fichier n'est pas une bibliothèque de termes Anonymiseur.")
+        );
+        s.sync(&lists().0, &lists().1, TODAY);
+        s.persist().unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"un document qui n'a rien a voir"
+        );
+        // Et « Conserver » ne remplace pas un fichier existant.
+        let mut fresh = LibraryState::default();
+        fresh.sync(&lists().0, &lists().1, TODAY);
+        let store = MemoryStore::new();
+        assert!(fresh.keep(path.clone(), Some(&store)).is_err());
+        assert_eq!(
+            store.recall(LIBRARY_KEY_ID).unwrap(),
+            None,
+            "phrase non retenue"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn keeping_needs_the_keychain() {
+        let d = dir("sans-trousseau");
+        let mut s = LibraryState::default();
+        s.sync(&lists().0, &lists().1, TODAY);
+        let err = s.keep(d.join(LIBRARY_FILE_NAME), None).unwrap_err();
+        assert_eq!(err, NO_KEYCHAIN);
+        assert!(!d.join(LIBRARY_FILE_NAME).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn session_only_keeps_nothing_on_disk() {
+        let d = dir("session");
+        let mut s = LibraryState::default();
+        s.sync(&lists().0, &lists().1, TODAY);
+        s.asking = true;
+        s.session_only();
+        assert_eq!(s.persistence, Persistence::SessionOnly);
+        assert!(!s.asking && !s.should_offer());
+        s.path = Some(d.join(LIBRARY_FILE_NAME));
+        s.persist().unwrap();
+        assert!(!d.join(LIBRARY_FILE_NAME).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_colleague_copy_has_its_own_phrase_and_merges() {
+        let d = dir("partage");
+        let store = MemoryStore::new();
+        let mine = kept(&d.join("a").join(LIBRARY_FILE_NAME), &store);
+        let (bytes, phrase) = mine.export().unwrap();
+        let my_phrase = store.recall(LIBRARY_KEY_ID).unwrap().unwrap();
+        assert_ne!(
+            phrase,
+            my_phrase.as_str(),
+            "la phrase personnelle ne sort pas"
+        );
+        assert!(open_library(&bytes, my_phrase.as_str()).is_err());
+        // Le collègue a ses propres listes : fusion sans doublon.
+        let mut theirs = LibraryState::default();
+        theirs.sync(
+            &[
+                ("projet nautilus".to_owned(), EntityKind::Societe),
+                ("Koné".to_owned(), EntityKind::Lieu),
+            ],
+            &["Merci".to_owned()],
+            TODAY,
+        );
+        assert_eq!(
+            theirs.import(&bytes, "mauvaise"),
+            Err(message(&VaultError::WrongPassword))
+        );
+        assert_eq!(theirs.import(&bytes, &phrase), Ok(2));
+        assert_eq!(theirs.library.always.len(), 3);
+        assert_eq!(theirs.library.never.len(), 2);
+        assert_eq!(theirs.import(&bytes, &phrase), Ok(0));
+        // Un fichier qui n'est pas une bibliothèque : message clair.
+        let key = anon_vault::seal(&anon_core::Session::new(), "x").unwrap();
+        assert_eq!(
+            theirs.import(&key, "x"),
+            Err("Ce fichier n'est pas une bibliothèque de termes Anonymiseur.".to_owned())
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn moving_keeps_the_same_bytes_and_refuses_to_replace() {
+        let d = dir("deplacement");
+        let store = MemoryStore::new();
+        let old = d.join("ancien").join(LIBRARY_FILE_NAME);
+        let mut s = kept(&old, &store);
+        let bytes = std::fs::read(&old).unwrap();
+        let new = d.join("nouveau").join(LIBRARY_FILE_NAME);
+        s.move_to(new.clone()).unwrap();
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(&new).unwrap(), bytes);
+        assert_eq!(s.path.as_deref(), Some(new.as_path()));
+        // La phrase du trousseau ouvre toujours le fichier déplacé.
+        let mut next = LibraryState::default();
+        assert_eq!(
+            next.startup(Some(new.clone()), Some(&store)),
+            Startup::Loaded
+        );
+        // Destination occupée : refusé.
+        std::fs::create_dir_all(d.join("occupe")).unwrap();
+        std::fs::write(d.join("occupe").join(LIBRARY_FILE_NAME), b"x").unwrap();
+        assert!(s.move_to(d.join("occupe").join(LIBRARY_FILE_NAME)).is_err());
+        assert!(new.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn debug_shows_no_term_and_no_phrase() {
+        let d = dir("debug");
+        let store = MemoryStore::new();
+        let s = kept(&d.join(LIBRARY_FILE_NAME), &store);
+        let phrase = store.recall(LIBRARY_KEY_ID).unwrap().unwrap();
+        let shown = format!("{s:?}");
+        assert!(
+            !shown.contains("Nautilus") && !shown.contains(phrase.as_str()),
+            "{shown}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_place_is_shown_without_the_home_folder() {
+        let default = Path::new("C:/Users/x/Documents")
+            .join(crate::ui::platform::LIBRARY_SUBDIR)
+            .join(LIBRARY_FILE_NAME);
+        assert_eq!(
+            place(&default),
+            format!("Documents › Anonymiseur › {LIBRARY_FILE_NAME}")
+        );
+        let custom = Path::new("D:/Partage/Equipe").join(LIBRARY_FILE_NAME);
+        assert_eq!(
+            place(&custom),
+            format!("dossier « Equipe », fichier {LIBRARY_FILE_NAME}")
+        );
+    }
+}

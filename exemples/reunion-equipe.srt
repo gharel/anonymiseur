@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:03,000
+DONNÉES FICTIVES — exemple de test
+
+2
+00:00:03,500 --> 00:00:08,200
+Jean Dupont : Bonjour à tous, merci d'être là. Je suis le gérant de Nautilus Pacifique SARL.
+
+3
+00:00:08,900 --> 00:00:14,000
+Hélène Kaloï : Bonjour Jean. Je reprends le dossier de Dumbéa avec Pierre Garnier.
+
+4
+00:00:14,600 --> 00:00:20,300
+Pierre Garnier : Vous pouvez m'écrire à pierre.garnier@example.org ou me joindre au 06 98 76 54 32.
+
+5
+00:00:21,000 --> 00:00:26,400
+Jean Dupont : Parfait. Le budget est de 12 500 000 XPF, livraison avant le 31 décembre 2026.
+
+6
+00:01:12,500 --> 00:01:16,000
+Hélène Kaloï : Cette règle est la pierre angulaire de la méthode.

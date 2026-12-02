@@ -7,6 +7,11 @@
 
 use anon_engine::Engine;
 
+/// Vrai pour l'édition Lite : compilée sans l'IA de noms (`--no-default-features`).
+/// C'est un fait de la compilation, connu dès la première image : l'en-tête et
+/// « À propos » ne changent pas quand le moteur finit de se charger.
+pub const EDITION_LITE: bool = !cfg!(feature = "ia");
+
 /// État de l'IA de noms dans cette édition de l'application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IaStatus {

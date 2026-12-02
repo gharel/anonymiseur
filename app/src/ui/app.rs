@@ -4,7 +4,18 @@
 //! dépôt, palette de commandes et panneau des raccourcis. Relie l'état au
 //! moteur : les traitements longs passent par le fil de travail.
 
+mod about;
 mod express;
+mod library;
+
+pub use about::{
+    ABOUT_TITLE, COPY_LINK, KNOWN_LIMITS, LINK_COPIED, LITE_PILL, LITE_PILL_GAP, LITE_PILL_W,
+    LITE_TIP, RELEASES_URL, SEE_RELEASES, edition, version_line,
+};
+pub use library::{
+    ASK_KEEP, ASK_SESSION, ASK_TEXT, ASK_TITLE, COPY_PHRASE, EXPORT, EXPORT_ADVICE, IMPORT,
+    LIBRARY_TITLE, MERGE, OPEN_LIBRARY, PHRASE_COPIED, UNLOCK,
+};
 
 use super::clipboard::{Clipboard, MemoryClipboard, SystemClipboard};
 use super::hotkeys::{GlobalHotkeys, Hotkeys, NoHotkeys};
@@ -23,6 +34,7 @@ use super::state::deanonymize::{DeanonymizeState, MapStatus, is_map};
 use super::state::drop_hint;
 use super::state::express::ExpressState;
 use super::state::files::{self, FileEntry, FileFormat, FolderScan};
+use super::state::library::LibraryState;
 use super::state::palette::{self as pal, PaletteState};
 use super::state::toasts::{ToastAction, ToastKind, Toasts, count_label};
 use super::state::workspace::{self, FolderFacts, Primary, Screen, Step, StepStatus, Workspace};
@@ -32,7 +44,7 @@ use super::theme::{
 use super::widgets::button::icon_button_tip;
 use super::widgets::field::field_id;
 use super::widgets::nav::{chip, chip_popup_id, chip_width, menu_heading, menu_row, theme_button};
-use super::widgets::{Icon, PillButton, StepBar, StepItem, toast};
+use super::widgets::{Badge, Icon, PillButton, StepBar, StepItem, toast};
 use crate::moteur::IaStatus;
 use anon_core::{AssessSettings, Fix, Goal, Recipient, Session};
 use anon_engine::Engine;
@@ -160,6 +172,13 @@ pub enum Effect {
     /// Ouvre le panneau de la puce du dossier (objectif, destinataire).
     OpenContextPanel,
     ShowShortcuts,
+    /// Ouvre le panneau « Bibliothèque de termes ».
+    OpenLibrary,
+    /// Ouvre « À propos d'Anonymiseur ».
+    OpenAbout,
+    /// Ouvre une adresse dans le navigateur du système (à la demande de
+    /// l'utilisateur ; l'application ne se connecte jamais elle-même).
+    OpenUrl(&'static str),
     OpenPalette,
     Go(Step),
     Next,
@@ -247,6 +266,10 @@ pub struct AnonApp {
     pub show_shortcuts: bool,
     /// Confirmation « Fermer le dossier ? » ouverte.
     pub close_confirm: bool,
+    /// Bibliothèque de termes : listes conservées d'une session à l'autre.
+    pub library: LibraryState,
+    /// Fenêtre « À propos d'Anonymiseur » ouverte.
+    pub about_open: bool,
     /// Changement d'objectif qui attend sa confirmation (des fichiers sont
     /// déjà enregistrés à l'étape Envoyer).
     pub goal_confirm: Option<Goal>,
@@ -351,6 +374,8 @@ impl AnonApp {
             Box::new(SystemClipboard::default()),
             Box::new(GlobalHotkeys::new(ctx.clone())),
         );
+        // Bibliothèque de termes : ouverte en silence si sa phrase est dans le trousseau.
+        app.library_startup();
         app
     }
 
@@ -364,14 +389,18 @@ impl AnonApp {
     ) -> Self {
         let prefs = Preferences::default();
         theme::install(ctx, prefs.theme);
-        Self::assemble(
+        let mut app = Self::assemble(
             Runner::synchronous(),
             platform,
             Some(engine),
             Some(ia),
             prefs,
             None,
-        )
+        );
+        // Trousseau en mémoire et emplacement de la plateforme : jamais ceux de
+        // l'utilisateur. Sans emplacement, la bibliothèque n'est pas proposée.
+        app.library_startup();
+        app
     }
 
     fn assemble(
@@ -404,15 +433,17 @@ impl AnonApp {
             toasts: Toasts::default(),
             show_shortcuts: false,
             close_confirm: false,
+            library: LibraryState::default(),
+            about_open: false,
             goal_confirm: None,
             copy_preview: None,
             outputs_cache: None,
             undo_toast_rev: None,
             tagged_paste: None,
             fixed_today: None,
+            saved_prefs: prefs.clone(),
             prefs,
             prefs_path,
-            saved_prefs: prefs,
             applied_theme: None,
             paste_wait: None,
             queued: None,
@@ -571,7 +602,7 @@ impl AnonApp {
         }
         let changed = Preferences {
             window: self.saved_prefs.window,
-            ..self.prefs
+            ..self.prefs.clone()
         } != self.saved_prefs;
         if changed {
             self.save_prefs();
@@ -583,7 +614,7 @@ impl AnonApp {
         if let Some(path) = &self.prefs_path {
             let _ = self.prefs.save(path);
         }
-        self.saved_prefs = self.prefs;
+        self.saved_prefs = self.prefs.clone();
     }
 
     fn supported(&self) -> Vec<&'static str> {
@@ -983,6 +1014,23 @@ impl AnonApp {
                 }
                 continue;
             }
+            if self.library.asking {
+                // Proposition de conservation : Échap ne conserve rien.
+                if c == Command::Back {
+                    self.library.session_only();
+                }
+                continue;
+            }
+            if self.library.open || self.about_open {
+                // Panneau de la bibliothèque et « À propos » : Échap les ferme.
+                if c == Command::Back {
+                    self.about_open = false;
+                    if self.library.open {
+                        self.close_library_panel();
+                    }
+                }
+                continue;
+            }
             if self.palette.open && !matches!(c, Command::Palette | Command::Help) {
                 // egui retire le focus du champ à Échap avant cette lecture :
                 // Échap arrive ici, et ferme la palette.
@@ -1260,6 +1308,9 @@ impl AnonApp {
         if self.paste_wait.is_some()
             || self.palette.open
             || self.show_shortcuts
+            || self.library.open
+            || self.library.asking
+            || self.about_open
             || ctx.text_edit_focused()
         {
             return;
@@ -1612,6 +1663,17 @@ impl AnonApp {
                 self.palette.close();
                 self.show_shortcuts = true;
             }
+            Effect::OpenLibrary => {
+                self.palette.close();
+                self.show_shortcuts = false;
+                self.library.open = true;
+            }
+            Effect::OpenAbout => {
+                self.palette.close();
+                self.show_shortcuts = false;
+                self.about_open = true;
+            }
+            Effect::OpenUrl(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
             Effect::OpenPalette => {
                 self.show_shortcuts = false;
                 self.palette.open();
@@ -2181,7 +2243,14 @@ impl AnonApp {
                     }
                     w
                 };
-                let left_edge = full.min.x + LOGO_W + p.space(4);
+                // Édition Lite : la pastille se place après le logo ; la place est
+                // réservée aux étapes, qui ne bougent pas.
+                let after_logo = if crate::moteur::EDITION_LITE {
+                    LITE_PILL_W
+                } else {
+                    p.space(4)
+                };
+                let left_edge = full.min.x + LOGO_W + after_logo;
                 let room = |w: f32| full.max.x - w - p.space(4) - left_edge;
                 let first = usize::from(narrow);
                 let chosen = variants
@@ -2202,6 +2271,11 @@ impl AnonApp {
                             .fit_to_exact_size(vec2(LOGO_W, 36.0))
                             .alt_text("Skazy Formation"),
                     );
+                    if crate::moteur::EDITION_LITE {
+                        ui.add_space(LITE_PILL_GAP);
+                        ui.add(Badge::warning(LITE_PILL).tiny())
+                            .on_hover_text(LITE_TIP);
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         theme_button(ui, &mut self.prefs.theme);
@@ -2609,7 +2683,7 @@ impl AnonApp {
     }
 
     /// Panneau « Raccourcis clavier ».
-    fn shortcuts_panel(&mut self, ui: &Ui) {
+    fn shortcuts_panel(&mut self, ui: &Ui, fx: &mut Vec<Effect>) {
         let p = palette();
         let modal = egui::Modal::new(egui::Id::unique("raccourcis"))
             .backdrop_color(with_alpha(egui::Color32::BLACK, 0.4))
@@ -2624,8 +2698,9 @@ impl AnonApp {
             .show(ui.ctx(), |ui| {
                 ui.set_width(560.0);
                 ui.spacing_mut().item_spacing.y = p.space(3);
-                // « Fermer » en haut, à côté du titre : toujours visible.
-                let close = ui
+                // « Fermer » en haut, à côté du titre : toujours visible ; le lien vers
+                // « À propos » (version, édition, licence, limites) à sa gauche.
+                let (close, about) = ui
                     .horizontal(|ui| {
                         Icon::Keyboard.show(ui, p.accent, 20.0);
                         ui.label(
@@ -2634,7 +2709,11 @@ impl AnonApp {
                                 .color(p.heading),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add(PillButton::secondary("Fermer").small()).clicked()
+                            let close = ui.add(PillButton::secondary("Fermer").small()).clicked();
+                            let about = ui
+                                .add(PillButton::ghost(ABOUT_TITLE).icon(Icon::Info).small())
+                                .clicked();
+                            (close, about)
                         })
                         .inner
                     })
@@ -2683,9 +2762,13 @@ impl AnonApp {
                             }
                         }
                     });
-                close
+                (close, about)
             });
-        if modal.inner || modal.should_close() {
+        let (close, about) = modal.inner;
+        if about {
+            fx.push(Effect::OpenAbout);
+        }
+        if close || modal.should_close() {
             self.show_shortcuts = false;
         }
     }
@@ -3002,6 +3085,8 @@ presse-papiers.",
             }),
             A::Find => fx.push(Effect::Find),
             A::Shortcuts => fx.push(Effect::ShowShortcuts),
+            A::Library => fx.push(Effect::OpenLibrary),
+            A::About => fx.push(Effect::OpenAbout),
             A::CloseDossier => fx.push(Effect::AskCloseDossier),
             A::FixAll => {
                 fx.push(Effect::Go(Step::Bilan));
@@ -3158,7 +3243,7 @@ presse-papiers.",
             self.command_palette(ui, &mut effects);
         }
         if self.show_shortcuts {
-            self.shortcuts_panel(ui);
+            self.shortcuts_panel(ui, &mut effects);
         }
         if self.close_confirm {
             self.close_confirmation(ui, &mut effects);
@@ -3176,6 +3261,15 @@ presse-papiers.",
         if self.copy_preview.is_some() {
             self.copy_preview_dialog(ui, &mut effects);
         }
+        if self.library.open {
+            self.library_panel(ui, &mut effects);
+        }
+        if self.library.asking {
+            self.library_ask_dialog(ui);
+        }
+        if self.about_open {
+            self.about_window(ui, &mut effects);
+        }
         // Vérifier dans le document : bascule par clic (notification avec
         // « Annuler »), choix de l'aperçu (retenu dans les préférences).
         if let Some(text) = self.anonymize.review.notice.take() {
@@ -3189,6 +3283,8 @@ presse-papiers.",
         self.poll();
         self.reconcile_assessment();
         self.poll();
+        // Listes de termes modifiées : bibliothèque réécrite ou proposée.
+        self.library_sync(ui.ctx());
         if self.pending_focus.is_some() {
             ui.ctx().request_repaint();
         }

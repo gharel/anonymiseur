@@ -8,6 +8,9 @@ use egui::{Color32, Response, Sense, Stroke, StrokeKind, Ui, Widget, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BadgeSize {
+    /// Pastille de l'en-tête (« Lite ») : elle tient dans l'écart entre le logo
+    /// et les étapes d'une fenêtre de 900 points.
+    Xs,
     Sm,
     Md,
 }
@@ -70,6 +73,10 @@ impl Badge {
     pub fn small(self) -> Self {
         self.size(BadgeSize::Sm)
     }
+
+    pub fn tiny(self) -> Self {
+        self.size(BadgeSize::Xs)
+    }
 }
 
 fn neutral_tint() -> Tinted {
@@ -129,6 +136,7 @@ impl Widget for Badge {
     fn ui(self, ui: &mut Ui) -> Response {
         let p = palette();
         let (size, pad_x, pad_y) = match self.size {
+            BadgeSize::Xs => (9.0, 6.0, 2.0),
             BadgeSize::Sm => (10.0, 10.0, 3.0),
             BadgeSize::Md => (p.text_xs, 12.0, 5.0),
         };

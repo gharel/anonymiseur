@@ -1,10 +1,12 @@
 //! Préférences retenues d'une session à l'autre : thème, destinataire choisi,
 //! taille de la fenêtre, raccourcis globaux du presse-papiers, aperçu du
-//! document (« Mon document » ou « Ce que l'IA verra »).
+//! document (« Mon document » ou « Ce que l'IA verra »), emplacement de la
+//! bibliothèque de termes quand l'utilisateur l'a déplacée.
 //!
 //! Petit fichier JSON dans le dossier de configuration du système
 //! (`%APPDATA%\Anonymiseur\preferences.json` sous Windows). Il ne contient
-//! aucun chemin de fichier ni aucun contenu de l'utilisateur : seulement les
+//! aucun contenu de l'utilisateur, et un seul chemin : celui de la bibliothèque
+//! de termes, seulement si elle n'est pas à son emplacement habituel. Voir les
 //! champs de [`Preferences`]. Un fichier absent ou abîmé donne les réglages
 //! par défaut, sans erreur. Les champs de la version 0.1 (niveau de
 //! protection, bandeau d'accueil) sont ignorés à la lecture.
@@ -25,7 +27,7 @@ const FILE_NAME: &str = "preferences.json";
 pub const WINDOW_MIN: [f32; 2] = [900.0, 650.0];
 const WINDOW_MAX: f32 = 8192.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub theme: ThemeChoice,
@@ -39,6 +41,9 @@ pub struct Preferences {
     /// Aperçu « Ce que l'IA verra » choisi la dernière fois ; « Mon document »
     /// par défaut.
     pub ai_preview: bool,
+    /// Emplacement de la bibliothèque de termes, seulement quand l'utilisateur
+    /// l'a déplacée ; `None` : l'emplacement habituel.
+    pub library_path: Option<PathBuf>,
 }
 
 impl Default for Preferences {
@@ -49,6 +54,7 @@ impl Default for Preferences {
             window: None,
             clipboard_hotkeys: true,
             ai_preview: false,
+            library_path: None,
         }
     }
 }
@@ -117,6 +123,7 @@ mod tests {
             window: Some([1400.0, 900.0]),
             clipboard_hotkeys: false,
             ai_preview: true,
+            library_path: Some(PathBuf::from("D:/Partage/Bibliothèque.anonlib")),
         };
         assert!(p.save(&path));
         assert_eq!(Preferences::load(&path), p);
@@ -165,6 +172,8 @@ mod tests {
         }
     }
 
+    /// Aucun chemin, sauf celui de la bibliothèque de termes quand elle a été
+    /// déplacée : par défaut, le fichier n'en contient aucun.
     #[test]
     fn file_holds_no_path_or_content() {
         let p = Preferences {
@@ -178,6 +187,7 @@ mod tests {
             "window",
             "clipboard_hotkeys",
             "ai_preview",
+            "library_path",
         ]
         .to_vec();
         let value: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
@@ -188,6 +198,7 @@ mod tests {
         assert_eq!(found.len(), keys.len());
         assert!(found.iter().all(|k| keys.contains(&k.as_str())));
         assert!(!json.contains('/') && !json.contains('\\'));
+        assert_eq!(value["library_path"], serde_json::Value::Null);
     }
 
     #[test]

@@ -600,6 +600,10 @@ pub struct AnonymizeState {
     pub always_term: String,
     pub always_kind: EntityKind,
     pub always_error: Option<ManualTermError>,
+    /// L'utilisateur a choisi « Seulement pour cette session » : les listes de
+    /// termes durent jusqu'à la fermeture de l'application (texte des
+    /// infobulles et de la carte). Fixé par la fenêtre à chaque image.
+    pub terms_session_only: bool,
     /// Balise prévue par candidat coché.
     pub tag_preview: HashMap<usize, Tag>,
     /// Zones tracées à la main sur les images.
@@ -673,6 +677,7 @@ impl Default for AnonymizeState {
             always_term: String::new(),
             always_kind: EntityKind::Personne,
             always_error: None,
+            terms_session_only: false,
             tag_preview: HashMap::new(),
             masks: ManualMasks::default(),
             image_index: 0,
@@ -837,7 +842,35 @@ impl AnonymizeState {
         self.reanalyze()
     }
 
-    fn reanalyze(&mut self) -> Option<AnalyzeJob> {
+    /// Retire une valeur de la liste « ne jamais masquer » (panneau de la
+    /// bibliothèque de termes) ; relance l'analyse si elle est affichée : la
+    /// valeur peut de nouveau être proposée.
+    pub fn remove_never(&mut self, index: usize) -> Option<AnalyzeJob> {
+        if index >= self.never.len() {
+            return None;
+        }
+        self.never.remove(index);
+        self.reanalyze()
+    }
+
+    /// Remplace les deux listes (bibliothèque ouverte ou fusionnée) ; relance
+    /// l'analyse si elle est affichée et si les listes ont changé.
+    pub fn set_term_lists(
+        &mut self,
+        always: Vec<(String, EntityKind)>,
+        never: Vec<String>,
+    ) -> Option<AnalyzeJob> {
+        if self.always == always && self.never == never {
+            return None;
+        }
+        self.always = always;
+        self.never = never;
+        self.reanalyze()
+    }
+
+    /// Relance l'analyse des documents si elle est affichée (les listes de termes
+    /// ont changé).
+    pub fn reanalyze(&mut self) -> Option<AnalyzeJob> {
         if self.analysis.is_some() {
             self.begin_analysis().ok()
         } else {
@@ -1774,16 +1807,19 @@ impl AnonymizeState {
     }
 
     /// Recommence (les documents sont oubliés). Les listes « toujours masquer »
-    /// et « ne jamais masquer » durent jusqu'à la fermeture de l'application ;
-    /// le dossier des clés est gardé.
+    /// et « ne jamais masquer » sont gardées (elles sont conservées d'une
+    /// session à l'autre par la bibliothèque de termes, ou durent jusqu'à la
+    /// fermeture de l'application) ; le dossier des clés aussi.
     pub fn reset(&mut self) {
         let always = std::mem::take(&mut self.always);
         let never = std::mem::take(&mut self.never);
         let key_dir = self.key_dir.take();
+        let session_only = self.terms_session_only;
         *self = Self::default();
         self.always = always;
         self.never = never;
         self.key_dir = key_dir;
+        self.terms_session_only = session_only;
     }
 
     /// Document d'entrée par nom (export du texte d'un fichier bloqué).
@@ -2248,6 +2284,36 @@ pub(super) mod tests {
         assert_eq!(s.remove_always(5), None);
         assert_eq!(s.remove_always(0).map(|j| j.paths.len()), Some(1));
         assert!(s.always.is_empty());
+    }
+
+    /// Panneau de la bibliothèque de termes : retirer une valeur de « Ne jamais
+    /// masquer » relance l'analyse ; remplacer les listes aussi, mais seulement
+    /// si elles changent.
+    #[test]
+    fn never_list_and_replaced_lists_relaunch_the_analysis() {
+        let (mut s, _) = reviewed();
+        s.never = vec!["Corail".into(), "Lagon".into()];
+        assert_eq!(s.remove_never(5), None);
+        assert_eq!(s.remove_never(0).map(|j| j.paths.len()), Some(1));
+        assert_eq!(s.never, vec!["Lagon".to_owned()]);
+        s.busy = None;
+        // Mêmes listes : rien à relancer.
+        assert!(s.set_term_lists(Vec::new(), vec!["Lagon".into()]).is_none());
+        assert_eq!(s.busy, None);
+        let job = s.set_term_lists(
+            vec![("Nautilus".into(), EntityKind::Societe)],
+            vec!["Lagon".into()],
+        );
+        assert_eq!(job.map(|j| j.paths.len()), Some(1));
+        assert_eq!(s.always, vec![("Nautilus".to_owned(), EntityKind::Societe)]);
+        // Sans analyse affichée, les listes changent sans rien relancer.
+        let mut fresh = AnonymizeState::default();
+        assert!(
+            fresh
+                .set_term_lists(Vec::new(), vec!["Merci".into()])
+                .is_none()
+        );
+        assert_eq!(fresh.never, vec!["Merci".to_owned()]);
     }
 
     #[test]

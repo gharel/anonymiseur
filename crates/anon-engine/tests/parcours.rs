@@ -452,3 +452,54 @@ fn export_texte() {
     assert!(!text.contains("jean.dupont@example.com"));
     assert!(text.lines().count() > 5);
 }
+
+/// Transcriptions de visioconférence : numéros de séquence et horodatages ne sont
+/// jamais détectés ni modifiés, le nom du locuteur l'est, la restauration le remet.
+#[test]
+fn sous_titres_horodatages_intacts_locuteurs_masques() {
+    let engine = Engine::standard();
+    for (name, speaker) in [
+        ("reunion-equipe.srt", "Jean Dupont"),
+        ("entretien-equipe.vtt", "Marie-Claire de La Fontaine"),
+    ] {
+        let file = input(name);
+        let original = String::from_utf8(file.bytes.clone()).unwrap();
+        for profile in [Profile::Standard, Profile::Renforce] {
+            let analysis = analyze(&engine, std::slice::from_ref(&file), profile);
+            // Aucune valeur détectée ne vient d'un horodatage.
+            for c in &analysis.candidates {
+                assert!(
+                    !c.value.contains("-->") && !c.value.contains(":00"),
+                    "{name} : {:?} « {} »",
+                    c.kind,
+                    c.value
+                );
+            }
+            let mut session = Session::new();
+            engine.apply_selection(&analysis, &mut session);
+            assert!(
+                session.tag_for(EntityKind::Personne, speaker).is_some(),
+                "{name} : le locuteur {speaker} n'est pas détecté"
+            );
+            let out = engine
+                .anonymize(&file, &analysis, &mut session, &AnonymizeOptions::default())
+                .unwrap();
+            let produced = String::from_utf8(out.bytes.clone()).unwrap();
+            assert!(!produced.contains(speaker), "{name} : {speaker} subsiste");
+            // Les lignes de structure sont recopiées telles quelles.
+            let structure = |text: &str| -> Vec<String> {
+                text.lines()
+                    .filter(|l| l.contains("-->") || l.trim().chars().all(|c| c.is_ascii_digit()))
+                    .map(str::to_owned)
+                    .collect()
+            };
+            assert_eq!(structure(&original), structure(&produced), "{name}");
+            // Restauration : le texte des répliques revient.
+            let anonymized = InputFile::new(out.name.clone(), out.bytes);
+            let restored = engine.restore(&anonymized, &session).unwrap();
+            let restored = String::from_utf8(restored.bytes).unwrap();
+            assert!(restored.contains(speaker), "{name}");
+            assert_eq!(structure(&original), structure(&restored), "{name}");
+        }
+    }
+}

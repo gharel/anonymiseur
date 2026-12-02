@@ -95,19 +95,19 @@
     <div class="grid c2">
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">1</span>Vérifier</h3>
-        <p>Déposez vos fichiers ou collez un texte. Le document s'affiche avec chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. Les cas douteux viennent un par un : « Masquer » ou « Laisser visible ». La case « Ce que l'IA verra » montre le texte exactement tel qu'il partira, balises comprises.</p>
+        <p>Déposez vos fichiers ou collez un texte. Le document s'affiche avec chaque valeur surlignée : en gris ce qui sera masqué, en jaune ce qui reste à décider. Les cas douteux viennent un par un : « Masquer » ou « Laisser visible » ; un clic sur une valeur change d'avis, et se défait aussitôt. « Ce que l'IA verra » montre le texte exactement tel qu'il partira, balises comprises.</p>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">2</span>Bilan</h3>
-        <p>Pour le destinataire choisi, l'outil fait trois vérifications, celles des lignes directrices européennes : peut-on repérer quelqu'un, le relier à d'autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction, et « Tout corriger » les applique d'un coup.</p>
+        <p>Pour le destinataire choisi, l'outil fait trois vérifications, celles des lignes directrices européennes : peut-on reconnaître quelqu'un, le relier à d'autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction et un exemple, et « Tout corriger » les applique d'un coup. Les valeurs que vous n'avez pas vérifiées sont rappelées avant l'envoi.</p>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">3</span>Envoyer</h3>
-        <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l'IA » ajoute une phrase qui lui demande de recopier les balises telles quelles. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
+        <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l'IA » ajoute une phrase qui lui demande de recopier les balises telles quelles ; un tableur y garde ses tableaux, et un long texte se copie en plusieurs parties. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">4</span>Réponse</h3>
-        <p>Collez la réponse de l'IA (Ctrl+V) : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise réécrite (sans crochets, traduite en anglais, plusieurs dans un crochet) est restaurée avec réserve et surlignée à part ; une balise inconnue est signalée et laissée intacte.</p>
+        <p>Collez la réponse de l'IA (Ctrl+V) : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise réécrite (sans crochets, traduite en anglais, plusieurs dans un crochet) est restaurée avec réserve et surlignée à part ; une balise inconnue est signalée et laissée intacte. La réponse s'enregistre en Word ou OpenDocument mis en forme, ou en Markdown.</p>
       </div>
     </div>
 
@@ -125,6 +125,7 @@
     </div>
     <p class="note" style="margin-top:12px">L'IA répond en réutilisant les balises ; Anonymiseur les remplace par les vraies valeurs. Les noms de cet exemple sont fictifs.</p>
     <p style="margin-top:16px"><strong>Presse-papiers express.</strong> Copiez un texte, pressez Ctrl+Alt+M (Cmd+Option+M sur Mac) : il est masqué avec les balises du dossier ouvert, prêt à coller dans l'IA. Copiez sa réponse, pressez Ctrl+Alt+R : les vraies valeurs reviennent. Les deux raccourcis marchent même quand l'application est en arrière-plan.</p>
+    <p style="margin-top:12px"><strong>Confort de lecture.</strong> Ctrl+plus et Ctrl+moins (ou Ctrl+molette) agrandissent l'interface de 80 % à 200 % ; l'application retient votre choix.</p>
 
     <figure class="shot" style="margin-top:32px">
       <picture>
@@ -150,7 +151,7 @@
         <h3>Indices et bilan</h3>
         <p>Une date, un âge, une fonction, une petite commune : pris ensemble, ces indices peuvent suffire à reconnaître quelqu'un. L'outil les repère et estime, d'après les chiffres de population de l'Insee et de l'ISEE (France et Nouvelle-Calédonie), combien de personnes les partagent.</p>
         <p style="margin-top:12px">Avec « Masquer pour l'IA », un poste (gérant, comptable) reste visible par défaut : seul, il identifie rarement quelqu'un, et le masquer priverait l'IA d'un contexte utile. Le bilan signale les combinaisons qui désignent une seule personne, comme un poste et sa société, ou « maire de Païta ».</p>
-        <p style="margin-top:12px">Si ce groupe est trop petit, le bilan propose de rendre un indice moins précis : une commune devient un département, un âge une tranche de dix ans.</p>
+        <p style="margin-top:12px">Si ce groupe est trop petit (moins de 5 personnes, seuil réglable), le bilan propose de rendre un indice moins précis : une commune devient un département, un âge une tranche de dix ans.</p>
       </div>
       <div class="card">
         <h3>Formats pris en charge</h3>
@@ -182,10 +183,11 @@
         <ul class="clean">
           <li>Vos documents ne quittent jamais votre ordinateur : l'application ne se connecte pas à Internet. L'IA de noms et le détecteur de visages de l'édition complète sont des modèles embarqués qui tournent localement.</li>
           <li>La clé de restauration est chiffrée par votre mot de passe (Argon2id, AES-256-GCM) et rangée à part, dans <code>Documents\Anonymiseur\Clés</code>. Le mot de passe n'est pas récupérable : personne, Skazy Formation comprise, ne peut ouvrir la clé sans lui. Vous pouvez le confier au trousseau de votre système.</li>
-          <li>Vous choisissez combien de temps garder la clé ; passé ce délai, l'outil propose de la détruire.</li>
+          <li>Vous choisissez combien de temps garder la clé ; « Mes clés de restauration » les liste avec leur échéance, et l'accueil vous prévient quand une clé a dépassé sa durée de conservation.</li>
           <li>Vos listes « Toujours masquer » et « Ne jamais masquer » peuvent être conservées d'une session à l'autre dans une bibliothèque chiffrée de la même façon, sur votre ordinateur seulement.</li>
           <li>Vérification finale : si une valeur masquée subsiste dans un fichier produit, il n'est pas créé.</li>
-          <li>Une fiche d'évaluation (Markdown ou PDF) garde la trace de ce qui a été fait, sans aucune valeur.</li>
+          <li>Une fiche d'évaluation (Markdown ou PDF) garde la trace de ce qui a été fait, sans aucune valeur : seuil retenu, empreinte SHA-256 de chaque fichier produit. Un rappel de réévaluation s'ajoute à votre agenda, et un registre des traitements peut être tenu sur votre ordinateur.</li>
+          <li>Une organisation peut fixer certains réglages (dossier des clés, seuil, bibliothèque de termes commune) par un fichier posé à côté de l'application ; ils s'affichent comme tels.</li>
         </ul>
         <p style="margin-top:12px"><a href="https://github.com/gharel/anonymiseur/blob/main/CONFIDENTIALITE.md">Lire le détail de la confidentialité</a></p>
       </div>
@@ -204,7 +206,7 @@
     <figure class="shot" style="margin-top:32px">
       <picture>
         <source srcset="captures/dossier_2_bilan_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
-        <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois vérifications (repérer quelqu'un, relier à d'autres fichiers, deviner une information), puis les points à corriger et le bouton Tout corriger.">
+        <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois vérifications (reconnaître quelqu'un, relier à d'autres fichiers, deviner une information), puis les points à corriger et le bouton Tout corriger.">
       </picture>
       <figcaption>Bilan avant envoi : les trois vérifications, et ce qu'il reste à corriger.</figcaption>
     </figure>

@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+## [2.3.0] - 2026-12-04
+
+### Ajouté
+- **Recherche dans « Ce que l'IA verra »** : le champ « Rechercher » reste affiché pendant l'aperçu et porte alors sur le texte tel qu'il partira, balises comprises (« PERSONNE_3 » trouve les endroits remplacés ; une valeur masquée n'est plus trouvée par son nom). Le premier résultat est surligné et l'écran y défile, Entrée passe au suivant, comme dans « Mon document » ; le résultat suit les décisions prises dans la file. Le texte cherché est gardé quand on change de vue (il est retrouvé dans l'autre), et Ctrl+F ne ferme plus l'aperçu. L'aperçu reste en lecture seule : le résultat n'est pas une sélection.
+- **Filtres par état dans la vue tableau** : une seconde rangée de puces sous les familles, « Toutes », « À décider », « Masquées », « Visibles », chacune avec son nombre. Elle se combine avec le filtre de famille (intersection) et avec la recherche. Les trois états sont exclusifs et leur somme est « Toutes », comme les listes de la vue document : « À décider » est une valeur courte ou incertaine pas encore tranchée (`is_undecided`, même compte que « 5 valeurs à vérifier »), « Masquées » une valeur sélectionnée pour remplacement (balise ou forme moins précise), « Visibles » une valeur laissée en clair. Les nombres portent sur tout le dossier, sans tenir compte de l'autre filtre ni de la recherche, comme ceux des familles : ils ne bougent pas quand on change de filtre et aucune puce ne disparaît. L'état du filtre n'est pas retenu d'un lancement à l'autre.
+- **« À corriger » montre ce qui est reconnaissable** : sous la raison d'un point sur un tableau, « Voir les N lignes concernées » déplie un petit tableau (une ligne par combinaison d'indices encore lisibles, avec son nombre de lignes, une colonne par indice, au plus 10 puis « et N autres lignes »). Sous la correction conseillée, « Voir les N changements » liste « valeur → nouvelle forme » (« Nouméa → * », « 54 → * »), sans doublon, au plus 10 puis « et N autres » ; une correction qui masque des lignes (`SuppressRows`) liste de même les valeurs masquées et leur balise. Les valeurs ne s'affichent qu'à l'écran : le `Debug` de `SubjectView` et des listes ne les montre pas. Le numéro de ligne du fichier n'est pas dans l'évaluation (`SubjectRef::TableGroup` ne porte qu'un rang de groupe, et la lecture des feuilles ignore les lignes vides) : les lignes qui ont les mêmes indices sont donc comptées ensemble.
+
+### Modifié
+- **Nouvelle icône** : un document dont des lignes sont caviardées, sur le vert de la charte, à la place du « S » de Skazy, qui se confondait avec les autres outils. Exécutable Windows (16 à 256 px, variante allégée en petit), fenêtre, paquet macOS et site. Générée par `tools/make_icon.py` dans `assets/logo/`.
+
 ## [2.2.1] - 2026-12-03
 
 ### Corrigé

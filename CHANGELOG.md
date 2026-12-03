@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+## [2.2.1] - 2026-12-03
+
 ### Corrigé
 - **Grands classeurs traités en quelques minutes** : l'analyse, l'évaluation et l'enregistrement d'un classeur croissaient comme le carré de son nombre de valeurs, car chaque valeur enregistrée dans la session cherchait sa jumelle, son numéro et la personne à laquelle la rattacher en parcourant toutes les autres (10 000 lignes : 5 min 35 s ; 100 000 lignes : analyse non terminée en 49 minutes). La session est maintenant consultée par des index tenus le temps d'un lot d'enregistrements (`anon_replace::Interner` et `SessionLookup` : clé de comparaison, balise, liste « jamais », dernier numéro par type, mots des noms de personnes) ; une valeur de l'analyse est retrouvée par dichotomie sur son numéro, les formes d'une même personne sont rapprochées par leurs mots, les fuites et les corrections dédoublonnées par table de hachage. 10 000 lignes : 9 à 36 s selon la charge de la machine ; 100 000 lignes : un peu plus de 2 minutes et 1 Go de mémoire. L'évaluation d'un long PDF ou document Word, et l'enregistrement d'un document Word, en profitent aussi. Résultats identiques : mêmes balises, mêmes numéros, même ordre, mêmes liaisons PERSONNE, NOM et PRENOM (tests de comparaison avec l'ancienne recherche, dont deux tests de propriétés, et deux tests de coût en temps borné) ; le format `.anonmap` ne change pas. README et `docs/PERFORMANCE.md` mis à jour.
 - **« Mes clés de restauration » s'ouvre à sa place** : le panneau, centré d'après sa taille à l'image précédente, restait décalé jusqu'au prochain mouvement de la souris puis sautait. Il se redessine maintenant tant que sa place change.

@@ -4,6 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+### Corrigé
+- **« Mes clés de restauration » s'ouvre à sa place** : le panneau, centré d'après sa taille à l'image précédente, restait décalé jusqu'au prochain mouvement de la souris puis sautait. Il se redessine maintenant tant que sa place change.
+
 ## [2.2.0] - 2026-12-03
 
 ### Ajouté

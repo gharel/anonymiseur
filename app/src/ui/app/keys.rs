@@ -340,6 +340,15 @@ les autres la gardent secrète jusqu'à ce que vous les ouvriez.",
                     );
                 }
             });
+        // Le panneau est centré d'après sa taille à l'image précédente : tant
+        // qu'elle change (ouverture, échéances lues, confirmation), on redessine
+        // aussitôt ; sinon il resterait décalé jusqu'au prochain mouvement de la
+        // souris, puis sauterait à sa place.
+        repaint_until_settled(
+            ui.ctx(),
+            egui::Id::unique("mes-cles-place"),
+            modal.response.rect,
+        );
         if let Some(a) = act {
             self.keys_act(a, ui.ctx());
         } else if modal.should_close() {
@@ -350,6 +359,18 @@ les autres la gardent secrète jusqu'à ce que vous les ouvriez.",
         if self.keys.confirm.is_none() {
             forget_focus_once(ui.ctx(), KEY_DESTROY_FOCUS);
         }
+    }
+}
+
+/// Redessine tout de suite si `rect` a changé depuis l'image précédente.
+fn repaint_until_settled(ctx: &egui::Context, id: egui::Id, rect: egui::Rect) {
+    let moved = ctx.data_mut(|d| {
+        let before = d.get_temp::<egui::Rect>(id);
+        d.insert_temp(id, rect);
+        before != Some(rect)
+    });
+    if moved {
+        ctx.request_repaint();
     }
 }
 

@@ -7923,6 +7923,12 @@ fn mes_cles_echeance_ouvrir_detruire_et_rappel() {
     }
     h.state_mut().keys.dir = Some(PathBuf::from(SHOWN_KEYS));
     h.run();
+    // Le panneau est à sa place à la fin de `run` : une image de plus ne le
+    // déplace pas (il restait décalé jusqu'au prochain mouvement de la souris,
+    // d'une machine à l'autre dans la CI).
+    let placed = h.get_by_label("Fermer").rect();
+    h.step();
+    assert_eq!(h.get_by_label("Fermer").rect(), placed);
     shot(&mut h, "mes_cles");
     // Détruire : confirmation, « Conserver la clé » a le focus.
     let expired_name = file_name(&expired);

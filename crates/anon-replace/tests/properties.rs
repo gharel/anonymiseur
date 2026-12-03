@@ -111,7 +111,9 @@ const PIECES: &[&str] = &[
 ];
 
 /// Morceaux proches des balises sans en former une de la clé de test (dont
-/// les balises ont l'indice 1 ou 2) : aucun ne contient ces chiffres. Formes
+/// les balises ont l'indice 1, 2 ou 3, `NOM_3` pour Martin) : aucun chiffre
+/// isolé ne vaut 1, 2 ou 3, sans quoi « NOM » + « _ » + « 3 » formerait une
+/// vraie balise. Formes
 /// tolérées (nue, alias anglais, liste) d'autres indices, et quasi-balises.
 const NEAR_TAGS: &[&str] = &[
     "PERSONNE_3",
@@ -146,7 +148,7 @@ const NEAR_TAGS: &[&str] = &[
     "\n",
     "|",
     "0",
-    "3",
+    "4",
     "x",
 ];
 

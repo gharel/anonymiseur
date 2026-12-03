@@ -130,15 +130,16 @@ impl DocumentView {
     /// Candidats présents dans le document, dans l'ordre de leur première
     /// occurrence.
     pub fn candidates_in_order(&self) -> Vec<usize> {
-        let mut seen = Vec::new();
+        let mut order = Vec::new();
+        let mut seen = HashSet::new();
         for b in &self.blocks {
             for s in &b.spans {
-                if !seen.contains(&s.candidate) {
-                    seen.push(s.candidate);
+                if seen.insert(s.candidate) {
+                    order.push(s.candidate);
                 }
             }
         }
-        seen
+        order
     }
 }
 

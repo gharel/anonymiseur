@@ -17,7 +17,7 @@ use anon_core::{
 use anon_detect::{ColumnDetector, ListDetector, QuasiDetector, RuleDetector, merge};
 use anon_dict::DictionaryDetector;
 use anon_replace::{Replacer, RestoreReport, Restorer};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -870,8 +870,9 @@ impl Engine {
         // Contrôle de fuite : lecture exhaustive puis recherche de chaque valeur.
         let deep = handler.deep_scan(&out.bytes)?;
         let mut leaks: Vec<Leak> = text_leaks(&deep, &replacer, &out.bytes);
+        let mut known: HashSet<Leak> = leaks.iter().cloned().collect();
         let mut push_leak = |leak: Leak| {
-            if !leaks.contains(&leak) {
+            if known.insert(leak.clone()) {
                 leaks.push(leak);
             }
         };
@@ -995,12 +996,13 @@ impl Engine {
         let separator = if tables.is_empty() { "\n" } else { "\n\n" };
         let text = out.join(separator);
         // Contrôle de fuite sur le texte entier, tableaux compris : bloquant.
+        let mut known: HashSet<Leak> = leaks.iter().cloned().collect();
         for m in replacer.matches(&text) {
             let leak = Leak {
                 tag: m.tag,
                 part: TEXT_FOR_AI_PART.to_owned(),
             };
-            if !leaks.contains(&leak) {
+            if known.insert(leak.clone()) {
                 leaks.push(leak);
             }
         }
@@ -1126,13 +1128,12 @@ impl Engine {
         let mut undo = FixUndo::default();
         for _ in 0..FIX_ALL_MAX_ROUNDS {
             let assessment = self.assess(analysis, settings);
-            let mut seen: Vec<&Fix> = Vec::new();
+            let mut seen: HashSet<&Fix> = HashSet::new();
             let mut round = FixUndo::default();
             for fix in assessment.failures.iter().filter_map(|f| f.fixes.first()) {
-                if seen.contains(&fix) {
+                if !seen.insert(fix) {
                     continue;
                 }
-                seen.push(fix);
                 round.extend(evaluation::apply_fix(analysis, fix));
             }
             if round.is_empty() {
@@ -1231,16 +1232,21 @@ fn markdown_table(t: &TableData, index: usize, replacer: &Replacer) -> String {
 /// structurelle n'en compense qu'une dans la même partie : une valeur restée
 /// dans le contenu est toujours signalée.
 fn text_leaks(deep: &[TextBlock], replacer: &Replacer, bytes: &[u8]) -> Vec<Leak> {
+    // Fuites dans l'ordre de leur première occurrence, et leur nombre.
     let mut found: Vec<(Leak, usize)> = Vec::new();
+    let mut index: HashMap<Leak, usize> = HashMap::new();
     for b in deep {
         for m in replacer.matches(&b.text) {
             let leak = Leak {
                 tag: m.tag,
                 part: b.ctx.part.clone(),
             };
-            match found.iter_mut().find(|(l, _)| *l == leak) {
+            match index.get(&leak).and_then(|&i| found.get_mut(i)) {
                 Some((_, n)) => *n = n.saturating_add(1),
-                None => found.push((leak, 1)),
+                None => {
+                    index.insert(leak.clone(), found.len());
+                    found.push((leak, 1));
+                }
             }
         }
     }

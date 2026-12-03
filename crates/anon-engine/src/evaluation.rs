@@ -584,19 +584,22 @@ impl FixUndo {
     }
 
     /// Coche une valeur avec ce traitement, en gardant son état d'avant (une
-    /// seule fois par valeur).
-    fn set(&mut self, a: &mut Analysis, id: usize, treatment: Treatment) {
-        let Some(c) = a.candidates.iter_mut().find(|c| c.id == id) else {
+    /// seule fois par valeur : `known` tient les valeurs déjà gardées par ces
+    /// étapes).
+    fn set(
+        &mut self,
+        a: &mut Analysis,
+        id: usize,
+        treatment: Treatment,
+        known: &mut HashSet<usize>,
+    ) {
+        let Some(c) = a.candidate_mut(id) else {
             return;
         };
         if c.selected && c.treatment == treatment {
             return;
         }
-        let known = self
-            .steps
-            .iter()
-            .any(|s| matches!(s, UndoStep::Value { id: i, .. } if *i == id));
-        if !known {
+        if known.insert(id) {
             self.steps.push(UndoStep::Value {
                 id,
                 selected: c.selected,
@@ -613,14 +616,16 @@ impl FixUndo {
 /// Applique une correction de l'évaluation.
 pub(crate) fn apply_fix(a: &mut Analysis, fix: &Fix) -> FixUndo {
     let mut undo = FixUndo::default();
+    // Valeurs dont l'état d'avant est déjà gardé (aucune : `undo` est vide).
+    let mut known = HashSet::new();
     match fix {
-        Fix::Mask { value_id } => undo.set(a, *value_id, Treatment::Tag),
+        Fix::Mask { value_id } => undo.set(a, *value_id, Treatment::Tag, &mut known),
         Fix::Generalize { value_id, to } => {
-            undo.set(a, *value_id, Treatment::Generalize(to.clone()));
+            undo.set(a, *value_id, Treatment::Generalize(to.clone()), &mut known);
         }
         Fix::GeneralizeMany { items } => {
             for (id, to) in items {
-                undo.set(a, *id, Treatment::Generalize(to.clone()));
+                undo.set(a, *id, Treatment::Generalize(to.clone()), &mut known);
             }
         }
         Fix::SuppressRows {
@@ -629,7 +634,7 @@ pub(crate) fn apply_fix(a: &mut Analysis, fix: &Fix) -> FixUndo {
             value_ids,
         } => {
             for id in value_ids {
-                undo.set(a, *id, Treatment::Tag);
+                undo.set(a, *id, Treatment::Tag, &mut known);
             }
             let layouts = tables(a);
             if let Some((layout, _)) = layouts.get(*table) {
@@ -670,7 +675,7 @@ pub(crate) fn undo_fix(a: &mut Analysis, undo: FixUndo) -> FixUndo {
                 selected,
                 treatment,
             } => {
-                if let Some(c) = a.candidates.iter_mut().find(|c| c.id == id) {
+                if let Some(c) = a.candidate_mut(id) {
                     back.steps.push(UndoStep::Value {
                         id,
                         selected: c.selected,

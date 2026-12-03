@@ -17,10 +17,10 @@ param(
     [string]$Dossier,
     [switch]$Lite,
     [switch]$SansGenerer,
-    # Sans la mesure du classeur de 100 000 lignes : plusieurs heures en l'état, le temps
-    # d'analyse d'un classeur croissant plus vite que son nombre de lignes (PERFORMANCE.md).
+    # Sans la mesure du classeur de 100 000 lignes : environ 2 minutes et 1 Go de mémoire
+    # (PERFORMANCE.md).
     [switch]$SansClasseur,
-    # Classeurs plus petits, générés et mesurés en plus, pour suivre cette croissance.
+    # Classeurs plus petits, générés et mesurés en plus, pour suivre la croissance du temps.
     [int[]]$Lignes = @()
 )
 

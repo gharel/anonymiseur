@@ -1,8 +1,25 @@
 //! Enregistrement des valeurs validées dans la session : attribution des
 //! balises, liaison PERSONNE/NOM/PRENOM, variantes, liste « jamais ».
+//!
+//! Les enregistrements en lot (comptage des occurrences, aperçu des balises,
+//! enregistrement de la sélection) passent par un [`Interner`] : il emprunte la
+//! session le temps du lot et tient à jour des index (clé de comparaison →
+//! valeur, balise → valeur, dernier numéro de chaque type, mots des noms de
+//! personnes). Chaque opération coûte alors un temps à peu près constant, au
+//! lieu d'un parcours de toute la session : enregistrer n valeurs coûte n
+//! opérations, et non n². [`SessionLookup`] fait de même pour des recherches
+//! seules, sur une session empruntée en lecture.
+//!
+//! Les index ne vivent que le temps de l'emprunt : la session ne peut pas
+//! changer sans eux, et rien n'est ajouté au format de la clé (`.anonmap`).
+//! Une opération isolée sur une [`Session`] (trait [`SessionExt`]) construit un
+//! `Interner` pour l'occasion, ou parcourt la session : même résultat, coût
+//! linéaire.
 
-use crate::normalize::{self, compact_key, fold_keep_case, key};
+use crate::normalize::{fold_keep_case, is_separator, key};
 use anon_core::{Entity, EntityKind, Session, Source, Tag, Treatment};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 /// Une valeur dont la clé fait au plus ce nombre de caractères est, par défaut,
 /// sensible à la casse (sigles, initiales, mots courts).
@@ -25,14 +42,21 @@ pub fn has_variable_separators(kind: EntityKind) -> bool {
 /// Clé de comparaison selon le type : sans séparateurs pour les types à
 /// séparateurs variables, [`key`] sinon.
 pub fn match_key(kind: EntityKind, value: &str) -> String {
+    match_key_of(kind, key(value))
+}
+
+/// [`match_key`] à partir de la clé [`key`] déjà calculée de la valeur.
+fn match_key_of(kind: EntityKind, k: String) -> String {
     if has_variable_separators(kind) {
-        compact_key(value)
+        // Même résultat que `compact_key` : la clé, sans ses séparateurs.
+        k.chars().filter(|c| !is_separator(*c)).collect()
     } else {
-        key(value)
+        k
     }
 }
 
-/// Opérations d'enregistrement sur une [`Session`].
+/// Opérations d'enregistrement sur une [`Session`], ou sur un [`Interner`]
+/// pour un lot d'opérations.
 pub trait SessionExt {
     /// Balise de la valeur, créée au besoin. `None` si la valeur est vide ou
     /// dans la liste « jamais ». Sensibilité à la casse par défaut (voir
@@ -67,15 +91,6 @@ pub trait SessionExt {
     fn is_never(&self, value: &str) -> bool;
 }
 
-fn find_entity(session: &Session, kind: EntityKind, mk: &str) -> Option<usize> {
-    session.entities.iter().position(|e| {
-        e.tag.kind == kind
-            && std::iter::once(&e.value)
-                .chain(e.variants.iter())
-                .any(|v| match_key(kind, v) == mk)
-    })
-}
-
 fn tokens(k: &str) -> Vec<&str> {
     k.split(' ').filter(|t| !t.is_empty()).collect()
 }
@@ -87,101 +102,375 @@ fn contains_words(whole: &str, part: &str) -> bool {
     !p.is_empty() && w.windows(p.len()).any(|win| win == p.as_slice())
 }
 
-fn slot_free(session: &Session, kind: EntityKind, index: u32) -> bool {
-    session.entity(Tag::new(kind, index)).is_none()
-}
-
-/// Indice d'une personne déjà connue à laquelle rattacher cette partie de nom
-/// (ou ce nom complet). La première entité candidate gagne.
-fn linked_person_index(session: &Session, kind: EntityKind, k: &str) -> Option<u32> {
-    session
-        .entities
-        .iter()
-        .filter(|e| e.tag.kind.is_person_part() && slot_free(session, kind, e.tag.index))
-        .find(|e| {
-            let ek = key(&e.value);
-            match (kind, e.tag.kind) {
-                (EntityKind::Personne, EntityKind::Nom | EntityKind::Prenom) => {
-                    contains_words(k, &ek)
-                }
-                (EntityKind::Nom | EntityKind::Prenom, EntityKind::Personne) => {
-                    contains_words(&ek, k)
-                }
-                _ => false,
-            }
-        })
-        .map(|e| e.tag.index)
-}
-
-fn next_index(session: &Session, kind: EntityKind) -> u32 {
-    session
-        .entities
-        .iter()
-        .filter(|e| e.tag.kind == kind || (kind.is_person_part() && e.tag.kind.is_person_part()))
-        .map(|e| e.tag.index)
-        .max()
-        .unwrap_or(0)
-        .saturating_add(1)
-}
-
 fn keep_case(value: &str) -> String {
     fold_keep_case(value).text.trim_matches(' ').to_string()
 }
 
-fn intern_impl(
-    session: &mut Session,
-    kind: EntityKind,
-    value: &str,
-    source: Source,
-    forced_case: Option<bool>,
-) -> Option<Tag> {
-    let mk = match_key(kind, value);
-    if mk.is_empty() || session.is_never(value) {
-        return None;
-    }
-    let surface = value.trim();
-    if let Some(i) = find_entity(session, kind, &mk) {
-        let entity = session.entities.get_mut(i)?;
-        if let Some(cs) = forced_case {
-            entity.case_sensitive = cs;
-        }
-        // Une forme de casse différente d'une entité sensible à la casse ne serait
-        // jamais remplacée : on l'ajoute comme variante.
-        if entity.case_sensitive {
-            let form = keep_case(surface);
-            let known = std::iter::once(&entity.value)
-                .chain(entity.variants.iter())
-                .any(|v| keep_case(v) == form);
-            if !known {
-                entity.variants.push(surface.to_string());
-            }
-        }
-        return Some(entity.tag);
-    }
-    let index = if kind.is_person_part() {
-        linked_person_index(session, kind, &normalize::key(value))
-            .unwrap_or_else(|| next_index(session, kind))
-    } else {
-        next_index(session, kind)
-    };
-    let tag = Tag::new(kind, index);
-    let case_sensitive =
-        forced_case.unwrap_or_else(|| key(value).chars().count() <= CASE_SENSITIVE_MAX_CHARS);
-    session.entities.push(Entity {
-        tag,
-        value: surface.to_string(),
-        variants: Vec::new(),
-        case_sensitive,
-        enabled: true,
-        treatment: Treatment::Tag,
-        source,
-    });
-    Some(tag)
+/// Sensibilité à la casse par défaut d'une valeur de clé `k`.
+fn default_case_sensitive(k: &str) -> bool {
+    k.chars().count() <= CASE_SENSITIVE_MAX_CHARS
 }
 
-impl SessionExt for Session {
+/// Une forme de casse différente d'une entité sensible à la casse ne serait
+/// jamais remplacée : on l'ajoute comme variante. Vrai si elle a été ajoutée.
+fn add_case_form(entity: &mut Entity, surface: &str) -> bool {
+    let form = keep_case(surface);
+    let known = std::iter::once(&entity.value)
+        .chain(entity.variants.iter())
+        .any(|v| keep_case(v) == form);
+    if !known {
+        entity.variants.push(surface.to_string());
+    }
+    !known
+}
+
+/// Ajoute la forme `v` (sans espaces aux extrémités) aux variantes de
+/// l'entité. Faux si elle est déjà la valeur ou une variante.
+fn push_variant(entity: &mut Entity, v: &str) -> bool {
+    if entity.value == v || entity.variants.iter().any(|x| x == v) {
+        return false;
+    }
+    entity.variants.push(v.to_string());
+    true
+}
+
+/// Index de recherche d'une session : chaque clé de comparaison (valeur ou
+/// variante) et chaque balise mènent à la **première** entité qui les porte,
+/// dans l'ordre de la session, comme un parcours de `Session::entities`.
+#[derive(Default)]
+struct KeyIndex {
+    /// Type, puis clé de comparaison ([`match_key`]) → position de l'entité.
+    by_key: HashMap<EntityKind, HashMap<String, usize>>,
+    /// Balise → position de l'entité.
+    by_tag: HashMap<Tag, usize>,
+    /// Clés ([`key`]) de la liste « jamais ».
+    never: HashSet<String>,
+}
+
+impl KeyIndex {
+    fn new(session: &Session) -> Self {
+        let mut index = Self::default();
+        for (pos, e) in session.entities.iter().enumerate() {
+            index.by_tag.entry(e.tag).or_insert(pos);
+            for v in std::iter::once(&e.value).chain(e.variants.iter()) {
+                index.add_form(e.tag.kind, match_key(e.tag.kind, v), pos);
+            }
+        }
+        index.never = session.never.iter().map(|n| key(n)).collect();
+        index
+    }
+
+    /// Clé de comparaison `mk` d'une forme de l'entité en `pos`. Une clé déjà
+    /// connue garde la position la plus petite : celle que trouverait un parcours.
+    fn add_form(&mut self, kind: EntityKind, mk: String, pos: usize) {
+        if mk.is_empty() {
+            return;
+        }
+        self.by_key
+            .entry(kind)
+            .or_default()
+            .entry(mk)
+            .and_modify(|p| *p = (*p).min(pos))
+            .or_insert(pos);
+    }
+
+    fn find(&self, kind: EntityKind, mk: &str) -> Option<usize> {
+        self.by_key.get(&kind)?.get(mk).copied()
+    }
+
+    fn tag_position(&self, tag: Tag) -> Option<usize> {
+        self.by_tag.get(&tag).copied()
+    }
+
+    /// Vrai si la clé `k` (non vide) est dans la liste « jamais ».
+    fn is_never_key(&self, k: &str) -> bool {
+        !k.is_empty() && self.never.contains(k)
+    }
+}
+
+/// Numérotation et liaison des parties de personne.
+#[derive(Default)]
+struct LinkIndex {
+    /// Plus grand numéro par compteur ([`LinkIndex::counter`]).
+    max_index: HashMap<EntityKind, u32>,
+    /// Clé ([`key`]) de la valeur de chaque PERSONNE, NOM et PRENOM, par position.
+    person_keys: HashMap<usize, String>,
+    /// PERSONNE : positions (croissantes) par mot de leur clé.
+    persons_by_word: HashMap<String, Vec<usize>>,
+    /// NOM et PRENOM : positions (croissantes) par premier mot de leur clé.
+    parts_by_first_word: HashMap<String, Vec<usize>>,
+}
+
+impl LinkIndex {
+    fn new(session: &Session) -> Self {
+        let mut index = Self::default();
+        for (pos, e) in session.entities.iter().enumerate() {
+            index.add(pos, e.tag, || key(&e.value));
+        }
+        index
+    }
+
+    /// Compteur d'un type : PERSONNE, NOM et PRENOM partagent le même.
+    fn counter(kind: EntityKind) -> EntityKind {
+        if kind.is_person_part() {
+            EntityKind::Personne
+        } else {
+            kind
+        }
+    }
+
+    /// Entité de balise `tag` en `pos` ; `value_key` donne la clé de sa valeur.
+    fn add(&mut self, pos: usize, tag: Tag, value_key: impl FnOnce() -> String) {
+        let max = self.max_index.entry(Self::counter(tag.kind)).or_insert(0);
+        *max = (*max).max(tag.index);
+        match tag.kind {
+            EntityKind::Personne => {
+                let k = value_key();
+                let mut seen = HashSet::new();
+                for w in tokens(&k) {
+                    if seen.insert(w) {
+                        self.persons_by_word
+                            .entry(w.to_string())
+                            .or_default()
+                            .push(pos);
+                    }
+                }
+                self.person_keys.insert(pos, k);
+            }
+            EntityKind::Nom | EntityKind::Prenom => {
+                let k = value_key();
+                if let Some(first) = tokens(&k).first() {
+                    self.parts_by_first_word
+                        .entry((*first).to_string())
+                        .or_default()
+                        .push(pos);
+                }
+                self.person_keys.insert(pos, k);
+            }
+            _ => {}
+        }
+    }
+
+    /// Numéro d'une nouvelle balise de ce type : le plus grand du compteur, plus un.
+    fn next_index(&self, kind: EntityKind) -> u32 {
+        self.max_index
+            .get(&Self::counter(kind))
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(1)
+    }
+}
+
+/// Recherches sur une session empruntée en lecture, sans la parcourir à chaque
+/// fois : [`SessionLookup::tag_for`] puis [`SessionLookup::entity`] donnent
+/// exactement ce que donneraient `SessionExt::tag_for` puis `Session::entity`.
+pub struct SessionLookup<'a> {
+    session: &'a Session,
+    index: KeyIndex,
+}
+
+impl fmt::Debug for SessionLookup<'_> {
+    /// N'affiche aucune valeur.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionLookup")
+            .field("entities", &self.session.entities.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> SessionLookup<'a> {
+    pub fn new(session: &'a Session) -> Self {
+        Self {
+            session,
+            index: KeyIndex::new(session),
+        }
+    }
+
+    /// Balise d'une valeur déjà enregistrée (valeur canonique ou variante).
+    pub fn tag_for(&self, kind: EntityKind, value: &str) -> Option<Tag> {
+        let mk = match_key(kind, value);
+        let pos = self.index.find(kind, &mk)?;
+        self.session.entities.get(pos).map(|e| e.tag)
+    }
+
+    /// Première entité de cette balise, comme `Session::entity`.
+    pub fn entity(&self, tag: Tag) -> Option<&'a Entity> {
+        let pos = self.index.tag_position(tag)?;
+        self.session.entities.get(pos)
+    }
+
+    /// Vrai si la clé de la valeur est dans la liste « jamais ».
+    pub fn is_never(&self, value: &str) -> bool {
+        self.index.is_never_key(&key(value))
+    }
+}
+
+/// Session empruntée pour un lot d'enregistrements (trait [`SessionExt`]) :
+/// mêmes balises, mêmes numéros, même ordre et mêmes liaisons qu'une suite
+/// d'appels sur la session elle-même, en temps à peu près constant par appel.
+pub struct Interner<'a> {
+    session: &'a mut Session,
+    keys: KeyIndex,
+    links: LinkIndex,
+}
+
+impl fmt::Debug for Interner<'_> {
+    /// N'affiche aucune valeur.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Interner")
+            .field("entities", &self.session.entities.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a> Interner<'a> {
+    /// Index construits en un parcours de la session.
+    pub fn new(session: &'a mut Session) -> Self {
+        let keys = KeyIndex::new(session);
+        let links = LinkIndex::new(session);
+        Self {
+            session,
+            keys,
+            links,
+        }
+    }
+
+    /// La session, telle que le lot l'a laissée jusqu'ici.
+    pub fn session(&self) -> &Session {
+        self.session
+    }
+
+    /// Première entité de cette balise, comme `Session::entity`.
+    pub fn entity(&self, tag: Tag) -> Option<&Entity> {
+        let pos = self.keys.tag_position(tag)?;
+        self.session.entities.get(pos)
+    }
+
+    fn entity_mut(&mut self, tag: Tag) -> Option<&mut Entity> {
+        let pos = self.keys.tag_position(tag)?;
+        self.session.entities.get_mut(pos)
+    }
+
+    fn slot_free(&self, kind: EntityKind, index: u32) -> bool {
+        self.keys.tag_position(Tag::new(kind, index)).is_none()
+    }
+
+    /// Indice d'une personne déjà connue à laquelle rattacher cette partie de
+    /// nom (ou ce nom complet), de clé `k`. La première entité candidate, dans
+    /// l'ordre de la session, gagne.
+    fn linked_person_index(&self, kind: EntityKind, k: &str) -> Option<u32> {
+        let entities = &self.session.entities;
+        let words = tokens(k);
+        // Entité en `pos` retenue : numéro libre pour ce type et mots liés.
+        let fits = |pos: usize, linked: &dyn Fn(&str) -> bool| -> bool {
+            entities
+                .get(pos)
+                .is_some_and(|e| self.slot_free(kind, e.tag.index))
+                && self
+                    .links
+                    .person_keys
+                    .get(&pos)
+                    .is_some_and(|ek| linked(ek))
+        };
+        let pos = match kind {
+            // NOM ou PRENOM dont les mots se suivent dans `k` : son premier mot
+            // est l'un de ceux de `k`. Dans chaque liste (positions croissantes),
+            // la première qui convient ; puis la plus petite de toutes.
+            EntityKind::Personne => {
+                let mut best: Option<usize> = None;
+                let mut seen = HashSet::new();
+                for w in &words {
+                    if !seen.insert(*w) {
+                        continue;
+                    }
+                    let Some(list) = self.links.parts_by_first_word.get(*w) else {
+                        continue;
+                    };
+                    for &pos in list {
+                        if best.is_some_and(|b| pos >= b) {
+                            break;
+                        }
+                        if fits(pos, &|ek| contains_words(k, ek)) {
+                            best = Some(pos);
+                            break;
+                        }
+                    }
+                }
+                best
+            }
+            // PERSONNE qui contient tous les mots de `k` : la plus courte des
+            // listes de ses mots suffit (positions croissantes).
+            EntityKind::Nom | EntityKind::Prenom => {
+                let mut shortest: Option<&Vec<usize>> = None;
+                for w in &words {
+                    let list = self.links.persons_by_word.get(*w)?;
+                    if shortest.is_none_or(|s| list.len() < s.len()) {
+                        shortest = Some(list);
+                    }
+                }
+                shortest?
+                    .iter()
+                    .copied()
+                    .find(|&pos| fits(pos, &|ek| contains_words(ek, k)))
+            }
+            _ => None,
+        }?;
+        entities.get(pos).map(|e| e.tag.index)
+    }
+
+    fn intern_impl(
+        &mut self,
+        kind: EntityKind,
+        value: &str,
+        source: Source,
+        forced_case: Option<bool>,
+    ) -> Option<Tag> {
+        let k = key(value);
+        let mk = match_key_of(kind, k.clone());
+        if mk.is_empty() || self.keys.is_never_key(&k) {
+            return None;
+        }
+        let surface = value.trim();
+        if let Some(pos) = self.keys.find(kind, &mk) {
+            let entity = self.session.entities.get_mut(pos)?;
+            if let Some(cs) = forced_case {
+                entity.case_sensitive = cs;
+            }
+            let tag = entity.tag;
+            if entity.case_sensitive && add_case_form(entity, surface) {
+                self.keys.add_form(kind, match_key(kind, surface), pos);
+            }
+            return Some(tag);
+        }
+        let index = if kind.is_person_part() {
+            self.linked_person_index(kind, &k)
+                .unwrap_or_else(|| self.links.next_index(kind))
+        } else {
+            self.links.next_index(kind)
+        };
+        let tag = Tag::new(kind, index);
+        let case_sensitive = forced_case.unwrap_or_else(|| default_case_sensitive(&k));
+        let pos = self.session.entities.len();
+        self.keys.by_tag.entry(tag).or_insert(pos);
+        self.keys.add_form(kind, mk, pos);
+        // La clé de `surface` est celle de `value` : seuls des espaces sont retirés.
+        self.links.add(pos, tag, || k);
+        self.session.entities.push(Entity {
+            tag,
+            value: surface.to_string(),
+            variants: Vec::new(),
+            case_sensitive,
+            enabled: true,
+            treatment: Treatment::Tag,
+            source,
+        });
+        Some(tag)
+    }
+}
+
+impl SessionExt for Interner<'_> {
     fn intern(&mut self, kind: EntityKind, value: &str, source: Source) -> Option<Tag> {
-        intern_impl(self, kind, value, source, None)
+        self.intern_impl(kind, value, source, None)
     }
 
     fn intern_with_case(
@@ -191,7 +480,93 @@ impl SessionExt for Session {
         source: Source,
         case_sensitive: bool,
     ) -> Option<Tag> {
-        intern_impl(self, kind, value, source, Some(case_sensitive))
+        self.intern_impl(kind, value, source, Some(case_sensitive))
+    }
+
+    fn add_variant(&mut self, tag: Tag, variant: &str) -> bool {
+        let v = variant.trim();
+        let k = key(v);
+        if k.is_empty() || self.keys.is_never_key(&k) {
+            return false;
+        }
+        let Some(pos) = self.keys.tag_position(tag) else {
+            return false;
+        };
+        let Some(entity) = self.session.entities.get_mut(pos) else {
+            return false;
+        };
+        if !push_variant(entity, v) {
+            return false;
+        }
+        let kind = entity.tag.kind;
+        self.keys.add_form(kind, match_key_of(kind, k), pos);
+        true
+    }
+
+    fn add_never(&mut self, value: &str) -> bool {
+        let k = key(value);
+        if k.is_empty() || self.keys.never.contains(&k) {
+            return false;
+        }
+        self.session.never.push(value.trim().to_string());
+        self.keys.never.insert(k);
+        true
+    }
+
+    fn set_enabled(&mut self, tag: Tag, enabled: bool) -> bool {
+        self.entity_mut(tag).map(|e| e.enabled = enabled).is_some()
+    }
+
+    fn set_case_sensitive(&mut self, tag: Tag, case_sensitive: bool) -> bool {
+        self.entity_mut(tag)
+            .map(|e| e.case_sensitive = case_sensitive)
+            .is_some()
+    }
+
+    fn set_treatment(&mut self, tag: Tag, treatment: Treatment) -> bool {
+        self.entity_mut(tag)
+            .map(|e| e.treatment = treatment)
+            .is_some()
+    }
+
+    fn tag_for(&self, kind: EntityKind, value: &str) -> Option<Tag> {
+        let mk = match_key(kind, value);
+        let pos = self.keys.find(kind, &mk)?;
+        self.session.entities.get(pos).map(|e| e.tag)
+    }
+
+    fn is_never(&self, value: &str) -> bool {
+        self.keys.is_never_key(&key(value))
+    }
+}
+
+/// Première entité de ce type dont la valeur ou une variante a la clé de
+/// comparaison `mk` (parcours de la session, pour une recherche isolée).
+fn find_entity(session: &Session, kind: EntityKind, mk: &str) -> Option<usize> {
+    session.entities.iter().position(|e| {
+        e.tag.kind == kind
+            && std::iter::once(&e.value)
+                .chain(e.variants.iter())
+                .any(|v| match_key(kind, v) == mk)
+    })
+}
+
+/// Opérations isolées. `intern` et `intern_with_case` passent par un
+/// [`Interner`] construit pour l'occasion (un parcours de la session) ; pour
+/// un lot, en construire un seul.
+impl SessionExt for Session {
+    fn intern(&mut self, kind: EntityKind, value: &str, source: Source) -> Option<Tag> {
+        Interner::new(self).intern(kind, value, source)
+    }
+
+    fn intern_with_case(
+        &mut self,
+        kind: EntityKind,
+        value: &str,
+        source: Source,
+        case_sensitive: bool,
+    ) -> Option<Tag> {
+        Interner::new(self).intern_with_case(kind, value, source, case_sensitive)
     }
 
     fn add_variant(&mut self, tag: Tag, variant: &str) -> bool {
@@ -199,14 +574,7 @@ impl SessionExt for Session {
         if key(v).is_empty() || self.is_never(v) {
             return false;
         }
-        let Some(entity) = self.entity_mut(tag) else {
-            return false;
-        };
-        if entity.value == v || entity.variants.iter().any(|x| x == v) {
-            return false;
-        }
-        entity.variants.push(v.to_string());
-        true
+        self.entity_mut(tag).is_some_and(|e| push_variant(e, v))
     }
 
     fn add_never(&mut self, value: &str) -> bool {
@@ -248,6 +616,10 @@ impl SessionExt for Session {
         !k.is_empty() && self.never.iter().any(|n| key(n) == k)
     }
 }
+
+#[cfg(test)]
+#[path = "session_ext_tests.rs"]
+mod index_tests;
 
 #[cfg(test)]
 mod tests {

@@ -1,6 +1,6 @@
 # Performance sur de gros fichiers
 
-Mesures du 3 décembre 2026 (lot 11 du plan d'amélioration), avec le moteur tel qu'il est livré (`moteur::build`), compilé en `--release`.
+Mesures du 3 décembre 2026, avec le moteur tel qu'il est livré (`moteur::build`), compilé en `--release` : d'abord au lot 11 du plan d'amélioration, puis le soir même, après la correction du coût des classeurs (lot 12, voir « Classeurs » plus bas).
 
 ## Comment mesurer
 
@@ -11,7 +11,7 @@ Mesures du 3 décembre 2026 (lot 11 du plan d'amélioration), avec le moteur tel
 .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf -SansGenerer -SansClasseur -Lignes 2500,5000
 ```
 
-`-SansClasseur` saute le classeur de 100 000 lignes, qui demande aujourd'hui plusieurs heures (voir plus bas) ; `-Lignes` génère et mesure des classeurs plus petits.
+`-SansClasseur` saute le classeur de 100 000 lignes (environ 2 minutes et 1 Go de mémoire) ; `-Lignes` génère et mesure des classeurs plus petits, pour suivre la croissance du temps avec le nombre de lignes.
 
 Le banc d'essai est `app/examples/perf.rs`, sans dépendance nouvelle :
 
@@ -30,7 +30,7 @@ Le banc d'essai est `app/examples/perf.rs`, sans dépendance nouvelle :
 
 Machine : ordinateur portable Intel Core Ultra 9 285H (16 cœurs), 63 Go de mémoire, Windows 11 Famille. Exécutable compilé en `--release` (profil de livraison : LTO léger, une unité de compilation), CRT dynamique de développement. Chaque mesure a été faite deux fois, à quelques heures d'écart : les deux valeurs sont données quand elles diffèrent nettement, la machine variant d'un essai à l'autre (fréquence réduite à la chauffe).
 
-### Édition complète (IA de noms active)
+### Édition complète (IA de noms active), avant la correction (lot 11)
 
 | Fichier | Valeurs trouvées | Analyse | Évaluation (3 critères) | Enregistrement | Mémoire maximale |
 |---|---|---|---|---|---|
@@ -44,7 +44,24 @@ Machine : ordinateur portable Intel Core Ultra 9 285H (16 cœurs), 63 Go de mém
 
 Le moteur se charge en 0,4 à 0,8 s, modèles compris.
 
-### Édition Lite (sans IA)
+### Édition complète, après la correction (lot 12)
+
+Deux séries le soir du 3 décembre avec le même exécutable, et une troisième pour les classeurs de 2 500 à 10 000 lignes. La machine était alors par moments chargée par d'autres travaux et chauffait : d'un essai à l'autre, le même calcul a varié jusqu'à un facteur 4, et jusqu'à 10 pour l'IA de noms et l'OCR (PDF, document Word, dossier `exemples`) : une heure plus tôt, le même moteur analysait le PDF en 21,0 s, le document Word en 60,7 s et le dossier `exemples` en 6,4 s. Les fourchettes donnent le plus rapide et le plus lent des essais.
+
+| Fichier | Valeurs trouvées | Analyse | Évaluation (3 critères) | Enregistrement | Mémoire maximale |
+|---|---|---|---|---|---|
+| PDF texte, 100 pages | 3 015 | 31,7 à 207,5 s | 0,2 à 1,8 s | 6,6 à 37,3 s (7 237 remplacements) | 296 à 298 Mo |
+| Word, 200 pages | 5 303 | 75,4 à 85,9 s | 1,0 à 1,5 s | 0,6 à 0,8 s (14 400 remplacements) | 493 à 494 Mo |
+| Classeur, 2 500 lignes | 7 705 | 2,0 à 3,2 s | 0,1 à 0,3 s | 0,2 à 0,9 s | 278 à 280 Mo |
+| Classeur, 5 000 lignes | 14 851 | 4,3 à 11,4 s | 0,3 à 1,3 s | 0,5 à 2,0 s | 302 Mo |
+| Classeur, 10 000 lignes (3,0 Mo) | 28 487 | 6,4 à 27,1 s | 0,5 à 2,5 s | 2,3 à 5,9 s | 342 Mo |
+| Classeur, 100 000 lignes (29 Mo) | 218 624 | 80,5 à 105,9 s | 6,4 à 21,2 s | 14,6 à 34,0 s (223 502 remplacements) | 1 017 à 1 018 Mo |
+| Dossier `exemples` (28 fichiers) | 314 | 48,6 à 60,9 s | 0,0 à 0,1 s | 11,3 à 11,5 s | 503 à 506 Mo |
+| PDF, Word et `exemples` ensemble | 7 914 | 368,2 à 428,4 s | 0,8 à 1,0 s | 7,4 à 11,7 s | 632 à 633 Mo |
+
+Les valeurs trouvées et les remplacements sont exactement les mêmes qu'avant la correction. Les durées d'analyse des PDF, documents Word et du dossier `exemples`, que prennent l'IA de noms et l'OCR, ne se comparent pas à celles du lot 11 : la correction ne touche pas la détection, et l'écart vient de la machine (essai d'une heure plus tôt ci-dessus). L'évaluation, elle, est nettement plus rapide malgré la machine : 0,2 à 1,8 s au lieu de 3,6 à 5,0 s pour le PDF, 1,0 à 1,5 s au lieu de 10,4 à 13,4 s pour le document Word, et l'enregistrement du document Word 0,6 à 0,8 s au lieu de 2,8 à 3,9 s.
+
+### Édition Lite (sans IA), avant la correction (lot 11)
 
 Mesurée une fois, après les corrections du contrôle de fuite.
 
@@ -57,15 +74,36 @@ Mesurée une fois, après les corrections du contrôle de fuite.
 | Dossier `exemples` (28 fichiers) | 239 | 1,9 s | 0,0 s | 3,5 s | 193 Mo |
 | PDF, Word et `exemples` ensemble | 7 745 | 17,6 s | 17,6 s | 19,8 s | 205 Mo |
 
-Le moteur Lite se charge en moins de 0,1 s. Sans l'IA, l'analyse d'un PDF ou d'un document Word est 15 à 21 fois plus rapide (4 fois pour le dossier `exemples`) et la mémoire 5 à 9 fois plus faible ; celle d'un classeur ne change presque pas : l'IA de noms n'y est pas le poste principal, la gestion des valeurs de la session l'est (voir plus bas). Le dossier `exemples` monte à 193 Mo pour la lecture des images et des pages scannées (OCR).
+Le moteur Lite se charge en moins de 0,1 s. Sans l'IA, l'analyse d'un PDF ou d'un document Word est 15 à 21 fois plus rapide (4 fois pour le dossier `exemples`) et la mémoire 5 à 9 fois plus faible ; celle d'un classeur ne changeait presque pas : l'IA de noms n'y était pas le poste principal, la gestion des valeurs de la session l'était (corrigé depuis, voir plus bas). Le dossier `exemples` monte à 193 Mo pour la lecture des images et des pages scannées (OCR).
+
+### Édition Lite, après la correction (lot 12)
+
+Mesurée une fois, le soir du 3 décembre, juste après la deuxième série de l'édition complète.
+
+| Fichier | Valeurs trouvées | Analyse | Évaluation (3 critères) | Enregistrement | Mémoire maximale |
+|---|---|---|---|---|---|
+| PDF texte, 100 pages | 2 923 | 1,1 s | 0,1 s | 4,4 s (6 587 remplacements) | 66 Mo |
+| Word, 200 pages | 5 230 | 1,9 s | 1,0 s | 0,9 s (12 983 remplacements) | 53 Mo |
+| Classeur, 2 500 lignes | 7 704 | 2,3 s | 0,1 s | 0,2 s | 56 Mo |
+| Classeur, 5 000 lignes | 14 850 | 5,5 s | 0,4 s | 0,8 s | 78 Mo |
+| Classeur, 10 000 lignes | 28 486 | 10,2 s | 1,2 s | 2,7 s | 117 Mo |
+| Classeur, 100 000 lignes | 218 623 | 89,3 s | 12,9 s | 24,3 s (223 501 remplacements) | 791 Mo |
+| Dossier `exemples` (28 fichiers) | 239 | 1,5 s | 0,0 s | 4,7 s | 192 Mo |
+| PDF, Word et `exemples` ensemble | 7 745 | 4,8 s | 1,6 s | 14,5 s | 206 Mo |
+
+Sans l'IA, un classeur ne s'analyse pas plus vite : l'IA de noms n'y est pas le poste principal. Évaluer le document Word passe de 11,9 s à 1,0 s, et l'ensemble PDF, Word et `exemples` de 17,6 s à 1,6 s.
 
 ## Ce qu'il faut en retenir
 
 - **PDF et documents Word : acceptables.** Une à deux minutes pour 100 à 200 pages dans l'édition complète, sous 0,5 Go ; moins de 20 s et moins de 60 Mo dans l'édition Lite. L'analyse prend l'essentiel du temps, et dans l'analyse, l'IA de noms : 1,8 s sans elle contre 27,5 à 38,4 s avec, pour le PDF. La lecture du fichier est négligeable. La barre d'avancement avance fichier par fichier ; pour un seul gros fichier, elle reste longtemps immobile (amélioration possible : avancement par bloc).
-- **Classeurs : le temps croît comme le carré du nombre de valeurs.** Doubler les lignes (2 500 puis 5 000) multiplie chaque étape par 3 à 6 selon l'essai (analyse : 3,6 et 6,1 ; évaluation : 2,6 et 6,6 ; enregistrement : 3,2 et 5,7), par 4 environ en moyenne, alors que le nombre de valeurs ne fait que doubler. Le classeur de 100 000 lignes n'a pas fini son analyse en 49 minutes ; à ce rythme, il faudrait plusieurs heures (de l'ordre de 5 h pour l'analyse seule si la croissance reste quadratique). La mémoire, elle, reste modeste (304 Mo pour 5 000 lignes).
-  - Cause : chaque valeur ajoutée à la session cherche sa jumelle en parcourant toutes les valeurs déjà connues, en recalculant à chaque fois leur clé de comparaison (`anon_replace::session_ext`, `find_entity` et `next_index`, appelées par `intern` à chaque enregistrement : recomptage des candidats, valeurs des tableaux pour l'évaluation, `apply_selection`) ; s'y ajoutent des recherches linéaires d'un candidat par son numéro (`Analysis::candidate`, `position`) et d'une valeur par sa balise (`Session::entity`). 15 000 valeurs font ainsi plus de cent millions de comparaisons, chacune avec une normalisation de chaîne.
-  - Correction proposée (lot suivant) : un index `(type, clé de comparaison) → valeur` et le dernier numéro de chaque type, tenus à jour par `intern` ; un index `numéro → position` dans l'analyse. Aucun changement de format (`.anonmap` inchangé), et un test de non-régression sur le classeur de 5 000 lignes (temps borné, résultats identiques).
-  - En attendant, le README le dit : au-delà de quelques milliers de lignes, mieux vaut découper le classeur.
+- **Classeurs : le temps croît désormais comme le nombre de lignes (corrigé au lot 12).**
+  - Avant : doubler les lignes (2 500 puis 5 000) multipliait chaque étape par 3 à 6 selon l'essai (analyse : 3,6 et 6,1 ; évaluation : 2,6 et 6,6 ; enregistrement : 3,2 et 5,7), par 4 environ en moyenne, alors que le nombre de valeurs ne faisait que doubler. 10 000 lignes demandaient 5 min 35 s (analyse 110,9 s, évaluation 163,2 s, enregistrement 60,4 s, mesuré le soir même avec le moteur d'avant) ; le classeur de 100 000 lignes n'avait pas fini son analyse en 49 minutes, et il aurait fallu plusieurs heures.
+  - Après : 10 000 lignes en 9 à 36 s selon la charge de la machine, 100 000 lignes en un peu plus de 2 minutes (127 et 136 s, analyse, évaluation et enregistrement), 1 Go de mémoire (791 Mo dans l'édition Lite). Dans une mesure instrumentée sur 2 500, 5 000 et 10 000 lignes, l'analyse prenait 2,2, 4,2 et 7,5 s, dont 0,13, 0,24 et 0,54 s pour tout ce qui suit la détection (agrégation, regroupement des formes de personnes, comptage des occurrences, valeurs des tableaux) : la détection (règles, dictionnaires, IA de noms) fait l'essentiel, et elle croît comme le nombre de cellules. Plus besoin de découper un classeur.
+  - Cause, confirmée en lisant le code et en mesurant : chaque valeur enregistrée dans la session (`anon_replace::session_ext`, `intern`) cherchait sa jumelle en parcourant toutes les valeurs déjà connues et en recalculant leur clé de comparaison (`find_entity`), puis son numéro par un autre parcours (`next_index`), et, pour un nom ou un prénom, la personne à laquelle se rattacher et la place libre de ce numéro (`linked_person_index`, `slot_free`, un parcours par candidat). `Session::entity`, la recherche d'une valeur par sa balise, parcourt aussi la session. Or `intern` est appelé pour chaque valeur à chaque étape : comptage des occurrences et valeurs des tableaux (`Analysis::finish`), balises prévisionnelles de l'évaluation et de l'écran de validation (`ValueFinder`, `MaskedFinder`, `preview_tags`), `apply_selection` à l'enregistrement. 15 000 valeurs font ainsi plus de cent millions de comparaisons, chacune avec une normalisation de chaîne. S'y ajoutaient des recherches linéaires plus petites : un candidat par son numéro (`Analysis::candidate`, `position`, `set_selected`, `set_treatment`, corrections et leur annulation), la balise existante de chaque valeur dans la session de départ (`tag_for` puis `entity`), les doublons des valeurs de session, des fuites, des corrections et des étapes d'annulation (`Vec::contains` ou parcours), le regroupement des formes d'une même personne (`merge_person_variants`, qui recomparait toutes les formes deux à deux après chaque fusion), l'ordre des valeurs de la vue document (`candidates_in_order`), et dans l'application `express::extends` (une recherche par balise pour chaque valeur de la session) et `Prepared::candidate` (un parcours, appelé pour chaque valeur par `pending_count`).
+  - Correction : un lot d'enregistrements emprunte la session dans un `anon_replace::Interner`, qui tient à jour des index le temps de l'emprunt : clé de comparaison (par type) vers la première valeur qui la porte, balise vers sa première valeur, liste « jamais », plus grand numéro de chaque type (PERSONNE, NOM et PRENOM partagent le leur), et, pour rattacher un nom ou un prénom à sa personne, les personnes par mot et les noms et prénoms par premier mot. `SessionLookup` fait de même en lecture seule. Les index ne vivent que le temps de l'emprunt : la session ne peut pas changer sans eux, et la clé `.anonmap` ne change pas (aucun champ nouveau). Une valeur de l'analyse est retrouvée par dichotomie sur son numéro (les numéros sont croissants ; parcours en repli si les lignes ont été réordonnées) ; les formes d'une même personne sont rapprochées une seule fois, par leurs mots triés ou leurs initiales, puis seules les formes touchées par une fusion sont réexaminées ; doublons et fuites passent par des tables de hachage.
+  - Résultats identiques : mêmes balises, mêmes numéros, même ordre, mêmes liaisons PERSONNE, NOM et PRENOM (« la première entité candidate gagne »), même traitement de la casse et des variantes. Vérifié par l'ancienne recherche, gardée dans les tests comme référence (`crates/anon-replace/src/session_ext_tests.rs` : cas choisis et test de propriétés sur des suites aléatoires d'enregistrements, de variantes, de liste « jamais » et de sessions irrégulières ; `analysis.rs` : regroupement des formes de personnes, cas choisis et test de propriétés), par les tests existants inchangés (`exemples/attendu.json`, instantanés), et en comparant les sorties du moteur d'avant et d'après sur le dossier `exemples`, le PDF, le document Word et les classeurs de 2 500 et 5 000 lignes : mêmes valeurs, mêmes balises prévisionnelles, même session, même évaluation, mêmes « Tout corriger » et annulation (dossier `exemples`, document Word, classeur de 2 500 lignes), mêmes fichiers produits (octet pour octet, sauf deux PDF des exemples dont les octets changent d'une exécution à l'autre avec le même programme) et même texte pour l'IA.
+  - Garde-fous : `crates/anon-replace/src/session_ext_tests.rs` enregistre 40 000 valeurs distinctes en moins de 20 s en compilation de test (moins d'une seconde mesurée ; l'ancienne recherche dépassait 20 s avant 4 000 valeurs) ; `crates/anon-engine/tests/grand_tableau.rs` analyse, évalue et enregistre un tableau de 2 000 lignes toutes différentes (10 000 valeurs) en moins de 90 s dans la même compilation.
+  - Ce qui reste linéaire par appel : une opération isolée sur une `Session` (`tag_for`, `add_variant`, `set_enabled`, `Session::entity`…) parcourt toujours la session, et `intern` y construit les index pour l'occasion. C'est sans conséquence pour un appel isolé de l'interface ; une boucle sur les valeurs doit passer par un `Interner` ou un `SessionLookup`.
 - **Deux refus à tort du contrôle de fuite, corrigés.** Le banc d'essai a fait apparaître deux fichiers refusés alors que rien ne fuyait (le contrôle bloquant a joué son rôle, mais l'utilisateur ne pouvait pas enregistrer) :
   - dans le classeur généré, 15 montants entiers sur 2 500 lignes : la valeur d'une cellule de texte d'un classeur à chaînes partagées (`<c t="s"><v>12</v></c>`, tous les classeurs d'Excel) est le rang de sa chaîne, pas un contenu ; les exemples du dépôt, en chaînes en ligne, ne le montraient pas ;
   - dans le dossier `exemples` analysé d'un bloc, le lieu « US » de `report-en.docx` (« +1 202 555 0143 (US) ») était trouvé dans les codes de langue (`w:eastAsia="en-US"`, `lang="en-US"`, `<dc:language>`) de tous les documents Word et PowerPoint.
@@ -89,4 +127,4 @@ Le plan prévoyait de lire les fichiers d'un dossier sur plusieurs fils (`std::t
 
 Le risque, lui, n'est pas nul : un fichier lu en avance reste en mémoire jusqu'à son tour de détection, et la lecture allant plus vite que la détection, c'est vite tout le dossier (il aurait fallu borner la file) ; l'annulation, elle, doit attendre la fin des lectures en cours. Pour 8 % sur des dossiers qui s'analysent déjà en quelques secondes, cela ne vaut pas la complexité. Ce qui a été gardé du travail : l'annulation par Échap vérifiée avant chaque image lue par OCR (et plus seulement entre deux fichiers), et l'estimation de durée d'une longue lecture par OCR.
 
-Le vrai gain est ailleurs : dans le coût des tableurs (ci-dessus), qui croît comme le carré du nombre de valeurs. Paralléliser n'y changerait rien.
+Le vrai gain était ailleurs : dans le coût des tableurs, qui croissait comme le carré du nombre de valeurs (corrigé depuis, ci-dessus). Paralléliser n'y aurait rien changé.

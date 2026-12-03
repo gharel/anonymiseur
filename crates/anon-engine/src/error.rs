@@ -6,7 +6,7 @@ use anon_core::{FormatError, Tag};
 
 /// Valeur validée retrouvée dans le fichier produit. On ne garde que la balise
 /// et l'emplacement, jamais la valeur elle-même.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Leak {
     pub tag: Tag,
     /// Emplacement dans le fichier (`word/document.xml`, `ppt/media/image1.png`…).

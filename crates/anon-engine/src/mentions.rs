@@ -11,7 +11,7 @@
 
 use crate::analysis::{Analysis, Candidate};
 use anon_core::{Session, Tag, Treatment};
-use anon_replace::{Match, Replacer, SessionExt};
+use anon_replace::{Interner, Match, Replacer, SessionExt};
 use std::collections::HashMap;
 
 /// Occurrence d'une valeur de l'analyse dans un texte. Offsets en octets, sur
@@ -36,8 +36,10 @@ impl ValueFinder {
     /// `apply_selection` (personnes complètes, autres types, noms et prénoms
     /// isolés) sur une session vierge qui porte la liste « jamais » de l'analyse.
     /// Deux valeurs qui reçoivent la même balise désignent la première enregistrée.
+    /// Un seul lot d'enregistrements (`Interner`) : coût linéaire.
     pub(crate) fn new(a: &Analysis, keep: impl Fn(&Candidate) -> bool) -> Self {
-        let mut s = Session::new();
+        let mut session = Session::new();
+        let mut s = Interner::new(&mut session);
         for n in &a.never {
             s.add_never(n);
         }
@@ -57,8 +59,9 @@ impl ValueFinder {
             }
             owner.entry(tag).or_insert(c.id);
         }
+        drop(s);
         Self {
-            replacer: Replacer::new(&s),
+            replacer: Replacer::new(&session),
             owner,
         }
     }
@@ -92,13 +95,15 @@ impl MaskedFinder {
     /// `base` n'est pas modifiée.
     pub(crate) fn new(a: &Analysis, base: &Session) -> Self {
         let mut s = base.clone();
-        a.apply_to(&mut s);
+        let mut interner = Interner::new(&mut s);
+        a.apply_into(&mut interner);
         let mut owner = HashMap::new();
         for c in a.candidates.iter().filter(|c| c.selected) {
-            if let Some(tag) = s.tag_for(c.kind, &c.value) {
+            if let Some(tag) = interner.tag_for(c.kind, &c.value) {
                 owner.entry(tag).or_insert(c.id);
             }
         }
+        drop(interner);
         let treatments = s
             .entities
             .iter()

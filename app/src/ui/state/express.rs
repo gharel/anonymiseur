@@ -239,7 +239,7 @@ pub fn prepare(engine: &Engine, request: MaskRequest) -> Prepared {
 
 impl Prepared {
     pub fn candidate(&self, id: usize) -> Option<&Candidate> {
-        self.analysis.candidates.iter().find(|c| c.id == id)
+        self.analysis.candidate(id)
     }
 
     /// Vrai si la valeur attend une décision.
@@ -391,10 +391,15 @@ pub fn no_key_notice(mask_shortcut: &str) -> String {
 }
 
 /// Vrai si `new` prolonge `old` : chaque valeur de `old` y garde sa balise.
+/// Première entité de chaque balise, comme `Session::entity`, par un index.
 pub fn extends(new: &Session, old: &Session) -> bool {
+    let mut by_tag: HashMap<Tag, &str> = HashMap::with_capacity(new.entities.len());
+    for e in &new.entities {
+        by_tag.entry(e.tag).or_insert(e.value.as_str());
+    }
     old.entities
         .iter()
-        .all(|e| new.entity(e.tag).is_some_and(|n| n.value == e.value))
+        .all(|e| by_tag.get(&e.tag).is_some_and(|v| *v == e.value))
 }
 
 /// Notification du presse-papiers express : petite fenêtre au premier plan,

@@ -213,6 +213,9 @@ pub struct Review {
     pub search: String,
     /// Aperçu « Ce que l'IA verra » : le texte avec ses balises, en lecture seule.
     pub preview: bool,
+    /// Résultat courant de la recherche pendant l'aperçu : plage dans le texte
+    /// tel qu'il partira (et non dans celui du document, voir `selection`).
+    pub found: Option<TextRange>,
     /// Touches d'une seule lettre (M, V, S, P) actives : préférence du panneau F1.
     pub single_keys: bool,
     /// Vue du document `doc`, et ce qu'une décision y a rendu périmé.
@@ -244,6 +247,7 @@ impl Default for Review {
             show_images: None,
             search: String::new(),
             preview: false,
+            found: None,
             single_keys: true,
             view: None,
             dirty: Dirty::Clean,
@@ -345,6 +349,42 @@ fn word_edge(text: &str, at: usize, forward: bool) -> usize {
     }
 }
 
+/// Toutes les occurrences de `needle` dans les blocs `texts` (sans accents ni
+/// majuscules, espaces des extrémités ignorés), dans l'ordre du texte. Les
+/// plages sont des octets du bloc d'origine.
+pub fn find_matches<'a>(texts: impl Iterator<Item = &'a str>, needle: &str) -> Vec<TextRange> {
+    let n = fold(needle).text.trim().to_owned();
+    if n.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for (bi, text) in texts.enumerate() {
+        let f = fold(text);
+        for (i, _) in f.text.match_indices(n.as_str()) {
+            if let Some(r) = f.origin_range(text, i, i + n.len()) {
+                found.push(TextRange {
+                    block: bi,
+                    start: r.start,
+                    end: r.end,
+                });
+            }
+        }
+    }
+    found
+}
+
+/// Résultat qui suit `after` (en reprenant au début), le premier sans `after`.
+fn next_match(found: &[TextRange], after: Option<TextRange>) -> Option<TextRange> {
+    match after {
+        Some(a) => found
+            .iter()
+            .find(|r| (r.block, r.start) > (a.block, a.start))
+            .or(found.first()),
+        None => found.first(),
+    }
+    .copied()
+}
+
 impl AnonymizeState {
     // --- Document affiché ----------------------------------------------------
 
@@ -390,6 +430,14 @@ impl AnonymizeState {
             .unwrap_or_default()
     }
 
+    /// Un seul bloc du document affiché, tel qu'il partira.
+    pub fn preview_block_at(&self, block: usize) -> Option<PreviewBlock> {
+        let b = self.document_view()?.blocks.get(block)?;
+        Some(preview_block(&b.text, &b.spans, |id| {
+            self.replacement_for(id)
+        }))
+    }
+
     /// Active ou coupe l'aperçu « Ce que l'IA verra ». Pendant l'aperçu le
     /// texte est en lecture seule : la sélection et le curseur sont lâchés.
     pub fn set_preview(&mut self, on: bool) {
@@ -397,10 +445,15 @@ impl AnonymizeState {
             return;
         }
         self.review.preview = on;
+        self.select_text(None);
+        self.review.found = None;
         if on {
-            self.select_text(None);
             self.review.cursor = None;
         }
+        // Le texte cherché est gardé d'une vue à l'autre : on le retrouve dans
+        // la nouvelle.
+        let needle = self.review.search.clone();
+        self.find_next(&needle, None);
     }
 
     /// Vue du document affiché, telle que calculée à la dernière synchronisation.
@@ -1022,36 +1075,75 @@ impl AnonymizeState {
     /// Occurrence suivante de `needle` dans le document (sans accents ni
     /// majuscules), après `after`, en reprenant au début. Elle devient la
     /// sélection et l'écran y défile.
+    ///
+    /// Pendant l'aperçu, la recherche porte sur le texte tel qu'il partira,
+    /// balises comprises (« PERSONNE_3 » trouve les endroits remplacés) : le
+    /// résultat est alors `review.found`, en lecture seule, et `after` est une
+    /// plage de ce même texte.
     pub fn find_next(&mut self, needle: &str, after: Option<TextRange>) -> Option<TextRange> {
-        let n = fold(needle).text.trim().to_owned();
-        if n.is_empty() {
-            return None;
+        if self.review.preview {
+            let texts: Vec<String> = self.preview_blocks().into_iter().map(|b| b.text).collect();
+            let found = find_matches(texts.iter().map(String::as_str), needle);
+            let next = next_match(&found, after)?;
+            self.review.found = Some(next);
+            self.review.reveal = Some(next);
+            return Some(next);
         }
-        let blocks = &self.document_view()?.blocks;
-        let mut found = Vec::new();
-        for (bi, b) in blocks.iter().enumerate() {
-            let f = fold(&b.text);
-            for (i, _) in f.text.match_indices(n.as_str()) {
-                if let Some(r) = f.origin_range(&b.text, i, i + n.len()) {
-                    found.push(TextRange {
-                        block: bi,
-                        start: r.start,
-                        end: r.end,
-                    });
-                }
-            }
-        }
-        let next = match after {
-            Some(a) => found
-                .iter()
-                .find(|r| (r.block, r.start) > (a.block, a.start))
-                .or(found.first()),
-            None => found.first(),
-        }
-        .copied()?;
+        let found = find_matches(
+            self.document_view()?.blocks.iter().map(|b| b.text.as_str()),
+            needle,
+        );
+        let next = next_match(&found, after)?;
         self.select_text(Some(next));
         self.review.reveal = Some(next);
         Some(next)
+    }
+
+    /// Résultat courant de la recherche, dans la vue affichée : le passage
+    /// sélectionné, ou pendant l'aperçu celui du texte tel qu'il partira.
+    pub fn current_find(&self) -> Option<TextRange> {
+        if self.review.preview {
+            self.review.found
+        } else {
+            self.review.selection
+        }
+    }
+
+    /// Plus de résultat : la sélection et le passage trouvé sont lâchés.
+    pub fn clear_find(&mut self) {
+        self.select_text(None);
+        self.review.found = None;
+    }
+
+    /// Le résultat de l'aperçu n'a plus de sens (une décision a changé le
+    /// texte tel qu'il partira) : on retrouve le premier résultat à partir du
+    /// même endroit, sans faire défiler l'écran. Appelé à chaque image : seul
+    /// le bloc du résultat est reconstruit tant que rien n'a changé. Renvoie
+    /// vrai s'il a fallu le recalculer.
+    pub fn refresh_found(&mut self) -> bool {
+        if !self.review.preview {
+            return false;
+        }
+        let Some(before) = self.review.found else {
+            return false;
+        };
+        let needle = fold(&self.review.search).text.trim().to_owned();
+        let still = self.preview_block_at(before.block).is_some_and(|b| {
+            b.text
+                .get(before.start..before.end)
+                .is_some_and(|t| fold(t).text.trim() == needle)
+        });
+        if still {
+            return false;
+        }
+        let texts: Vec<String> = self.preview_blocks().into_iter().map(|b| b.text).collect();
+        let found = find_matches(texts.iter().map(String::as_str), &self.review.search);
+        self.review.found = found
+            .iter()
+            .find(|r| (r.block, r.start) >= (before.block, before.start))
+            .or(found.first())
+            .copied();
+        true
     }
 
     /// Extrait du document autour de la première occurrence de `id` :
@@ -1692,6 +1784,105 @@ mod tests {
         s.set_preview(true);
         s.review.reset();
         assert!(s.review.preview);
+    }
+
+    #[test]
+    fn find_matches_lists_every_occurrence_in_reading_order() {
+        let texts = ["Le Gérant, le gérant.", "rien", "GERANT"];
+        let found = find_matches(texts.iter().copied(), " gerant ");
+        let at: Vec<(usize, &str)> = found
+            .iter()
+            .map(|r| (r.block, &texts[r.block][r.start..r.end]))
+            .collect();
+        assert_eq!(at, [(0, "Gérant"), (0, "gérant"), (2, "GERANT")]);
+        assert!(find_matches(texts.iter().copied(), "   ").is_empty());
+        assert!(find_matches(texts.iter().copied(), "absent").is_empty());
+        let first = found.first().copied();
+        assert_eq!(next_match(&found, first), found.get(1).copied());
+        assert_eq!(next_match(&found, found.last().copied()), first, "reprise");
+        assert_eq!(next_match(&[], None), None);
+    }
+
+    /// Texte de l'aperçu sous la plage trouvée.
+    fn preview_at(s: &AnonymizeState, r: TextRange) -> String {
+        s.preview_blocks()[r.block].text[r.start..r.end].to_owned()
+    }
+
+    #[test]
+    fn the_search_in_the_preview_finds_the_tags() {
+        let (mut s, _) = folder(&[("courrier.txt", COURRIER)]);
+        let rose = tag_of(&s, "Rose");
+        let inner = rose.trim_matches(|c| c == '[' || c == ']').to_owned();
+        s.set_preview(true);
+        // La balise, sans accents ni casse, est trouvée : deux fois (blocs 0 et 1).
+        let first = s.find_next(&inner.to_lowercase(), None).unwrap();
+        assert_eq!((first.block, preview_at(&s, first)), (0, inner.clone()));
+        assert_eq!(s.review.found, Some(first));
+        assert_eq!(s.review.reveal, Some(first), "l'écran y défile");
+        assert_eq!(s.current_find(), Some(first));
+        // Lecture seule : rien n'est sélectionné dans le document.
+        assert!(s.review.selection.is_none() && s.selected_text().is_none());
+        let second = s.find_next(&inner, Some(first)).unwrap();
+        assert_eq!((second.block, preview_at(&s, second)), (1, inner.clone()));
+        assert_eq!(s.find_next(&inner, Some(second)), Some(first), "reprise");
+        // Une valeur masquée n'est plus dans le texte qui partira.
+        assert_eq!(s.find_next("Pierre Garnier", None), None);
+        assert_eq!(s.find_next("pierre.garnier@example", None), None);
+        // Une valeur laissée visible, si.
+        let gerant = s.find_next("gérant", None).unwrap();
+        assert_eq!((gerant.block, preview_at(&s, gerant)), (1, "gérant".into()));
+        s.clear_find();
+        assert!(s.review.found.is_none() && s.current_find().is_none());
+    }
+
+    #[test]
+    fn the_searched_text_is_kept_when_the_view_changes() {
+        let (mut s, _) = folder(&[("courrier.txt", COURRIER)]);
+        s.review.search = "gerant".to_owned();
+        let doc = s.find_next("gerant", None).unwrap();
+        assert_eq!(s.selected_text().as_deref(), Some("gérant"));
+        s.set_preview(true);
+        assert_eq!(s.review.search, "gerant");
+        assert!(
+            s.review.selection.is_none(),
+            "l'aperçu est en lecture seule"
+        );
+        let found = s.review.found.expect("retrouvé dans l'aperçu");
+        assert_eq!(preview_at(&s, found), "gérant");
+        s.set_preview(false);
+        assert_eq!(s.review.search, "gerant");
+        assert!(s.review.found.is_none());
+        assert_eq!(s.review.selection, Some(doc), "retrouvé dans le document");
+        // Pas de recherche : rien n'est sélectionné au changement de vue.
+        s.review.search.clear();
+        s.set_preview(true);
+        s.set_preview(false);
+        assert!(s.review.selection.is_none() && s.review.found.is_none());
+    }
+
+    #[test]
+    fn the_found_passage_follows_the_decisions_in_the_preview() {
+        let (mut s, session) = folder(&[("courrier.txt", COURRIER)]);
+        s.review.search = "gerant".to_owned();
+        s.set_preview(true);
+        let found = s.review.found.expect("« gérant » est resté visible");
+        assert!(!s.refresh_found(), "rien n'a changé : rien à recalculer");
+        assert_eq!(s.review.found, Some(found));
+        // « gérant » masqué : il n'est plus dans le texte qui partira.
+        assert!(s.decide(id(&s, "gérant"), true, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        assert!(s.refresh_found());
+        assert_eq!(s.review.found, None);
+        // Laissé visible de nouveau : un nouveau passage se trouve à la recherche.
+        assert!(s.decide(id(&s, "gérant"), false, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        assert!(s.find_next("gerant", None).is_some());
     }
 
     #[test]

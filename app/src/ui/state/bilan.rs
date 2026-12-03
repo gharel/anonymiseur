@@ -78,6 +78,8 @@ pub struct BilanState {
     pub organization_fixed: bool,
     /// « Ce que l'IA pourrait deviner » déplié.
     pub guesses_open: bool,
+    /// Détails dépliés d'un point « À corriger » (lignes concernées, changements).
+    pub details_open: Vec<(SubjectRef, DetailPart)>,
     /// « Préciser le contexte (facultatif) » déplié (questions de contexte).
     pub context_open: bool,
     /// « Fiche d'évaluation (facultatif) » dépliée, à l'écran Envoyé.
@@ -96,6 +98,7 @@ impl Default for BilanState {
             k_min_fixed: false,
             organization_fixed: false,
             guesses_open: false,
+            details_open: Vec::new(),
             context_open: false,
             fiche_open: false,
             fiche: FicheFields::default(),
@@ -158,6 +161,28 @@ impl BilanState {
     pub fn reset(&mut self) {
         self.latest = None;
         self.pending = None;
+        self.details_open.clear();
+    }
+
+    /// Le détail `part` du point `subject` est déplié.
+    pub fn detail_open(&self, subject: &SubjectRef, part: DetailPart) -> bool {
+        self.details_open
+            .iter()
+            .any(|(s, p)| s == subject && *p == part)
+    }
+
+    /// Déplie ou replie le détail `part` du point `subject`.
+    pub fn toggle_detail(&mut self, subject: &SubjectRef, part: DetailPart) {
+        match self
+            .details_open
+            .iter()
+            .position(|(s, p)| s == subject && *p == part)
+        {
+            Some(i) => {
+                self.details_open.remove(i);
+            }
+            None => self.details_open.push((subject.clone(), part)),
+        }
     }
 }
 
@@ -613,10 +638,17 @@ pub struct SubjectView {
     pub group: Option<String>,
     /// Corrections, la conseillée d'abord, avec leur libellé.
     pub fixes: Vec<(Fix, String)>,
+    /// Lignes d'un tableau concernées et leurs indices encore lisibles (à
+    /// l'écran seulement, jamais dans un journal).
+    pub rows: Option<ClueRows>,
+    /// Changements que produit chaque correction de `fixes`, dans le même ordre ;
+    /// `None` pour une correction qui dit déjà tout dans son libellé.
+    pub changes: Vec<Option<ChangeList>>,
 }
 
 impl fmt::Debug for SubjectView {
-    /// Ni le nom du sujet ni les libellés (ils peuvent citer une valeur).
+    /// Ni le nom du sujet, ni les libellés, ni les valeurs du détail (ils
+    /// peuvent citer une valeur du document).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SubjectView")
             .field("subject", &self.subject)
@@ -624,6 +656,286 @@ impl fmt::Debug for SubjectView {
             .field("fixes", &self.fixes.len())
             .finish_non_exhaustive()
     }
+}
+
+/// Lignes et changements montrés au plus dans le détail d'un point ; le reste
+/// se dit en une ligne (« et 3 autres lignes »).
+pub const DETAIL_MAX: usize = 10;
+
+/// Partie du détail d'un point : les lignes concernées, ou les changements de
+/// la correction numéro `n` de `SubjectView::fixes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailPart {
+    Rows,
+    Changes(usize),
+}
+
+/// Une combinaison d'indices et le nombre de lignes du tableau qui la portent.
+#[derive(Clone, PartialEq)]
+pub struct ClueRow {
+    /// Lignes du tableau qui partagent cette combinaison.
+    pub lines: usize,
+    /// Valeur lisible de chaque colonne de [`ClueRows::headers`] (vide : aucune).
+    pub cells: Vec<String>,
+}
+
+/// Lignes d'un tableau concernées par un point : une ligne par combinaison
+/// d'indices encore lisibles, une colonne par indice (nom de la colonne du
+/// tableau, sinon type de la valeur). Le numéro de ligne du fichier n'est pas
+/// dans l'évaluation (voir `anon_core::assess::SubjectRef::TableGroup`) :
+/// les lignes qui ont les mêmes indices sont comptées ensemble.
+#[derive(Clone, PartialEq)]
+pub struct ClueRows {
+    pub headers: Vec<String>,
+    /// Au plus [`DETAIL_MAX`] combinaisons.
+    pub rows: Vec<ClueRow>,
+    /// Lignes du tableau concernées en tout.
+    pub total: usize,
+    /// Lignes des combinaisons non montrées.
+    pub hidden: usize,
+}
+
+impl fmt::Debug for ClueRow {
+    /// Le nombre de lignes, jamais les valeurs.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClueRow")
+            .field("lines", &self.lines)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for ClueRows {
+    /// Des nombres seulement : ni les noms de colonnes ni les valeurs.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClueRows")
+            .field("columns", &self.headers.len())
+            .field("rows", &self.rows.len())
+            .field("total", &self.total)
+            .field("hidden", &self.hidden)
+            .finish()
+    }
+}
+
+impl fmt::Debug for ChangeList {
+    /// Des nombres seulement : jamais les valeurs ni leur nouvelle forme.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChangeList")
+            .field("kind", &self.kind)
+            .field("shown", &self.shown.len())
+            .field("total", &self.total)
+            .finish()
+    }
+}
+
+/// Ce que fait une correction à ses valeurs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    /// Rendues moins précises : « Nouméa → * ».
+    Generalize,
+    /// Masquées : « Nouméa → [LIEU_3] ».
+    Mask,
+}
+
+/// Changements d'une correction : « valeur → nouvelle forme », sans doublon.
+#[derive(Clone, PartialEq)]
+pub struct ChangeList {
+    pub kind: ChangeKind,
+    /// Au plus [`DETAIL_MAX`] changements.
+    pub shown: Vec<(String, String)>,
+    /// Changements distincts en tout.
+    pub total: usize,
+}
+
+impl ChangeList {
+    /// Changements non montrés.
+    pub fn hidden(&self) -> usize {
+        self.total.saturating_sub(self.shown.len())
+    }
+}
+
+/// Texte du bouton qui déplie les lignes concernées : « Voir les 7 lignes
+/// concernées ».
+pub fn rows_toggle_label(lines: usize) -> String {
+    if lines == 1 {
+        "Voir la ligne concernée".to_owned()
+    } else {
+        format!("Voir les {lines} lignes concernées")
+    }
+}
+
+/// « et 3 autres lignes » sous les lignes montrées.
+pub fn more_rows_line(hidden: usize) -> String {
+    if hidden == 1 {
+        "et 1 autre ligne".to_owned()
+    } else {
+        format!("et {hidden} autres lignes")
+    }
+}
+
+/// Texte du bouton qui déplie les changements d'une correction.
+pub fn changes_toggle_label(list: &ChangeList) -> String {
+    match (list.kind, list.total) {
+        (ChangeKind::Generalize, 1) => "Voir le changement".to_owned(),
+        (ChangeKind::Generalize, n) => format!("Voir les {n} changements"),
+        (ChangeKind::Mask, 1) => "Voir la valeur masquée".to_owned(),
+        (ChangeKind::Mask, n) => format!("Voir les {n} valeurs masquées"),
+    }
+}
+
+/// « et 7 autres » sous les changements montrés.
+pub fn more_changes_line(hidden: usize) -> String {
+    if hidden == 1 {
+        "et 1 autre".to_owned()
+    } else {
+        format!("et {hidden} autres")
+    }
+}
+
+/// Premiers éléments d'une liste (au plus `max`).
+fn first_of<T>(mut all: Vec<T>, max: usize) -> Vec<T> {
+    all.truncate(max);
+    all
+}
+
+/// Changements d'une correction : valeur d'origine et forme qui la remplace,
+/// sans doublon. `None` quand le libellé de la correction dit déjà tout (une
+/// valeur isolée) ou quand elle ne change aucune valeur.
+pub fn fix_changes(st: &AnonymizeState, fix: &Fix) -> Option<ChangeList> {
+    let (kind, mut pairs): (ChangeKind, Vec<(String, String)>) = match fix {
+        Fix::GeneralizeMany { items } => (
+            ChangeKind::Generalize,
+            items
+                .iter()
+                .filter_map(|(id, to)| Some((st.candidate(*id)?.value.clone(), to.clone())))
+                .collect(),
+        ),
+        Fix::SuppressRows { value_ids, .. } => (
+            ChangeKind::Mask,
+            value_ids
+                .iter()
+                .filter_map(|id| {
+                    let value = st.candidate(*id)?.value.clone();
+                    let tag = st
+                        .tag_preview
+                        .get(id)
+                        .map_or_else(|| "masquée".to_owned(), |t| t.to_string());
+                    Some((value, tag))
+                })
+                .collect(),
+        ),
+        _ => return None,
+    };
+    let mut seen: Vec<(String, String)> = Vec::new();
+    pairs.retain(|p| {
+        let new = !seen.contains(p);
+        if new {
+            seen.push(p.clone());
+        }
+        new
+    });
+    let total = pairs.len();
+    (total > 0).then(|| ChangeList {
+        kind,
+        shown: first_of(pairs, DETAIL_MAX),
+        total,
+    })
+}
+
+/// Lignes concernées par un point : les groupes `groups` de lignes d'un
+/// tableau, avec leurs indices encore lisibles. `None` s'il n'y a ni groupe
+/// connu ni indice à montrer.
+pub fn clue_rows(
+    st: &AnonymizeState,
+    assessed: &Assessed,
+    groups: &[SubjectRef],
+) -> Option<ClueRows> {
+    let mut headers: Vec<String> = Vec::new();
+    // Une entrée par groupe : lignes du groupe et valeurs par colonne.
+    let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+    for g in groups {
+        let SubjectRef::TableGroup { table, .. } = g else {
+            continue;
+        };
+        let Some(report) = assessed
+            .assessment
+            .subjects
+            .iter()
+            .find(|s| s.subject == *g)
+        else {
+            continue;
+        };
+        let names = assessed.tables.get(*table);
+        let mut cells: Vec<(usize, String)> = Vec::new();
+        for (kind, id) in &report.clues {
+            let Some(value) = readable(st, *id) else {
+                continue;
+            };
+            // Colonne du tableau si on la connaît, sinon type de la valeur.
+            let header = names
+                .and_then(|t| t.clue_header(*id))
+                .map(str::to_owned)
+                .or_else(|| {
+                    let k = if *kind == EntityKind::Autre {
+                        st.candidate(*id).map_or(*kind, |c| c.kind)
+                    } else {
+                        *kind
+                    };
+                    (k != EntityKind::Autre).then(|| k.label().to_owned())
+                })
+                .unwrap_or_else(|| "Indice".to_owned());
+            let col = match headers.iter().position(|h| *h == header) {
+                Some(i) => i,
+                None => {
+                    headers.push(header);
+                    headers.len().saturating_sub(1)
+                }
+            };
+            match cells.iter_mut().find(|(c, _)| *c == col) {
+                Some((_, text)) => {
+                    if !text.split(" / ").any(|t| t == value) {
+                        text.push_str(" / ");
+                        text.push_str(&value);
+                    }
+                }
+                None => cells.push((col, value)),
+            }
+        }
+        let lines = report
+            .group_estimate
+            .map_or(1, |n| usize::try_from(n).unwrap_or(usize::MAX));
+        rows.push((lines, cells));
+    }
+    if headers.is_empty() {
+        return None;
+    }
+    let total: usize = rows.iter().map(|(n, _)| *n).sum();
+    let all: Vec<ClueRow> = rows
+        .into_iter()
+        .map(|(lines, cells)| ClueRow {
+            lines,
+            cells: (0..headers.len())
+                .map(|col| {
+                    cells
+                        .iter()
+                        .find(|(c, _)| *c == col)
+                        .map(|(_, t)| t.clone())
+                        .unwrap_or_default()
+                })
+                .collect(),
+        })
+        .collect();
+    let shown = first_of(all.clone(), DETAIL_MAX);
+    let hidden = all
+        .iter()
+        .skip(shown.len())
+        .map(|r| r.lines)
+        .fold(0usize, usize::saturating_add);
+    Some(ClueRows {
+        headers,
+        rows: shown,
+        total,
+        hidden,
+    })
 }
 
 /// Un point par correction. Un tableau reçoit une seule correction pour tous
@@ -647,6 +959,8 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
     let mut out: Vec<SubjectView> = Vec::new();
     // Taille des petits groupes de chaque point, dans le même ordre que `out`.
     let mut small: Vec<Vec<u64>> = Vec::new();
+    // Groupes de lignes de chaque point, dans le même ordre que `out`.
+    let mut members: Vec<Vec<SubjectRef>> = Vec::new();
     for f in &a.failures {
         let subject = match (&f.reason, &f.subject) {
             (FailureReason::SmallGroup { .. }, SubjectRef::TableGroup { table, .. })
@@ -670,14 +984,22 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
                     clues: None,
                     group: None,
                     fixes: Vec::new(),
+                    rows: None,
+                    changes: Vec::new(),
                 });
                 small.push(Vec::new());
+                members.push(Vec::new());
                 out.len().saturating_sub(1)
             }
         };
-        let (Some(view), Some(sizes)) = (out.get_mut(i), small.get_mut(i)) else {
+        let (Some(view), Some(sizes), Some(groups)) =
+            (out.get_mut(i), small.get_mut(i), members.get_mut(i))
+        else {
             continue;
         };
+        if matches!(f.subject, SubjectRef::TableGroup { .. }) && !groups.contains(&f.subject) {
+            groups.push(f.subject.clone());
+        }
         if !view.criteria.contains(&f.criterion) {
             view.criteria.push(f.criterion);
         }
@@ -695,8 +1017,14 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
             }
         }
     }
-    for (view, sizes) in out.iter_mut().zip(&small) {
+    for ((view, sizes), groups) in out.iter_mut().zip(&small).zip(&members) {
         view.criteria.sort();
+        view.rows = clue_rows(st, assessed, groups);
+        view.changes = view
+            .fixes
+            .iter()
+            .map(|(fix, _)| fix_changes(st, fix))
+            .collect();
         let is_table = matches!(view.subject, SubjectRef::TableGroup { .. });
         if !sizes.is_empty() {
             view.reasons
@@ -1700,5 +2028,287 @@ qu'elle ne soit pas reconnaissable."
             ..BilanState::default()
         };
         assert_eq!(s.settings(Goal::Mask, Recipient::PublicAi).k_min, 10);
+    }
+
+    // --- Détail d'un point : lignes concernées et changements -----------------
+
+    /// Dossier dont l'analyse contient ces valeurs (ajoutées à la main) ; rend
+    /// leurs identifiants dans le même ordre.
+    fn with_values(values: &[(EntityKind, &str)]) -> (AnonymizeState, Vec<usize>) {
+        let mut s = AnonymizeState::default();
+        s.add_files(
+            [FileEntry::new(PathBuf::from("C:/d/a.txt"), Some(1))],
+            &["txt"],
+        );
+        let _ = s.begin_analysis();
+        let inputs = vec![InputFile::new("a.txt", b"Texte".to_vec())];
+        let session = Session::new();
+        let mut a = engine().analyze(&inputs, &s.analyze_options(), &session, &NoProgress);
+        let ids = values
+            .iter()
+            .map(|(k, v)| a.add_manual(*k, v).unwrap_or(usize::MAX))
+            .collect();
+        assert!(s.analysis_done(inputs, Vec::new(), a, &session));
+        (s, ids)
+    }
+
+    /// `n` valeurs « Lieu 1 », « Lieu 2 »… de type lieu.
+    fn with_places(n: usize) -> (AnonymizeState, Vec<usize>) {
+        let owned: Vec<String> = (1..=n).map(|i| format!("Lieu {i}")).collect();
+        let refs: Vec<(EntityKind, &str)> = owned
+            .iter()
+            .map(|v| (EntityKind::Lieu, v.as_str()))
+            .collect();
+        with_values(&refs)
+    }
+
+    #[test]
+    fn changes_are_listed_without_duplicates_and_capped() {
+        let (st, ids) = with_places(14);
+        // Le même changement deux fois : un seul.
+        let mut items: Vec<(usize, String)> = ids.iter().map(|id| (*id, "*".to_owned())).collect();
+        items.push((ids[0], "*".to_owned()));
+        let list = fix_changes(&st, &Fix::GeneralizeMany { items }).unwrap();
+        assert_eq!(list.kind, ChangeKind::Generalize);
+        assert_eq!(list.total, 14);
+        assert_eq!(list.shown.len(), DETAIL_MAX);
+        assert_eq!(list.hidden(), 4);
+        assert_eq!(list.shown[0], ("Lieu 1".to_owned(), "*".to_owned()));
+        assert_eq!(changes_toggle_label(&list), "Voir les 14 changements");
+        assert_eq!(more_changes_line(list.hidden()), "et 4 autres");
+        assert_eq!(more_changes_line(1), "et 1 autre");
+    }
+
+    #[test]
+    fn a_short_list_of_changes_is_shown_whole() {
+        let (st, ids) = with_places(3);
+        let items = vec![
+            (ids[0], "Province Sud".to_owned()),
+            (ids[1], "Province Sud".to_owned()),
+            (ids[2], "*".to_owned()),
+        ];
+        let list = fix_changes(&st, &Fix::GeneralizeMany { items }).unwrap();
+        assert_eq!((list.total, list.hidden()), (3, 0));
+        assert_eq!(
+            list.shown,
+            [
+                ("Lieu 1".to_owned(), "Province Sud".to_owned()),
+                ("Lieu 2".to_owned(), "Province Sud".to_owned()),
+                ("Lieu 3".to_owned(), "*".to_owned()),
+            ]
+        );
+        // Une seule valeur, une valeur inconnue, une correction qui dit tout.
+        let one = vec![(ids[0], "*".to_owned())];
+        let list = fix_changes(&st, &Fix::GeneralizeMany { items: one }).unwrap();
+        assert_eq!(changes_toggle_label(&list), "Voir le changement");
+        let unknown = vec![(usize::MAX, "*".to_owned())];
+        assert!(fix_changes(&st, &Fix::GeneralizeMany { items: unknown }).is_none());
+        assert!(fix_changes(&st, &Fix::Mask { value_id: ids[0] }).is_none());
+        let to = "*".to_owned();
+        assert!(
+            fix_changes(
+                &st,
+                &Fix::Generalize {
+                    value_id: ids[0],
+                    to
+                }
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn suppressed_rows_list_the_values_they_mask() {
+        let (st, ids) = with_places(2);
+        let fix = Fix::SuppressRows {
+            table: 0,
+            rows: vec![3, 5],
+            value_ids: ids.clone(),
+        };
+        let list = fix_changes(&st, &fix).unwrap();
+        assert_eq!(list.kind, ChangeKind::Mask);
+        assert_eq!(list.total, 2);
+        assert_eq!(list.shown[0].0, "Lieu 1");
+        // La balise que le fichier contiendra, sinon « masquée ».
+        let tag = st
+            .tag_preview
+            .get(&ids[0])
+            .map_or_else(|| "masquée".to_owned(), |t| t.to_string());
+        assert_eq!(list.shown[0].1, tag);
+        assert_eq!(changes_toggle_label(&list), "Voir les 2 valeurs masquées");
+    }
+
+    /// Groupe d'un tableau de test : rang, lignes, indices.
+    type TestGroup = (usize, u64, Vec<(EntityKind, usize)>);
+
+    /// Évaluation du tableau `patients()` dont les groupes `(rang, lignes,
+    /// indices)` sont ceux de `groups`.
+    fn assessed_with_groups(groups: &[TestGroup]) -> Assessed {
+        let mut assessed = patients();
+        assessed.assessment.subjects = groups
+            .iter()
+            .map(|(g, size, clues)| SubjectReport {
+                subject: group(*g),
+                clues: clues.clone(),
+                group_estimate: Some(*size),
+                passed: [false, true, true],
+            })
+            .collect();
+        assessed
+    }
+
+    #[test]
+    fn rows_show_one_line_per_combination_with_a_column_per_clue() {
+        let (st, ids) = with_values(&[
+            (EntityKind::Lieu, "Nouméa"),
+            (EntityKind::Age, "44 ans"),
+            (EntityKind::Lieu, "Païta"),
+            (EntityKind::Autre, "F"),
+        ]);
+        let mut assessed = assessed_with_groups(&[
+            (
+                0,
+                1,
+                vec![(EntityKind::Lieu, ids[0]), (EntityKind::Age, ids[1])],
+            ),
+            (
+                1,
+                2,
+                vec![(EntityKind::Lieu, ids[2]), (EntityKind::Autre, ids[3])],
+            ),
+        ]);
+        // La colonne 0 du tableau porte « F » : son nom est préféré au type.
+        assessed.tables[0].clue_columns = vec![(ids[3], 0)];
+        let rows = clue_rows(&st, &assessed, &[group(0), group(1)]).unwrap();
+        assert_eq!(rows.headers, ["Lieu", "Âge", "Sexe"]);
+        assert_eq!((rows.total, rows.hidden, rows.rows.len()), (3, 0, 2));
+        assert_eq!(rows.rows[0].lines, 1);
+        assert_eq!(rows.rows[0].cells, ["Nouméa", "44 ans", ""]);
+        assert_eq!(rows.rows[1].lines, 2);
+        assert_eq!(rows.rows[1].cells, ["Païta", "", "F"]);
+        assert_eq!(
+            rows_toggle_label(rows.total),
+            "Voir les 3 lignes concernées"
+        );
+        assert_eq!(rows_toggle_label(1), "Voir la ligne concernée");
+    }
+
+    #[test]
+    fn rows_are_capped_and_the_rest_is_counted() {
+        let (st, ids) = with_places(13);
+        let groups: Vec<_> = ids
+            .iter()
+            .enumerate()
+            .map(|(g, id)| {
+                let size = if g >= 11 { 2 } else { 1 };
+                (g, size, vec![(EntityKind::Lieu, *id)])
+            })
+            .collect();
+        let assessed = assessed_with_groups(&groups);
+        let refs: Vec<SubjectRef> = (0..13).map(group).collect();
+        let rows = clue_rows(&st, &assessed, &refs).unwrap();
+        assert_eq!(rows.rows.len(), DETAIL_MAX);
+        assert_eq!(rows.total, 11 + 2 * 2);
+        // Trois combinaisons cachées : 1 + 2 + 2 lignes.
+        assert_eq!(rows.hidden, 5);
+        assert_eq!(more_rows_line(rows.hidden), "et 5 autres lignes");
+        assert_eq!(more_rows_line(1), "et 1 autre ligne");
+    }
+
+    #[test]
+    fn two_values_of_one_clue_share_a_cell_without_repeating() {
+        let (st, ids) = with_values(&[
+            (EntityKind::Lieu, "Nouméa"),
+            (EntityKind::Lieu, "Dumbéa"),
+            (EntityKind::Lieu, "Nouméa"),
+        ]);
+        let clues = ids.iter().map(|id| (EntityKind::Lieu, *id)).collect();
+        let assessed = assessed_with_groups(&[(0, 2, clues)]);
+        let rows = clue_rows(&st, &assessed, &[group(0)]).unwrap();
+        assert_eq!(rows.rows[0].cells, ["Nouméa / Dumbéa"]);
+    }
+
+    #[test]
+    fn no_clue_to_show_means_no_row_detail() {
+        let (st, _) = with_places(1);
+        let assessed = assessed_with_groups(&[(0, 2, Vec::new())]);
+        assert!(clue_rows(&st, &assessed, &[group(0)]).is_none());
+        // Groupe inconnu, ou sujet qui n'est pas un tableau.
+        let others = [group(9), SubjectRef::Person { value_id: 1 }];
+        assert!(clue_rows(&st, &assessed, &others).is_none());
+    }
+
+    #[test]
+    fn a_merged_point_lists_the_rows_of_all_its_groups() {
+        let (st, ids) = with_values(&[
+            (EntityKind::Lieu, "Nouméa"),
+            (EntityKind::Lieu, "Païta"),
+            (EntityKind::Lieu, "Koné"),
+        ]);
+        let fix = Fix::GeneralizeMany {
+            items: vec![(ids[0], "*".into()), (ids[1], "*".into())],
+        };
+        let mut assessed = assessed_with_groups(&[
+            (2, 1, vec![(EntityKind::Lieu, ids[0])]),
+            (4, 2, vec![(EntityKind::Lieu, ids[1])]),
+            (6, 3, vec![(EntityKind::Lieu, ids[2])]),
+        ]);
+        assessed.assessment.failures = vec![
+            small(2, 1, vec![fix]),
+            small(4, 2, Vec::new()),
+            small(6, 3, Vec::new()),
+        ];
+        let views = subjects(&st, &assessed);
+        assert_eq!(views.len(), 1);
+        let v = &views[0];
+        let rows = v.rows.as_ref().unwrap();
+        assert_eq!(rows.total, 6, "les 6 lignes du point");
+        let shown: Vec<&str> = rows.rows.iter().map(|r| r.cells[0].as_str()).collect();
+        assert_eq!(shown, ["Nouméa", "Païta", "Koné"]);
+        assert_eq!(v.changes.len(), v.fixes.len());
+        let list = v.changes[0].as_ref().unwrap();
+        assert_eq!(list.shown[0], ("Nouméa".to_owned(), "*".to_owned()));
+    }
+
+    #[test]
+    fn the_detail_never_reaches_the_debug_output() {
+        let (st, ids) = with_places(2);
+        let mut assessed = assessed_with_groups(&[(0, 2, vec![(EntityKind::Lieu, ids[0])])]);
+        let rows = clue_rows(&st, &assessed, &[group(0)]).unwrap();
+        let items = vec![(ids[0], "Secret".to_owned())];
+        let list = fix_changes(
+            &st,
+            &Fix::GeneralizeMany {
+                items: items.clone(),
+            },
+        )
+        .unwrap();
+        assessed.assessment.failures = vec![small(0, 2, vec![Fix::GeneralizeMany { items }])];
+        let view = subjects(&st, &assessed).remove(0);
+        assert!(view.rows.is_some() && view.changes[0].is_some());
+        for dbg in [
+            format!("{rows:?}"),
+            format!("{list:?}"),
+            format!("{view:?}"),
+        ] {
+            assert!(!dbg.contains("Lieu") && !dbg.contains("Secret"), "{dbg}");
+        }
+    }
+
+    #[test]
+    fn details_open_and_close_one_by_one_and_a_new_analysis_closes_them() {
+        let mut b = BilanState::default();
+        let (g0, g1) = (group(0), group(1));
+        assert!(!b.detail_open(&g0, DetailPart::Rows));
+        b.toggle_detail(&g0, DetailPart::Rows);
+        b.toggle_detail(&g0, DetailPart::Changes(0));
+        assert!(b.detail_open(&g0, DetailPart::Rows));
+        assert!(b.detail_open(&g0, DetailPart::Changes(0)));
+        assert!(!b.detail_open(&g1, DetailPart::Rows));
+        b.toggle_detail(&g0, DetailPart::Rows);
+        assert!(!b.detail_open(&g0, DetailPart::Rows));
+        assert!(b.detail_open(&g0, DetailPart::Changes(0)));
+        b.reset();
+        assert!(!b.detail_open(&g0, DetailPart::Changes(0)));
     }
 }

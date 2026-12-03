@@ -590,6 +590,8 @@ pub struct AnonymizeState {
     pub analysis: Option<Analysis>,
     /// Familles affichées ; vide = toutes.
     pub family_filter: Vec<Family>,
+    /// État affiché dans la vue tableau, en plus des familles.
+    pub state_filter: StateFilter,
     pub manual_term: String,
     pub manual_kind: EntityKind,
     pub manual_error: Option<ManualTermError>,
@@ -650,6 +652,93 @@ pub struct AnonymizeState {
     pub keep_all_confirm: Option<usize>,
 }
 
+/// État d'une valeur dans la vue tableau : les trois états sont exclusifs et
+/// leur somme est l'ensemble des valeurs, comme les listes de la vue document
+/// (« À décider », « Masquées », « Laissées visibles »).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    /// Valeur ambiguë ou incertaine, pas encore tranchée.
+    Pending,
+    /// Sélectionnée : elle sera remplacée (balise ou forme moins précise).
+    Masked,
+    /// Laissée en clair.
+    Kept,
+}
+
+/// Filtre par état de la vue tableau, en plus du filtre par famille : les deux
+/// se combinent (intersection).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StateFilter {
+    /// Toutes les valeurs.
+    #[default]
+    All,
+    Pending,
+    Masked,
+    Kept,
+}
+
+impl StateFilter {
+    /// Les choix, dans l'ordre d'affichage.
+    pub const CHOICES: [StateFilter; 4] = [
+        StateFilter::All,
+        StateFilter::Pending,
+        StateFilter::Masked,
+        StateFilter::Kept,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            StateFilter::All => "Toutes",
+            StateFilter::Pending => "À décider",
+            StateFilter::Masked => "Masquées",
+            StateFilter::Kept => "Visibles",
+        }
+    }
+
+    /// Infobulle de la puce.
+    pub fn hint(self) -> &'static str {
+        match self {
+            StateFilter::All => "Toutes les valeurs, quel que soit leur état",
+            StateFilter::Pending => "Valeurs courtes ou incertaines qui attendent votre décision",
+            StateFilter::Masked => "Valeurs remplacées par une balise ou une forme moins précise",
+            StateFilter::Kept => "Valeurs laissées en clair : elles partiront telles quelles",
+        }
+    }
+
+    /// Vrai si une valeur dans cet état passe le filtre.
+    pub fn admits(self, state: RowState) -> bool {
+        matches!(
+            (self, state),
+            (StateFilter::All, _)
+                | (StateFilter::Pending, RowState::Pending)
+                | (StateFilter::Masked, RowState::Masked)
+                | (StateFilter::Kept, RowState::Kept)
+        )
+    }
+}
+
+/// Nombre de valeurs de chaque état (tout le dossier, sans filtre de famille
+/// ni recherche, comme les nombres des familles).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StateCounts {
+    pub all: usize,
+    pub pending: usize,
+    pub masked: usize,
+    pub kept: usize,
+}
+
+impl StateCounts {
+    /// Nombre de valeurs que montre le filtre `f`.
+    pub fn of(&self, f: StateFilter) -> usize {
+        match f {
+            StateFilter::All => self.all,
+            StateFilter::Pending => self.pending,
+            StateFilter::Masked => self.masked,
+            StateFilter::Kept => self.kept,
+        }
+    }
+}
+
 /// Colonnes triables du tableau de vérification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
@@ -674,6 +763,7 @@ impl Default for AnonymizeState {
             inputs: Vec::new(),
             analysis: None,
             family_filter: Vec::new(),
+            state_filter: StateFilter::All,
             manual_term: String::new(),
             manual_kind: EntityKind::Autre,
             manual_error: None,
@@ -1114,8 +1204,37 @@ impl AnonymizeState {
             .unwrap_or(&[])
     }
 
-    /// Identifiants des lignes visibles (filtre par famille, recherche dans
-    /// la valeur et le contexte), triées si un tri est choisi.
+    /// État de la valeur `c` : à décider tant qu'elle attend une décision (la
+    /// même notion que la file « À décider » du document, voir
+    /// `is_undecided`), sinon masquée ou laissée visible.
+    pub fn row_state(&self, c: &Candidate) -> RowState {
+        if !self.decided.contains(&c.id) && needs_confirmation(c) {
+            RowState::Pending
+        } else if c.selected {
+            RowState::Masked
+        } else {
+            RowState::Kept
+        }
+    }
+
+    /// Nombre de valeurs de chaque état, sur tout le dossier : ces nombres ne
+    /// dépendent ni du filtre de famille ni de la recherche, comme ceux des
+    /// familles. La somme des trois états est « Toutes ».
+    pub fn state_counts(&self) -> StateCounts {
+        let mut n = StateCounts::default();
+        for c in self.candidates() {
+            n.all += 1;
+            match self.row_state(c) {
+                RowState::Pending => n.pending += 1,
+                RowState::Masked => n.masked += 1,
+                RowState::Kept => n.kept += 1,
+            }
+        }
+        n
+    }
+
+    /// Identifiants des lignes visibles (filtres par famille et par état,
+    /// recherche dans la valeur et le contexte), triées si un tri est choisi.
     pub fn visible(&self) -> Vec<usize> {
         let needle = fold(self.search.trim());
         let mut rows: Vec<&Candidate> = self
@@ -1124,6 +1243,7 @@ impl AnonymizeState {
             .filter(|c| {
                 self.family_filter.is_empty() || self.family_filter.contains(&c.kind.family())
             })
+            .filter(|c| self.state_filter.admits(self.row_state(c)))
             .filter(|c| {
                 needle.is_empty()
                     || fold(&c.value).contains(&needle)
@@ -1305,6 +1425,22 @@ impl AnonymizeState {
 
     pub fn clear_filter(&mut self) {
         self.family_filter.clear();
+    }
+
+    /// Choisit l'état affiché (« Toutes » : aucun filtre d'état). La ligne mise
+    /// en avant n'a plus de sens dans la nouvelle liste.
+    pub fn set_state_filter(&mut self, f: StateFilter) {
+        if self.state_filter != f {
+            self.state_filter = f;
+            self.focus_row = None;
+        }
+    }
+
+    /// Plus aucun filtre : ni famille ni état.
+    pub fn clear_all_filters(&mut self) {
+        self.family_filter.clear();
+        self.state_filter = StateFilter::All;
+        self.focus_row = None;
     }
 
     // --- Décisions de vérification, annulables ------------------------------
@@ -1726,6 +1862,13 @@ impl AnonymizeState {
             let fam = kind.family();
             if !self.family_filter.is_empty() && !self.family_filter.contains(&fam) {
                 self.family_filter.push(fam);
+            }
+            // La valeur ajoutée est masquée : elle doit se voir dans la liste.
+            let shown = id
+                .and_then(|i| self.candidate(i))
+                .is_none_or(|c| self.state_filter.admits(self.row_state(c)));
+            if !shown {
+                self.state_filter = StateFilter::All;
             }
         }
         self.manual_error = r.err();
@@ -2456,6 +2599,148 @@ pub(super) mod tests {
         };
         assert_eq!(summary, expected);
         assert!(!summary.contains("Bilan"));
+    }
+
+    /// Dossier où trois valeurs sont dans trois états : une à décider, une
+    /// masquée, une laissée visible. Les autres gardent leur état d'origine.
+    fn in_three_states() -> (AnonymizeState, Session, [usize; 3]) {
+        let (mut s, session) = reviewed();
+        let ids: Vec<usize> = s.candidates().iter().map(|c| c.id).collect();
+        assert!(ids.len() >= 3, "{ids:?}");
+        let (pending, masked, kept) = (ids[0], ids[1], ids[2]);
+        if let Some(a) = s.analysis.as_mut() {
+            for c in a.candidates.iter_mut() {
+                if c.id == pending {
+                    c.ambiguous = true;
+                    c.left_visible = false;
+                    c.selected = true;
+                } else if c.id == masked {
+                    c.ambiguous = false;
+                    c.confidence = 1.0;
+                    c.selected = true;
+                } else if c.id == kept {
+                    c.ambiguous = false;
+                    c.confidence = 1.0;
+                    c.selected = false;
+                }
+            }
+        }
+        s.decided.clear();
+        (s, session, [pending, masked, kept])
+    }
+
+    #[test]
+    fn states_are_exclusive_and_add_up() {
+        let (s, _, [pending, masked, kept]) = in_three_states();
+        let of = |id: usize| s.candidate(id).map(|c| s.row_state(c));
+        assert_eq!(of(pending), Some(RowState::Pending), "à décider d'abord");
+        assert_eq!(of(masked), Some(RowState::Masked));
+        assert_eq!(of(kept), Some(RowState::Kept));
+        let n = s.state_counts();
+        assert_eq!(n.all, s.candidates().len());
+        assert_eq!(n.pending + n.masked + n.kept, n.all);
+        assert!(n.pending >= 1 && n.masked >= 1 && n.kept >= 1, "{n:?}");
+        // La même notion que la file « À décider » du document.
+        assert_eq!(n.pending, s.undecided_count());
+        // Sans autre filtre, chaque puce montre autant de lignes que son nombre.
+        let mut t = s;
+        for f in StateFilter::CHOICES {
+            t.set_state_filter(f);
+            assert_eq!(t.visible().len(), n.of(f), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn the_state_filter_lists_only_its_rows() {
+        let (mut s, session, [pending, masked, kept]) = in_three_states();
+        assert_eq!(s.state_filter, StateFilter::All);
+        let all = s.visible();
+        s.set_state_filter(StateFilter::Pending);
+        let v = s.visible();
+        assert!(v.contains(&pending) && !v.contains(&masked) && !v.contains(&kept));
+        s.set_state_filter(StateFilter::Masked);
+        let v = s.visible();
+        assert!(v.contains(&masked) && !v.contains(&pending) && !v.contains(&kept));
+        s.set_state_filter(StateFilter::Kept);
+        let v = s.visible();
+        assert!(v.contains(&kept) && !v.contains(&pending) && !v.contains(&masked));
+        // Les trois listes recouvrent le tableau sans se chevaucher.
+        let mut union: Vec<usize> = StateFilter::CHOICES[1..]
+            .iter()
+            .flat_map(|f| {
+                s.set_state_filter(*f);
+                s.visible()
+            })
+            .collect();
+        union.sort_unstable();
+        let mut expected = all.clone();
+        expected.sort_unstable();
+        assert_eq!(union, expected);
+        // Une décision fait passer la valeur d'une liste à l'autre.
+        s.set_state_filter(StateFilter::Pending);
+        s.set_selected(pending, false, &session);
+        assert!(!s.visible().contains(&pending), "décidée : plus à décider");
+        s.set_state_filter(StateFilter::Kept);
+        assert!(s.visible().contains(&pending), "laissée visible");
+        s.clear_all_filters();
+        assert_eq!(s.visible().len(), all.len());
+    }
+
+    #[test]
+    fn the_state_filter_combines_with_the_family_filter() {
+        let (mut s, _, _) = in_three_states();
+        let fam_of = |s: &AnonymizeState, id: usize| s.candidate(id).map(|c| c.kind.family());
+        let fam = s.candidates().first().map(|c| c.kind.family());
+        let Some(fam) = fam else {
+            panic!("aucune valeur");
+        };
+        let before = s.state_counts();
+        for state in [StateFilter::Pending, StateFilter::Masked, StateFilter::Kept] {
+            s.family_filter = vec![fam];
+            s.set_state_filter(state);
+            let v = s.visible();
+            assert!(v.iter().all(|id| fam_of(&s, *id) == Some(fam)));
+            assert!(v.iter().all(|id| {
+                s.candidate(*id)
+                    .is_some_and(|c| state.admits(s.row_state(c)))
+            }));
+            let expected = s
+                .candidates()
+                .iter()
+                .filter(|c| c.kind.family() == fam && state.admits(s.row_state(c)))
+                .count();
+            assert_eq!(v.len(), expected, "{state:?}");
+            // Les nombres ne dépendent pas des filtres.
+            assert_eq!(s.state_counts(), before);
+        }
+        assert_eq!(s.count_by_family(fam), {
+            s.state_filter = StateFilter::Kept;
+            s.count_by_family(fam)
+        });
+    }
+
+    #[test]
+    fn changing_the_state_filter_forgets_the_focused_row() {
+        let (mut s, _, _) = in_three_states();
+        s.focus_row = Some(2);
+        s.set_state_filter(StateFilter::All);
+        assert_eq!(s.focus_row, Some(2), "rien n'a changé");
+        s.set_state_filter(StateFilter::Masked);
+        assert_eq!(s.focus_row, None);
+    }
+
+    #[test]
+    fn a_manual_term_is_not_hidden_by_the_state_filter() {
+        let (mut s, session, _) = in_three_states();
+        s.set_state_filter(StateFilter::Kept);
+        s.manual_term = "Projet Corail".into();
+        s.manual_kind = EntityKind::Autre;
+        let id = s.add_manual(&session);
+        let Ok(id) = id else {
+            panic!("terme refusé");
+        };
+        assert!(s.visible().contains(&id));
+        assert_eq!(s.state_filter, StateFilter::All);
     }
 
     #[test]

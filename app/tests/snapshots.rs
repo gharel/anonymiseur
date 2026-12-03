@@ -20,7 +20,8 @@ use anonymiseur::ui::screens::express as express_screen;
 use anonymiseur::ui::service::{
     Outcome, anonymize_batch, assess_folder, file_name, fix_all_folder, read_documents,
 };
-use anonymiseur::ui::state::anonymize::{AnonymizeState, Busy};
+use anonymiseur::ui::state::anonymize::{AnonymizeState, Busy, StateFilter};
+use anonymiseur::ui::state::bilan::{self, DetailPart};
 use anonymiseur::ui::state::deanonymize::MapStatus;
 use anonymiseur::ui::state::express::{
     self, Action, ExpressReview, KnownDecisions, MaskRequest, Notice,
@@ -418,6 +419,65 @@ fn verify() {
 }
 
 #[test]
+fn verify_table_state_filter() {
+    let _rendu = rendu();
+    // Seconde rangée de filtres : « À décider » actif, avec ses nombres.
+    snap("dossier_1j_vue_tableau_etat", |app| {
+        analyze(app);
+        app.anonymize.review.mode = VerifyMode::Table;
+        app.anonymize.set_state_filter(StateFilter::Pending);
+    });
+}
+
+#[test]
+fn vue_tableau_filtres_par_etat() {
+    let _rendu = rendu();
+    for (w, hh) in [(1280.0, 800.0), (800.0, 650.0)] {
+        let mut h = app(w, hh, |app| {
+            analyze_these(app, &["notes.txt"]);
+            app.anonymize.review.mode = VerifyMode::Table;
+        });
+        h.run();
+        let n = h.state().anonymize.state_counts();
+        assert_eq!(n.pending + n.masked + n.kept, n.all);
+        assert!(n.pending > 0 && n.masked > 0, "{n:?}");
+        // Les quatre puces, avec leur nombre, tiennent dans la fenêtre.
+        for f in StateFilter::CHOICES {
+            let label = format!("{} ({})", f.label(), n.of(f));
+            let r = h.get_by_label(&label).rect();
+            assert!(
+                r.min.x >= 0.0 && r.max.x <= w,
+                "{w} × {hh} : « {label} » sort de la fenêtre"
+            );
+        }
+        h.get_by_label(&format!("À décider ({})", n.pending))
+            .click();
+        h.run();
+        assert_eq!(h.state().anonymize.state_filter, StateFilter::Pending);
+        assert_eq!(h.state().anonymize.visible().len(), n.pending);
+        // Combinée à une famille : l'intersection ; les nombres ne bougent pas.
+        let fam = h
+            .state()
+            .anonymize
+            .visible()
+            .first()
+            .and_then(|id| h.state().anonymize.candidate(*id))
+            .map(|c| c.kind.family());
+        if let Some(fam) = fam {
+            h.state_mut().anonymize.toggle_family(fam);
+            h.run();
+            let st = &h.state().anonymize;
+            assert!(st.visible().len() <= n.pending && !st.visible().is_empty());
+            assert_eq!(st.state_counts(), n);
+        }
+        // « Toutes » : plus de filtre d'état.
+        h.get_by_label(&format!("Toutes ({})", n.all)).click();
+        h.run();
+        assert_eq!(h.state().anonymize.state_filter, StateFilter::All);
+    }
+}
+
+#[test]
 fn verify_table() {
     let _rendu = rendu();
     snap("dossier_1d_vue_tableau", |app| {
@@ -487,6 +547,59 @@ fn bilan() {
         app.anonymize.bilan.guesses_open = true;
         app.workspace.enter(Step::Bilan);
     });
+}
+
+#[test]
+fn bilan_detail() {
+    let _rendu = rendu();
+    // Points « À corriger » dépliés : lignes concernées et changements.
+    snap("dossier_2d_bilan_detail", |app| {
+        analyze_these(app, &BILAN);
+        assess_now(app);
+        let settings = app.assess_settings();
+        let assessed = app.anonymize.assessment(&settings).cloned().unwrap();
+        for v in bilan::subjects(&app.anonymize, &assessed) {
+            app.anonymize
+                .bilan
+                .toggle_detail(&v.subject, DetailPart::Rows);
+            app.anonymize
+                .bilan
+                .toggle_detail(&v.subject, DetailPart::Changes(0));
+        }
+        app.workspace.enter(Step::Bilan);
+    });
+}
+
+#[test]
+fn bilan_detail_se_deplie_et_se_replie() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 2400.0, |app| {
+        analyze_these(app, &BILAN);
+        app.workspace.enter(Step::Bilan);
+    });
+    h.run();
+    let st = &h.state().anonymize;
+    let assessed = st.bilan.latest.clone().unwrap();
+    let views = bilan::subjects(st, &assessed);
+    let with_rows = views.iter().find(|v| v.rows.is_some()).unwrap();
+    let rows = with_rows.rows.as_ref().unwrap();
+    let label = bilan::rows_toggle_label(rows.total);
+    // Replié : le bouton est là, les valeurs ne sont pas à l'écran.
+    h.get_by_label_contains(&label);
+    assert!(h.query_by_label("Lignes").is_none());
+    h.get_by_label_contains(&label).click();
+    h.run();
+    h.get_by_label("Lignes");
+    for header in &rows.headers {
+        h.get_by_label(header);
+    }
+    // Une ligne par combinaison, avec son nombre de lignes.
+    let first = anonymiseur::ui::state::toasts::count_label(rows.rows[0].lines, "ligne", "lignes");
+    assert!(h.get_all_by_label(&first).count() >= 1);
+    // Replié de nouveau.
+    h.get_by_label_contains(&label).click();
+    h.run();
+    assert!(h.query_by_label("Lignes").is_none());
 }
 
 #[test]
@@ -5105,11 +5218,18 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 ///
 /// Lot 11 : +1 sur « raccourcis » (la case « Raccourcis d'une seule touche »,
 /// qui désactive M, V, S et P, plan 11.3, WCAG 2.1.4).
+///
+/// Lot « Vérifier » (aperçu, filtres, détail du bilan) : +1 sur « vérifier,
+/// aperçu » (le champ de recherche reste affiché pendant l'aperçu) ; +4 sur les
+/// deux écrans de la vue tableau (la seconde rangée de filtres : « Toutes »,
+/// « À décider », « Masquées », « Visibles ») ; +2 sur chaque bilan à point
+/// « À corriger » (« Voir les N lignes concernées » et « Voir les N
+/// changements », deux boutons repliables).
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 11),
     ("vérifier", 24),
     ("vérifier, images", 21),
-    ("vérifier, vue tableau", 33),
+    ("vérifier, vue tableau", 37),
     ("bilan", 15),
     ("envoyer", 26),
     ("envoyé", 16),
@@ -5117,15 +5237,15 @@ const BUDGET: &[(&str, usize)] = &[
     ("clé à ouvrir", 16),
     ("palette", 24),
     ("raccourcis", 14),
-    ("bilan, tableau", 18),
+    ("bilan, tableau", 20),
     ("envoyer sans clé", 14),
     ("envoyé sans clé", 16),
     ("réponse, clé expirée", 19),
-    ("vérifier, tableau", 33),
+    ("vérifier, tableau", 37),
     ("vérifier, sélection", 27),
     ("vérifier, listes dépliées", 23),
     ("bilan, corrigé", 15),
-    ("bilan, anonymiser définitivement", 18),
+    ("bilan, anonymiser définitivement", 20),
     ("envoyer, retenir", 17),
     ("envoyer, noter la phrase", 20),
     ("réponse, clé verrouillée", 16),
@@ -5134,9 +5254,9 @@ const BUDGET: &[(&str, usize)] = &[
     ("puce du dossier, panneau ouvert", 33),
     ("envoyer, réglages de la clé dépliés", 23),
     ("envoyé, fiche dépliée", 26),
-    ("bilan, contexte déplié", 31),
-    ("bilan, panneau du destinataire", 25),
-    ("vérifier, aperçu", 22),
+    ("bilan, contexte déplié", 33),
+    ("bilan, panneau du destinataire", 27),
+    ("vérifier, aperçu", 23),
     ("accueil, objectif anonymiser", 11),
     ("bibliothèque de termes, proposition", 13),
     ("bibliothèque de termes", 19),
@@ -5351,10 +5471,10 @@ fn apercu_ce_que_l_ia_verra_en_lecture_seule() {
     assert!(h.state().anonymize.review.preview);
     // Le choix est retenu dans les préférences.
     assert!(h.state().prefs.ai_preview);
-    // Lecture seule : ni surlignage cliquable, ni recherche (elle porte sur le
-    // texte d'origine) ; la légende le dit.
+    // Lecture seule : aucun surlignage cliquable ; la recherche reste là (elle
+    // porte alors sur le texte tel qu'il partira) ; la légende le dit.
     assert_eq!(occurrence_nodes(&h), 0);
-    assert!(h.query_by_label("Rechercher dans le document").is_none());
+    h.get_by_label("Rechercher dans le document");
     assert!(
         all_texts(&h)
             .iter()
@@ -5408,11 +5528,12 @@ fn nom_du_document_dans_l_en_tete_de_la_feuille() {
 }
 
 #[test]
-fn apercu_se_ferme_avec_la_recherche_et_lache_la_selection() {
+fn apercu_garde_la_recherche_et_lache_la_selection() {
     let _rendu = rendu();
     let mut h = app(1280.0, 800.0, |app| {
         analyze_these(app, &["notes.txt"]);
         app.anonymize.sync_review(&app.session);
+        app.anonymize.review.search = "antenne".into();
         app.anonymize.find_next("antenne", None);
     });
     h.run();
@@ -5420,12 +5541,45 @@ fn apercu_se_ferme_avec_la_recherche_et_lache_la_selection() {
     h.get_by_role_and_label(Role::RadioButton, APERCU).click();
     h.run();
     assert!(h.state().anonymize.review.preview);
+    // La sélection du document est lâchée, le texte cherché est gardé.
     assert!(h.state().anonymize.selected_text().is_none());
-    // Ctrl+F : la recherche reprend sa place, l'aperçu se ferme.
+    assert_eq!(h.state().anonymize.review.search, "antenne");
+    // Ctrl+F : la recherche prend le focus, l'aperçu reste ouvert.
     h.key_press_modifiers(Modifiers::COMMAND, Key::F);
     h.run();
-    assert!(!h.state().anonymize.review.preview);
+    assert!(h.state().anonymize.review.preview);
     h.get_by_label("Rechercher dans le document");
+    // Retour au document : le texte cherché y est retrouvé et sélectionné.
+    h.get_by_role_and_label(Role::RadioButton, MON_DOCUMENT)
+        .click();
+    h.run();
+    assert!(!h.state().anonymize.review.preview);
+    assert_eq!(h.state().anonymize.review.search, "antenne");
+    assert!(h.state().anonymize.selected_text().is_some());
+}
+
+#[test]
+fn apercu_recherche_une_balise_et_la_surligne() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.sync_review(&app.session);
+        app.anonymize.set_preview(true);
+    });
+    h.run();
+    // Le champ est actif pendant l'aperçu : on y tape une balise.
+    h.get_by_label("Rechercher dans le document").click();
+    h.get_by_label("Rechercher dans le document")
+        .type_text("PERSONNE_1");
+    h.run();
+    let st = &h.state().anonymize;
+    let found = st.review.found.expect("la balise est dans l'aperçu");
+    assert_eq!(
+        st.preview_blocks()[found.block].text[found.start..found.end].to_owned(),
+        "PERSONNE_1"
+    );
+    assert!(st.review.selection.is_none(), "lecture seule");
+    assert_eq!(occurrence_nodes(&h), 0);
 }
 
 #[test]
@@ -5585,6 +5739,19 @@ fn barre_d_action_de_la_reponse_sans_message_tronque() {
 }
 
 // --- Instantanés du lot 5 -------------------------------------------------------
+
+#[test]
+fn verify_preview_search() {
+    let _rendu = rendu();
+    // Aperçu avec une recherche active : la balise cherchée est surlignée.
+    snap("dossier_1c_apercu_recherche", |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.sync_review(&app.session);
+        app.anonymize.set_preview(true);
+        app.anonymize.review.search = "PERSONNE_1".into();
+        app.anonymize.find_next("PERSONNE_1", None);
+    });
+}
 
 #[test]
 fn verify_preview() {

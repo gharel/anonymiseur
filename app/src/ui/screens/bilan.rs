@@ -10,7 +10,10 @@ use super::{busy_card, card_title, control_row};
 use crate::ui::app::Effect;
 use crate::ui::runner::Shared;
 use crate::ui::state::anonymize::{AnonymizeState, Busy};
-use crate::ui::state::bilan::{self, Assessed, QUESTIONS, SubjectView, answer_label, answer_mut};
+use crate::ui::state::bilan::{
+    self, Assessed, BilanState, ChangeList, ClueRows, DetailPart, QUESTIONS, SubjectView,
+    answer_label, answer_mut,
+};
 use crate::ui::state::workspace::Workspace;
 use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
 use crate::ui::widgets::nav::segmented;
@@ -21,6 +24,8 @@ use crate::ui::widgets::{
 use anon_core::{AssessSettings, Criterion, Fix, Verdict};
 use egui::{RichText, Ui};
 
+/// Largeur minimale d'une colonne du tableau des lignes concernées.
+const ROWS_COL_MIN_W: f32 = 96.0;
 /// Largeur du nom d'une vérification (« Relier à d'autres fichiers »).
 const CRITERION_W: f32 = 200.0;
 /// Sous-titre de l'écran, avant le destinataire.
@@ -97,7 +102,7 @@ pub fn show(
                     .and_then(|(fix, _)| bilan::fix_note(st, fix, workspace.goal))
             })
             .collect();
-        fixes_card(ui, &subjects, &notes, current, fx);
+        fixes_card(ui, &mut st.bilan, &subjects, &notes, current, fx);
     }
     guesses_card(ui, st, &assessed);
     context_card(ui, st);
@@ -170,6 +175,7 @@ fn criteria_card(ui: &mut Ui, assessed: &Assessed) {
 /// Un sujet par échec, sa correction conseillée, puis « Tout corriger ».
 fn fixes_card(
     ui: &mut Ui,
+    bilan: &mut BilanState,
     subjects: &[SubjectView],
     notes: &[Option<String>],
     current: bool,
@@ -185,15 +191,17 @@ fn fixes_card(
                 ui.separator();
             }
             let note = notes.get(i).and_then(Option::as_deref);
-            subject(ui, i, s, note, stale, fx);
+            subject(ui, bilan, i, s, note, stale, fx);
         }
     });
 }
 
-/// Un sujet : nom, critères en échec, raisons, indices, corrections ; sous la
-/// correction conseillée, `note` (exemple d'une valeur rendue moins précise).
+/// Un sujet : nom, critères en échec, raisons, indices, lignes concernées
+/// (repliées), corrections ; sous la correction conseillée, `note` (exemple
+/// d'une valeur rendue moins précise) et ses changements (repliés).
 fn subject(
     ui: &mut Ui,
+    bilan: &mut BilanState,
     index: usize,
     s: &SubjectView,
     note: Option<&str>,
@@ -222,6 +230,13 @@ fn subject(
         }
         if let Some(g) = &s.group {
             muted(ui, g);
+        }
+        if let Some(rows) = &s.rows {
+            let label = bilan::rows_toggle_label(rows.total);
+            let open = detail_toggle(ui, bilan, &s.subject, DetailPart::Rows, &label, index);
+            if open {
+                rows_table(ui, rows, index);
+            }
         }
         let Some(((first, first_label), others)) = s.fixes.split_first() else {
             muted(
@@ -272,6 +287,117 @@ fn subject(
         });
         if let Some(note) = note {
             muted(ui, note);
+        }
+        // Les changements de la correction conseillée.
+        if let Some(Some(list)) = s.changes.first() {
+            let label = bilan::changes_toggle_label(list);
+            let open = detail_toggle(ui, bilan, &s.subject, DetailPart::Changes(0), &label, index);
+            if open {
+                changes_list(ui, list, index);
+            }
+        }
+    });
+}
+
+/// Bouton qui déplie ou replie un détail ; renvoie vrai s'il est déplié.
+fn detail_toggle(
+    ui: &mut Ui,
+    bilan: &mut BilanState,
+    subject: &anon_core::SubjectRef,
+    part: DetailPart,
+    label: &str,
+    index: usize,
+) -> bool {
+    let open = bilan.detail_open(subject, part);
+    let icon = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    let name = format!("{label}, point {}", index + 1);
+    if ui
+        .add(
+            PillButton::ghost(label)
+                .icon(icon)
+                .small()
+                .accessible_label(&name),
+        )
+        .clicked()
+    {
+        bilan.toggle_detail(subject, part);
+    }
+    open
+}
+
+/// Petit tableau des lignes concernées : le nombre de lignes de chaque
+/// combinaison d'indices et la valeur lisible de chaque indice. Les valeurs
+/// ne s'affichent qu'ici, à l'écran.
+fn rows_table(ui: &mut Ui, rows: &ClueRows, index: usize) {
+    let p = palette();
+    ui.indent(("lignes-concernees", index), |ui| {
+        let cols = rows.headers.len() + 1;
+        let gap = p.space(4);
+        let w = ((ui.available_width() - gap * cols as f32) / cols as f32).max(60.0);
+        egui::Grid::new(("lignes-concernees-grille", index))
+            .num_columns(cols)
+            .spacing(egui::vec2(gap, p.space(1)))
+            .min_col_width(ROWS_COL_MIN_W)
+            .max_col_width(w.max(ROWS_COL_MIN_W))
+            .striped(true)
+            .show(ui, |ui| {
+                let head = |ui: &mut Ui, t: &str| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(t)
+                                .font(font(Weight::Semibold, p.text_xs))
+                                .color(p.text_secondary),
+                        )
+                        .truncate(),
+                    );
+                };
+                head(ui, "Lignes");
+                for h in &rows.headers {
+                    head(ui, h);
+                }
+                ui.end_row();
+                for r in &rows.rows {
+                    let lines = crate::ui::state::toasts::count_label(r.lines, "ligne", "lignes");
+                    for text in std::iter::once(&lines).chain(&r.cells) {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text)
+                                    .font(font(Weight::Regular, p.text_sm))
+                                    .color(p.text),
+                            )
+                            .truncate(),
+                        );
+                    }
+                    ui.end_row();
+                }
+            });
+        if rows.hidden > 0 {
+            caption(ui, &bilan::more_rows_line(rows.hidden));
+        }
+    });
+}
+
+/// Liste des changements d'une correction : « valeur → nouvelle forme ».
+fn changes_list(ui: &mut Ui, list: &ChangeList, index: usize) {
+    let p = palette();
+    ui.indent(("changements", index), |ui| {
+        ui.spacing_mut().item_spacing.y = p.space(1);
+        for (from, to) in &list.shown {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{from} → {to}"))
+                        .font(font(Weight::Regular, p.text_sm))
+                        .color(p.text),
+                )
+                .truncate(),
+            );
+        }
+        if list.hidden() > 0 {
+            caption(ui, &bilan::more_changes_line(list.hidden()));
         }
     });
 }

@@ -439,6 +439,9 @@ pub struct DocInput<'a> {
     pub values: &'a HashMap<usize, ValueInfo>,
     pub cursor: Option<Occurrence>,
     pub selection: Option<TextRange>,
+    /// Résultat de la recherche pendant l'aperçu : plage du texte tel qu'il
+    /// partira (octets de `preview_doc_block`), surlignée comme une sélection.
+    pub found: Option<TextRange>,
     pub reveal: Option<TextRange>,
     /// Aperçu « Ce que l'IA verra » : le texte avec ses balises, en lecture
     /// seule (ni sélection, ni décision au clic ou au clavier).
@@ -451,6 +454,7 @@ impl std::fmt::Debug for DocInput<'_> {
             .field("view", &self.view)
             .field("cursor", &self.cursor)
             .field("selection", &self.selection)
+            .field("found", &self.found)
             .field("preview", &self.preview)
             .finish_non_exhaustive()
     }
@@ -620,6 +624,26 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
             && let Some(b) = view.blocks.get(sel.block)
         {
             let (a, z) = (char_index(&b.text, sel.start), char_index(&b.text, sel.end));
+            for r in mark_rects(&pl.galley, a, z, font_height) {
+                ui.painter().rect(
+                    r.translate(pl.pos.to_vec2()),
+                    radius(2.0),
+                    with_alpha(p.primary, 0.28),
+                    Stroke::new(1.0, p.border_focus),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+
+        // Aperçu : le résultat de la recherche, dans le texte tel qu'il partira.
+        if preview
+            && let Some(f) = input.found
+            && let Some(pl) = placed.iter().find(|pl| pl.block == f.block)
+        {
+            let (a, z) = (
+                char_index(&pl.shown.text, f.start),
+                char_index(&pl.shown.text, f.end),
+            );
             for r in mark_rects(&pl.galley, a, z, font_height) {
                 ui.painter().rect(
                     r.translate(pl.pos.to_vec2()),
@@ -838,7 +862,20 @@ pub fn show(ui: &mut Ui, input: &DocInput<'_>) -> DocEvents {
                 .find(|pl| pl.block == rv.block)
                 .and_then(|pl| {
                     if preview {
-                        // Le texte a changé de forme : on montre le bloc entier.
+                        // Résultat de la recherche : sa plage est dans le texte
+                        // tel qu'il partira.
+                        if input.found == Some(rv) {
+                            let (a, z) = (
+                                char_index(&pl.shown.text, rv.start),
+                                char_index(&pl.shown.text, rv.end),
+                            );
+                            return range_rects(&pl.galley, a, z)
+                                .into_iter()
+                                .reduce(|a, b| a.union(b))
+                                .map(|r| r.translate(pl.pos.to_vec2()));
+                        }
+                        // Autre passage (le texte a changé de forme) : on
+                        // montre le bloc entier.
                         return Some(Rect::from_min_size(pl.pos, pl.galley.size()));
                     }
                     let b = view.blocks.get(rv.block)?;

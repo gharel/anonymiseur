@@ -497,14 +497,14 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
     let inner = row.shrink2(vec2(document::PAPER_PAD_X - 8.0, 8.0));
     // Texte du document seulement : une image montre déjà ses zones masquées.
     let text_shown = text_view_shown(st);
-    let preview = st.review.preview;
     let toggle_w = if text_shown {
         preview_switch_width(ui)
     } else {
         0.0
     };
-    // Pendant l'aperçu la recherche (qui porte sur le texte d'origine) s'efface.
-    let search_w = if text_shown && !preview {
+    // La recherche reste dans les deux vues : texte d'origine, ou texte tel
+    // qu'il partira (balises comprises) pendant l'aperçu.
+    let search_w = if text_shown {
         SEARCH_W.min((inner.width() - toggle_w - TITLE_MIN_W).max(SEARCH_MIN_W))
     } else {
         0.0
@@ -557,14 +557,12 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
             pos2(switch_right - toggle_w, inner.min.y),
             pos2(switch_right, inner.max.y),
         );
-        if !preview {
-            ui.scope_builder(
-                UiBuilder::new()
-                    .max_rect(search)
-                    .layout(Layout::right_to_left(Align::Center)),
-                |ui| search_field(ui, st, search_w),
-            );
-        }
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(search)
+                .layout(Layout::right_to_left(Align::Center)),
+            |ui| search_field(ui, st, search_w),
+        );
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(switch)
@@ -621,7 +619,9 @@ fn text_view_shown(st: &AnonymizeState) -> bool {
 }
 
 /// Recherche dans le document : la première occurrence est sélectionnée (à
-/// masquer partout), Entrée passe à la suivante.
+/// masquer partout), Entrée passe à la suivante. Pendant l'aperçu, la
+/// recherche porte sur le texte tel qu'il partira et le résultat est surligné
+/// sans être sélectionné (lecture seule).
 fn search_field(ui: &mut Ui, st: &mut AnonymizeState, w: f32) {
     let r = TextField::new("Rechercher dans le document", &mut st.review.search)
         .placeholder("Rechercher")
@@ -639,10 +639,10 @@ fn search_field(ui: &mut Ui, st: &mut AnonymizeState, w: f32) {
     let needle = st.review.search.clone();
     if r.changed() {
         if st.find_next(&needle, None).is_none() {
-            st.select_text(None);
+            st.clear_find();
         }
     } else if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-        let after = st.review.selection;
+        let after = st.current_find();
         if st.find_next(&needle, after).is_some() {
             r.request_focus();
         }
@@ -698,6 +698,8 @@ fn paper_body(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
         return;
     }
     let values = value_infos(st);
+    // Une décision a pu changer le texte tel qu'il partira.
+    st.refresh_found();
     let events = {
         let Some(view) = st.document_view() else {
             return;
@@ -707,6 +709,7 @@ fn paper_body(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
             values: &values,
             cursor: st.review.cursor,
             selection: st.review.selection,
+            found: st.review.found,
             reveal: st.review.reveal,
             preview: st.review.preview,
         };

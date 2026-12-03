@@ -10,7 +10,7 @@ use crate::ui::app::{Effect, OPEN_LIBRARY, SEARCH_FIELD};
 use crate::ui::runner::Shared;
 use crate::ui::service::Rejected;
 use crate::ui::shortcuts::{self, with_shortcut};
-use crate::ui::state::anonymize::{AnonymizeState, Busy, SortKey, needs_confirmation};
+use crate::ui::state::anonymize::{AnonymizeState, Busy, SortKey, StateFilter, needs_confirmation};
 use crate::ui::state::generalize::rule_label;
 use crate::ui::state::review::{VerifyMode, presence};
 use crate::ui::state::toasts::count_label;
@@ -33,8 +33,9 @@ const ROW_H: f32 = 44.0;
 /// Lignes visibles au moins, et au plus, avant défilement du tableau.
 const MIN_ROWS: f32 = 5.0;
 const MAX_ROWS: f32 = 12.0;
-/// Hauteur occupée au-dessus des lignes : marges, recherche, filtres, en-tête.
-const TABLE_CHROME_H: f32 = 192.0;
+/// Hauteur occupée au-dessus des lignes : marges, recherche, deux rangées de
+/// filtres (familles, états), en-tête.
+const TABLE_CHROME_H: f32 = 232.0;
 
 /// Hauteur du tableau pour une zone de contenu haute de `view_h` : la première
 /// valeur est visible sans défiler, le tableau remplit l'écran.
@@ -394,6 +395,7 @@ fn table_card(
                 }
             }
         });
+        state_filters(ui, st);
 
         // Fenêtre étroite : sans la colonne Extrait (l'extrait reste en
         // infobulle de la valeur), pour que la valeur reste lisible.
@@ -643,7 +645,9 @@ fn table_card(
             st.set_generalized(id, on, session);
         }
         if visible.is_empty() {
-            let filtered = !st.search.trim().is_empty() || !st.family_filter.is_empty();
+            let filtered = !st.search.trim().is_empty()
+                || !st.family_filter.is_empty()
+                || st.state_filter != StateFilter::All;
             if filtered {
                 if empty_state(
                     ui,
@@ -652,7 +656,7 @@ fn table_card(
                     Some(("Tout afficher", Icon::RefreshCw)),
                 ) {
                     st.search.clear();
-                    st.clear_filter();
+                    st.clear_all_filters();
                 }
             } else if empty_state(
                 ui,
@@ -704,6 +708,33 @@ fn table_card(
                     st.never.join(", ")
                 ),
             );
+        }
+    });
+}
+
+/// Seconde rangée de filtres : « Toutes », « À décider », « Masquées »,
+/// « Visibles », chacune avec son nombre. Elle se combine avec les familles ;
+/// les nombres portent sur tout le dossier, comme ceux des familles, pour
+/// qu'ils ne bougent pas quand on change l'autre filtre ou la recherche.
+fn state_filters(ui: &mut Ui, st: &mut AnonymizeState) {
+    let p = palette();
+    let counts = st.state_counts();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
+        for f in StateFilter::CHOICES {
+            let tint = match f {
+                StateFilter::All => p.brand,
+                StateFilter::Pending => p.pending,
+                StateFilter::Masked => p.masked,
+                StateFilter::Kept => p.neutral,
+            };
+            let on = st.state_filter == f;
+            if filter_chip(ui, f.label(), Some(counts.of(f)), on, tint)
+                .on_hover_text(f.hint())
+                .clicked()
+            {
+                st.set_state_filter(f);
+            }
         }
     });
 }

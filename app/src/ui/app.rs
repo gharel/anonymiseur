@@ -1844,8 +1844,6 @@ impl AnonApp {
             Effect::Find => {
                 if self.anonymize.analysis.is_some() {
                     self.go(Step::Verify);
-                    // La recherche porte sur le texte d'origine : elle ferme l'aperçu.
-                    self.anonymize.set_preview(false);
                     self.pending_focus = Some(field_id(SEARCH_FIELD));
                 }
             }

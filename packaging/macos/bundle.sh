@@ -24,7 +24,7 @@ edition="${4:-}"
 
 racine="$(cd "$(dirname "$0")/../.." && pwd)"
 plist_modele="$racine/packaging/macos/Info.plist"
-icone_source="$racine/assets/charte/icon-1024.png"
+icone_source="$racine/assets/logo/icon-1024.png"
 
 if [ -z "${VERSION:-}" ]; then
   # Première clé version = du [workspace.package] de Cargo.toml.

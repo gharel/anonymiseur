@@ -24,7 +24,7 @@ fn options(renderer: eframe::Renderer) -> eframe::NativeOptions {
         .with_min_inner_size(MIN_SIZE)
         .with_drag_and_drop(true);
     if let Ok(icon) =
-        eframe::icon_data::from_png_bytes(include_bytes!("../../assets/charte/icon-256.png"))
+        eframe::icon_data::from_png_bytes(include_bytes!("../../assets/logo/icon-256.png"))
     {
         viewport = viewport.with_icon(Arc::new(icon));
     }

@@ -9,7 +9,7 @@ const LANGUE_FR_FR: u16 = 0x040C;
 
 fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../assets/charte/icon.ico");
+    println!("cargo:rerun-if-changed=../assets/logo/icon.ico");
     // Niveau d'optimisation, lu par le test de performance de la vérification
     // dans le document : 16 ms par image ne s'exige que d'un code optimisé.
     println!(
@@ -33,7 +33,7 @@ fn main() -> std::io::Result<()> {
     };
     let mut ressources = winresource::WindowsResource::new();
     ressources
-        .set_icon("../assets/charte/icon.ico")
+        .set_icon("../assets/logo/icon.ico")
         .set_language(LANGUE_FR_FR)
         .set("ProductName", produit)
         .set("FileDescription", produit)

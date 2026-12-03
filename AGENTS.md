@@ -14,6 +14,7 @@ cargo test -p anon-core                                  # un seul crate
 cargo run -p anonymiseur                                 # lancer l'application
 uv run --project tools tools/make_examples.py            # régénérer les faux fichiers d'exemple
 uv run --project tools tools/import_charte.py            # régénérer assets/charte depuis design-skazy
+uv run --project tools tools/make_icon.py               # régénérer l'icône du logiciel (assets/logo, site/img/icon-256.png)
 cargo run -p anonymiseur --release --example perf -- generer <dossier hors dépôt>   # gros fichiers fictifs (docs/PERFORMANCE.md)
 ```
 

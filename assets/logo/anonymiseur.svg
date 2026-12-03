@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Icône d'Anonymiseur : document caviardé. Même dessin que tools/make_icon.py. -->
+  <rect width="256" height="256" rx="56" fill="#50967c"/>
+  <path d="M76 44h76l40 40v114a14 14 0 0 1-14 14H76a14 14 0 0 1-14-14V58a14 14 0 0 1 14-14z" fill="#fff"/>
+  <path d="M152 44v26a14 14 0 0 0 14 14h26z" fill="#dee2e6"/>
+  <rect x="84" y="104" width="88" height="12" rx="6" fill="#ced4da"/>
+  <rect x="84" y="128" width="88" height="20" rx="10" fill="#2f6250"/>
+  <rect x="84" y="160" width="40" height="12" rx="6" fill="#ced4da"/>
+  <rect x="132" y="158" width="40" height="16" rx="8" fill="#2f6250"/>
+  <rect x="84" y="184" width="64" height="12" rx="6" fill="#ced4da"/>
+</svg>

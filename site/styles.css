@@ -119,3 +119,8 @@ footer{background:var(--bg-subtle);border-top:1px solid var(--border);padding:32
 footer p{margin:0 0 .6em}
 .muted{color:var(--muted)}
 .grid>*,.hero .wrap>*,.ba>*,.dl>*{min-width:0}
+
+/* Icône du logiciel devant son nom. */
+.titre-app { display: flex; align-items: center; gap: 16px; }
+.titre-app img { width: 64px; height: 64px; flex: none; border-radius: 14px; }
+@media (max-width: 480px) { .titre-app img { width: 48px; height: 48px; border-radius: 11px; } }

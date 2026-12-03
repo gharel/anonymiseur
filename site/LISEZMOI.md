@@ -9,7 +9,8 @@ Déploiement : `.github/workflows/pages.yml` (push sur `main` touchant `site/**`
 | Fichier | Origine |
 |---|---|
 | `fonts/georama-*.woff2` | `design-skazy/assets/fonts/` (400, 600, 700, 800) |
-| `img/logo-color.png`, `img/logo-white-color.png`, `img/icon-256.png` | `assets/charte/` |
+| `img/logo-color.png`, `img/logo-white-color.png` | `assets/charte/` |
+| `img/icon-256.png` (icône du logiciel) | `tools/make_icon.py` (`assets/logo/`) |
 | `img/LICENSE-lucide.txt` | `assets/charte/icons/LICENSE` (ISC) |
 | icônes | Lucide 0.460.0 (`assets/charte/icons/*.svg`), intégrées en sprite SVG dans `index.html` |
 | `captures/*.png` | `app/tests/snapshots/<nom>_1280x800.png` et `<nom>_sombre_1280x800.png` (affichée si le système est en mode sombre), réduites à 128 couleurs |

@@ -7929,7 +7929,11 @@ fn mes_cles_echeance_ouvrir_detruire_et_rappel() {
     h.get_by_label(&format!("Détruire la clé {expired_name}"))
         .click();
     h.run();
-    assert!(has_text(&h, anonymiseur::ui::app::KEY_DESTROY_TITLE));
+    assert!(
+        has_text(&h, anonymiseur::ui::app::KEY_DESTROY_TITLE),
+        "{}",
+        all_texts(&h).join("\n")
+    );
     h.run();
     assert!(h.get_by_label("Conserver la clé").is_focused());
     shot(&mut h, "mes_cles_confirmation");

@@ -80,6 +80,18 @@ jobs:
         env:
           # Un instantané non accepté doit faire échouer, pas créer un .snap.new silencieux.
           INSTA_UPDATE: no
+      # Écarts d'images des écrans (données fictives) : seulement en cas d'échec, pour
+      # voir ce qui diffère sans pouvoir reproduire la machine.
+      - name: Écarts d'images en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ecarts-ecrans-${{ matrix.os }}
+          path: |
+            app/tests/snapshots/*.diff.png
+            app/tests/snapshots/*.new.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Arbre de travail propre
         shell: bash
         run: |

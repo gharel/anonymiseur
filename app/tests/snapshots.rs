@@ -117,6 +117,13 @@ const FICHIERS: [&str; 4] = [
     "courrier-scanne.pdf",
 ];
 
+/// Images que `Harness::run` peut dessiner avant de juger l'écran stable
+/// (4 par défaut). Les images de l'interface sont décodées en arrière-plan
+/// (`egui_extras`) : sur un exécuteur lent (macOS de la CI), il faut parfois
+/// 6 images. Une boucle de rafraîchissement sans fin dépasserait toujours ce
+/// plafond et ferait encore échouer le test.
+const MAX_STEPS: u64 = 16;
+
 fn app(width: f32, height: f32, setup: impl FnOnce(&mut AnonApp)) -> Harness<'static, AnonApp> {
     app_with(width, height, NullPlatform::default(), setup)
 }
@@ -131,6 +138,7 @@ fn app_with(
     Harness::builder()
         .with_size([width, height])
         .with_pixels_per_point(1.0)
+        .with_max_steps(MAX_STEPS)
         .build_eframe(move |cc| {
             let mut app = AnonApp::with_engine(&cc.egui_ctx, Box::new(platform), engine, ia);
             setup(&mut app);
@@ -335,6 +343,7 @@ fn gallery_in(choice: ThemeChoice, name: &str) {
     let mut harness = Harness::builder()
         .with_size([1280.0, 2700.0])
         .with_pixels_per_point(1.0)
+        .with_max_steps(MAX_STEPS)
         .build_ui_state(
             move |ui, (ready, st): &mut (bool, GalleryState)| {
                 // Polices et thème installés avant la première mise en page.
@@ -3293,6 +3302,7 @@ fn express_window<S: 'static>(
     let mut h = Harness::builder()
         .with_size([size[0] + 16.0, size[1] + 16.0])
         .with_pixels_per_point(1.0)
+        .with_max_steps(MAX_STEPS)
         .build_ui_state(
             move |ui, (ready, st): &mut (bool, S)| {
                 if !*ready {

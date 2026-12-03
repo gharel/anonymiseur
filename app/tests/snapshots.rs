@@ -7835,6 +7835,14 @@ fn sealed_key(dir: &std::path::Path, name: &str, keep_until: Option<&str>) -> Pa
     path
 }
 
+/// Date de modification fixe (secondes depuis 1970) : « Mes clés » trie par date,
+/// et des fichiers écrits coup sur coup peuvent avoir la même, selon la machine.
+fn set_modified(path: &std::path::Path, secs: u64) {
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+        .unwrap();
+}
+
 /// Retient la phrase de la clé `path` dans le trousseau (en mémoire) de l'application.
 fn remember_key(app: &AnonApp, path: &std::path::Path) {
     let id = anon_vault::keychain::key_id(&std::fs::read(path).unwrap()).unwrap();
@@ -7864,6 +7872,10 @@ fn mes_cles_echeance_ouvrir_detruire_et_rappel() {
         "dossier-03-03-2025-10h30.anonmap",
         Some("2025-09-03"),
     );
+    // Ordre de la liste, la plus récente d'abord : cachée, valide, échue.
+    set_modified(&expired, 1_794_800_000);
+    set_modified(&valid, 1_794_803_600);
+    set_modified(&hidden, 1_794_807_200);
     let platform = NullPlatform {
         keys: Some(keys.clone()),
         ..NullPlatform::default()

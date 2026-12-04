@@ -4,6 +4,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+## [2.4.0] - 2026-12-04
+
 ### Ajouté
 - **Confirmer dans la vue tableau** : chaque ligne à décider a un bouton « Confirmer » (réduit à une coche, avec le nom accessible « Confirmer » et la valeur, dans une fenêtre étroite) qui garde le choix tel qu'il est, masquée ou visible : la valeur est tranchée comme par « Masquer » ou « Laisser visible » dans la file du document, quitte « À décider » (compteur, filtre d'état, fond jaune) et n'est plus proposée par « Suivante à décider ». Sa place est prise sur la colonne Extrait : la valeur garde sa largeur. « Confirmer les choix affichés », dans la barre d'outils du tableau, confirme d'un coup toutes les lignes affichées encore à décider (après recherche et filtres), en une seule décision annulable depuis la notification (« 3 choix confirmés. », « Annuler ») ou par Ctrl+Z. Trop étroite pour tout tenir sur une rangée, la barre passe ses boutons sous la recherche.
 - **Compteur et flèches de la recherche dans le document** : à côté du champ « Rechercher », « 3 sur 12 » (ou « Aucun résultat »), et deux flèches « Résultat précédent » et « Résultat suivant » (infobulle et nom accessible). Entrée passe au résultat suivant, Maj+Entrée au précédent, en boucle, et l'écran y défile. Même chose dans l'aperçu « Ce que l'IA verra ». Les résultats ne sont recomptés que si le texte cherché, le document ou son texte changent ; le compteur est lu à chaque image sans recompter.

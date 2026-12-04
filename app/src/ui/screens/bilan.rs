@@ -381,25 +381,67 @@ fn rows_table(ui: &mut Ui, rows: &ClueRows, index: usize) {
     });
 }
 
-/// Liste des changements d'une correction : « valeur → nouvelle forme ».
+/// Liste des changements d'une correction : tous, « valeur → nouvelle forme »,
+/// sous un petit sous-titre par type d'indice. Au-delà de 20 lignes, chaque
+/// type se répartit sur deux colonnes si la largeur le permet (une seule à la
+/// largeur minimale de la fenêtre).
 fn changes_list(ui: &mut Ui, list: &ChangeList, index: usize) {
     let p = palette();
     ui.indent(("changements", index), |ui| {
         ui.spacing_mut().item_spacing.y = p.space(1);
-        for (from, to) in &list.shown {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!("{from} → {to}"))
-                        .font(font(Weight::Regular, p.text_sm))
-                        .color(p.text),
-                )
-                .truncate(),
+        let gap = CHANGES_GAP;
+        let columns = bilan::change_columns(list.lines(), ui.available_width(), gap);
+        for (g, group) in list.groups.iter().enumerate() {
+            if g > 0 {
+                ui.add_space(p.space(2));
+            }
+            ui.label(
+                RichText::new(&group.label)
+                    .font(font(Weight::Semibold, p.text_xs))
+                    .color(p.text_secondary),
             );
-        }
-        if list.hidden() > 0 {
-            caption(ui, &bilan::more_changes_line(list.hidden()));
+            if columns < 2 {
+                for change in &group.changes {
+                    change_line(ui, change);
+                }
+                continue;
+            }
+            let first = bilan::first_column_len(group.changes.len(), columns);
+            let w = ((ui.available_width() - gap) / 2.0).max(0.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                let parts = [
+                    group.changes.get(..first).unwrap_or_default(),
+                    group.changes.get(first..).unwrap_or_default(),
+                ];
+                for part in parts {
+                    ui.vertical(|ui| {
+                        ui.set_width(w);
+                        ui.spacing_mut().item_spacing.y = p.space(1);
+                        for change in part {
+                            change_line(ui, change);
+                        }
+                    });
+                }
+            });
         }
     });
+}
+
+/// Écart entre les deux colonnes de la liste des changements.
+const CHANGES_GAP: f32 = 24.0;
+
+/// Une ligne de la liste des changements : « valeur → nouvelle forme ».
+fn change_line(ui: &mut Ui, (from, to): &(String, String)) {
+    let p = palette();
+    ui.add(
+        egui::Label::new(
+            RichText::new(format!("{from} → {to}"))
+                .font(font(Weight::Regular, p.text_sm))
+                .color(p.text),
+        )
+        .truncate(),
+    );
 }
 
 /// Menu « Autre » : les autres corrections du sujet.

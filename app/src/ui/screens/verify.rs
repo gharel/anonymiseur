@@ -1,16 +1,18 @@
-//! Étape « Vérifier » : analyse en cours, dossier vide, et « Vue tableau » :
-//! le tableau de la V1 (tri, filtres, traitements en masse), les images avec
-//! leurs zones masquées, la liste « toujours masquer ». La vue principale, dans
-//! le document, est dans `review`. Chaque décision passe par l'état, qui la
-//! rend annulable (Ctrl+Z).
+//! Étape « Vérifier » : analyse en cours, dossier vide, barre des vues
+//! (« Document | Tableau », la même dans les deux vues), et la vue tableau :
+//! toutes les valeurs (tri, filtres, traitements en masse, « Confirmer »), les
+//! images avec leurs zones masquées, la liste « toujours masquer ». La vue
+//! dans le document est dans `review`. Chaque décision passe par l'état, qui
+//! la rend annulable (Ctrl+Z).
 
 use super::images::images_card;
-use super::{busy_card, card_title, control_row, empty_state};
+use super::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, THREE_COLUMNS_MIN_W};
+use super::{busy_card, card_title, control_row, empty_state, truncated_text};
 use crate::ui::app::{Effect, OPEN_LIBRARY, SEARCH_FIELD};
 use crate::ui::runner::Shared;
 use crate::ui::service::Rejected;
 use crate::ui::shortcuts::{self, with_shortcut};
-use crate::ui::state::anonymize::{AnonymizeState, Busy, SortKey, StateFilter, needs_confirmation};
+use crate::ui::state::anonymize::{AnonymizeState, Busy, SortKey, StateFilter};
 use crate::ui::state::generalize::rule_label;
 use crate::ui::state::review::{VerifyMode, presence};
 use crate::ui::state::toasts::count_label;
@@ -18,13 +20,110 @@ use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
 use crate::ui::widgets::badge::{FAMILIES, family_label, family_tint};
 use crate::ui::widgets::button::{icon_button, more_button_tip};
 use crate::ui::widgets::field::tag_font;
-use crate::ui::widgets::nav::filter_chip;
+use crate::ui::widgets::nav::{filter_chip, segmented};
 use crate::ui::widgets::{
     Badge, Banner, Card, CheckState, Checkbox, Column, DataTable, Icon, PillButton, RowTone,
     Select, TextField, body, caption, muted,
 };
 use anon_core::{EntityKind, Session};
-use egui::{RichText, Sense, Ui};
+use egui::{Align, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, vec2};
+
+/// Hauteur de la barre des vues, en haut de l'étape Vérifier.
+pub const VIEW_BAR_H: f32 = 56.0;
+/// Sélecteur des vues : nom pour les lecteurs d'écran, choix, infobulle.
+pub const VIEW_GROUP: &str = "Vue de la vérification";
+pub const DOCUMENT_VIEW: &str = "Document";
+pub const TABLE_VIEW: &str = "Tableau";
+pub const VIEW_HINT: &str = "Document : le texte surligné et la file « À décider ». Tableau : \
+toutes les valeurs du dossier, avec tri, filtres et traitements en masse.";
+/// Consigne de la vue tableau, à droite du sélecteur.
+pub const TABLE_INSTRUCTION: &str =
+    "Toutes les valeurs du dossier : tri, filtres, traitements en masse.";
+/// Bouton de la barre d'outils du tableau : la valeur suivante à décider.
+pub const NEXT_PENDING: &str = "Suivante à décider";
+/// Bouton d'une ligne à décider : garder le choix tel quel.
+pub const CONFIRM: &str = "Confirmer";
+/// Bouton de la barre d'outils : confirmer toutes les lignes affichées à décider.
+pub const CONFIRM_SHOWN: &str = "Confirmer les choix affichés";
+
+/// Nom accessible du bouton « Confirmer » de la ligne `value`.
+pub fn confirm_label(value: &str) -> String {
+    format!("{CONFIRM} {value}")
+}
+
+/// Infobulle du bouton « Confirmer » : ce qui sera gardé.
+fn confirm_hint(masked: bool) -> &'static str {
+    if masked {
+        "Garder ce choix : la valeur reste masquée et quitte « À décider »"
+    } else {
+        "Garder ce choix : la valeur reste visible et quitte « À décider »"
+    }
+}
+
+/// Notification après « Confirmer les choix affichés ».
+pub fn confirmed_notice(n: usize) -> String {
+    format!("{}.", count_label(n, "choix confirmé", "choix confirmés"))
+}
+
+/// Vrai si l'étape Vérifier montre ses vues (document ou tableau) : une
+/// analyse est faite et rien n'est en cours.
+pub fn has_views(st: &AnonymizeState) -> bool {
+    st.analysis.is_some() && st.busy.is_none()
+}
+
+/// Barre du haut de l'étape Vérifier, la même dans les deux vues : le
+/// sélecteur « Document | Tableau » (le choix est retenu dans les
+/// préférences) et la consigne de la vue affichée.
+pub fn view_bar(ui: &mut Ui, st: &mut AnonymizeState) {
+    let p = palette();
+    let full = ui.available_rect_before_wrap();
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), VIEW_BAR_H));
+    ui.painter().rect_filled(bar, 0.0, p.surface);
+    ui.painter().line_segment(
+        [bar.left_bottom(), bar.right_bottom()],
+        Stroke::new(1.0, p.border),
+    );
+    let inner = bar.shrink2(vec2(p.space(6), 0.0));
+    ui.scope_builder(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(Layout::left_to_right(Align::Center)),
+        |ui| {
+            ui.set_clip_rect(inner.intersect(ui.clip_rect()));
+            ui.spacing_mut().item_spacing.x = p.space(4);
+            let mut mode = st.review.mode;
+            let r = segmented(
+                ui,
+                VIEW_GROUP,
+                &mut mode,
+                &[
+                    (VerifyMode::Document, DOCUMENT_VIEW),
+                    (VerifyMode::Table, TABLE_VIEW),
+                ],
+            )
+            .on_hover_text(VIEW_HINT);
+            if r.changed() {
+                st.choose_mode(mode);
+                ui.ctx().request_repaint();
+            }
+            let instruction = match st.review.mode {
+                VerifyMode::Table => TABLE_INSTRUCTION,
+                VerifyMode::Document if bar.width() >= THREE_COLUMNS_MIN_W => INSTRUCTION_RIGHT,
+                VerifyMode::Document => INSTRUCTION_ABOVE,
+            };
+            let w = ui.available_width().max(0.0);
+            truncated_text(
+                ui,
+                w,
+                18.0,
+                RichText::new(instruction)
+                    .font(font(Weight::Regular, p.text_sm))
+                    .color(p.text_secondary),
+            );
+        },
+    );
+    ui.advance_cursor_after_rect(bar);
+}
 
 /// Identifiant du tableau de vérification.
 pub const TABLE_ID: &str = "detections";
@@ -77,28 +176,11 @@ pub fn show(
         }
         return;
     }
-    // Un seul message : les fichiers non pris en compte, s'il y en a.
+    // Un seul message : les fichiers non pris en compte, s'il y en a. Le
+    // choix de la vue et la consigne sont dans la barre des vues, au-dessus.
     if rejected_banner(ui, &st.rejected) {
         st.dismiss_rejected();
     }
-    control_row(ui, CONTROL_SM, |ui| {
-        ui.spacing_mut().item_spacing.x = palette().space(3);
-        if ui
-            .add(
-                PillButton::secondary("Vue document")
-                    .icon(Icon::FileText)
-                    .small(),
-            )
-            .on_hover_text("Revenir au texte surligné et à la file « À décider »")
-            .clicked()
-        {
-            st.review.mode = VerifyMode::Document;
-        }
-        muted(
-            ui,
-            "Toutes les valeurs du dossier : tri, filtres, traitements en masse.",
-        );
-    });
     table_card(ui, st, session, view_h, fx);
     images_card(ui, st);
     always_card(ui, st, fx);
@@ -358,8 +440,17 @@ enum Col {
     More,
 }
 
-/// Largeur à partir de laquelle le tableau montre la colonne Extrait.
+/// Largeur à partir de laquelle le tableau montre les colonnes Extrait et
+/// Nombre, et le libellé du bouton « Confirmer » des lignes à décider.
 const WIDE_TABLE: f32 = 960.0;
+/// Colonne des actions d'une ligne : le bouton « … » seul (32 px) et les
+/// marges de la cellule (12 px de chaque côté), sans quoi il est rogné.
+const MORE_COL_W: f32 = CONTROL_SM + 24.0;
+/// Part de la colonne Extrait dans la largeur restante (Valeur : 1).
+const EXCERPT_SHARE: f32 = 1.2;
+/// La même quand la colonne des actions s'élargit pour « Confirmer » : la
+/// place est prise sur l'extrait, la valeur garde à peu près sa largeur.
+const EXCERPT_SHARE_WITH_CONFIRM: f32 = 0.6;
 
 /// « 3 fois ».
 fn times(n: usize) -> String {
@@ -376,7 +467,7 @@ fn table_card(
     let p = palette();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
-        review_toolbar(ui, st, session);
+        let toolbar = review_toolbar(ui, st, session, fx);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
             let all = st.family_filter.is_empty();
@@ -397,18 +488,47 @@ fn table_card(
         });
         state_filters(ui, st);
 
-        // Fenêtre étroite : sans la colonne Extrait (l'extrait reste en
-        // infobulle de la valeur), pour que la valeur reste lisible.
+        // Fenêtre étroite : sans les colonnes Extrait et Nombre (l'extrait et
+        // le nombre restent en infobulle de la valeur), pour que la valeur
+        // reste lisible, et « Confirmer » réduit à son icône.
         let wide = ui.available_width() >= WIDE_TABLE;
+        let visible = st.visible();
+        // Des lignes affichées attendent une décision : la colonne des
+        // actions s'élargit pour leur bouton « Confirmer ».
+        let confirm_button = || {
+            let b = PillButton::secondary(CONFIRM).small();
+            if wide {
+                b
+            } else {
+                // Icône seule : le nom accessible sert aussi d'infobulle.
+                b.icon(Icon::Check).icon_only(true)
+            }
+        };
+        let confirm_w = visible
+            .iter()
+            .any(|id| st.is_undecided(*id))
+            .then(|| confirm_button().natural_width(ui) + p.space(2));
         let mut cols = vec![
             (Col::Kind, Column::fixed("Type", 190.0).sortable()),
             (Col::Value, Column::fill("Valeur", 1.0).sortable()),
         ];
         if wide {
-            cols.push((Col::Excerpt, Column::fill("Extrait", 1.2)));
+            cols.extend([
+                (
+                    Col::Excerpt,
+                    Column::fill(
+                        "Extrait",
+                        if confirm_w.is_some() {
+                            EXCERPT_SHARE_WITH_CONFIRM
+                        } else {
+                            EXCERPT_SHARE
+                        },
+                    ),
+                ),
+                (Col::Count, Column::fixed("Nombre", 92.0).right().sortable()),
+            ]);
         }
         cols.extend([
-            (Col::Count, Column::fixed("Nombre", 92.0).right().sortable()),
             (
                 Col::Case,
                 Column::fixed("Respecter la casse", 176.0).hint(
@@ -417,7 +537,10 @@ fn table_card(
                 ),
             ),
             (Col::Replacement, Column::fixed("Remplacée par", 176.0)),
-            (Col::More, Column::fixed("", 44.0)),
+            (
+                Col::More,
+                Column::fixed("", MORE_COL_W + confirm_w.unwrap_or(0.0)),
+            ),
         ]);
         let columns: Vec<Column> = cols.iter().map(|(_, c)| *c).collect();
         let col_of = |i: usize| cols.get(i).map(|(c, _)| *c);
@@ -430,10 +553,22 @@ fn table_card(
             };
             index_of(col).map(|i| (i, s.ascending))
         });
-        let jump = std::mem::take(&mut st.jump)
-            .then_some(st.focus_row)
-            .flatten();
-        let visible = st.visible();
+        // Défilement et focus clavier vers la ligne mise en avant. Pendant
+        // l'image d'un clic (« Suivante à décider »), egui rendrait aussitôt
+        // le focus donné à la case de la ligne (clic hors de la case) : ils
+        // attendent l'image suivante. La mise en avant, elle, ne dépend pas
+        // du focus : elle suit `focus_value` jusqu'au prochain clic ailleurs.
+        let clicking = ui.input(|i| i.pointer.any_click());
+        let jump = if st.jump && !clicking {
+            st.jump = false;
+            st.focus_index(&visible)
+        } else {
+            None
+        };
+        if st.jump {
+            ui.ctx().request_repaint();
+        }
+        let highlight = st.focus_index(&visible);
         let (checked, total) = st.header_state();
         let header = if checked == 0 {
             CheckState::Unchecked
@@ -446,19 +581,22 @@ fn table_card(
         let mut case_change: Option<(usize, bool)> = None;
         let mut never: Option<usize> = None;
         let mut general_change: Option<(usize, bool)> = None;
+        let mut confirmed: Option<usize> = None;
         let out = {
             let row_of = |i: usize| visible.get(i).and_then(|id| st.candidate(*id));
+            let undecided = |i: usize| visible.get(i).is_some_and(|id| st.is_undecided(*id));
             DataTable::new(TABLE_ID, &columns)
                 .checkable(header)
                 .sorted(sorted)
                 .focus_row(jump)
-                .max_height(table_height(view_h))
+                .highlight(highlight)
+                .max_height(table_height(view_h - toolbar.extra_h))
                 .show(
                     ui,
                     visible.len(),
                     |i| row_of(i).is_some_and(|c| c.selected),
                     |i| {
-                        if row_of(i).is_some_and(needs_confirmation) {
+                        if undecided(i) {
                             RowTone::Attention
                         } else {
                             RowTone::Normal
@@ -485,7 +623,8 @@ fn table_card(
                                 }
                             }
                             Col::Value => {
-                                if needs_confirmation(c) {
+                                let pending = undecided(i);
+                                if pending {
                                     Icon::TriangleAlert.show(ui, p.data.ink, 16.0);
                                 }
                                 let mut text = RichText::new(&c.value)
@@ -496,7 +635,7 @@ fn table_card(
                                 }
                                 let r = ui.add(egui::Label::new(text).truncate());
                                 let mut tip = c.value.clone();
-                                if needs_confirmation(c) {
+                                if pending {
                                     tip.push_str(
                                         "\nValeur courte ou incertaine : vérifiez-la avant de continuer.",
                                     );
@@ -509,6 +648,9 @@ fn table_card(
                                 }
                                 if !wide && !c.context.is_empty() {
                                     tip.push_str(&format!("\nExtrait : {}", c.context));
+                                }
+                                if !wide {
+                                    tip.push_str(&format!("\nNombre : {}", count_text(c)));
                                 }
                                 r.on_hover_text(tip);
                             }
@@ -524,12 +666,7 @@ fn table_card(
                                 .on_hover_text(c.context.as_str());
                             }
                             Col::Count => {
-                                // Valeur lue seulement dans une image : le fichier.
-                                if c.occurrences == 0 {
-                                    body(ui, &presence(c));
-                                } else {
-                                    body(ui, &times(c.occurrences));
-                                }
+                                body(ui, &count_text(c));
                             }
                             Col::Case => {
                                 let label = format!("Respecter la casse de {}", c.value);
@@ -588,6 +725,25 @@ fn table_card(
                                 }
                             }
                             Col::More => {
+                                ui.spacing_mut().item_spacing.x = p.space(2);
+                                if let Some(w) = confirm_w {
+                                    if undecided(i) {
+                                        let label = confirm_label(&c.value);
+                                        let mut r = ui.add(
+                                            confirm_button().accessible_label(&label),
+                                        );
+                                        if wide {
+                                            r = r.on_hover_text(confirm_hint(c.selected));
+                                        }
+                                        if r.clicked() {
+                                            confirmed = Some(c.id);
+                                        }
+                                    } else {
+                                        // « … » reste aligné d'une ligne à l'autre
+                                        // (`w` compte déjà l'écart après le bouton).
+                                        ui.add_space(w);
+                                    }
+                                }
                                 let label = format!("Plus d'actions : {}", c.value);
                                 let more = more_button_tip(
                                     ui,
@@ -643,6 +799,14 @@ fn table_card(
         }
         if let Some((id, on)) = general_change {
             st.set_generalized(id, on, session);
+        }
+        if let Some(id) = confirmed {
+            st.confirm(id, session);
+        }
+        // La mise en avant dure jusqu'au prochain clic ailleurs que dans sa
+        // ligne (le clic sur « Suivante à décider » la pose).
+        if clicking && !toolbar.jumped && !out.highlight_clicked {
+            st.focus_value = None;
         }
         if visible.is_empty() {
             let filtered = !st.search.trim().is_empty()
@@ -739,28 +903,126 @@ fn state_filters(ui: &mut Ui, st: &mut AnonymizeState) {
     });
 }
 
-/// Recherche, valeur suivante à confirmer, cocher ou décocher les lignes affichées.
-fn review_toolbar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
+/// Ce que la barre d'outils du tableau a fait à cette image.
+struct Toolbar {
+    /// « Suivante à décider » a été cliqué : la mise en avant vient d'être posée.
+    jumped: bool,
+    /// Hauteur ajoutée quand les boutons passent sous la recherche.
+    extra_h: f32,
+}
+
+/// Boutons de la barre d'outils, de droite à gauche : « Suivante à décider »,
+/// « Confirmer les choix affichés », puis les traitements en masse.
+struct ToolbarButtons<'a> {
+    next: Option<PillButton<'a>>,
+    confirm: Option<PillButton<'a>>,
+    uncheck: PillButton<'a>,
+    check: PillButton<'a>,
+}
+
+impl ToolbarButtons<'_> {
+    fn width(&self, ui: &Ui, gap: f32) -> f32 {
+        let optional =
+            |b: &Option<PillButton<'_>>| b.as_ref().map_or(0.0, |b| b.natural_width(ui) + gap);
+        optional(&self.next)
+            + optional(&self.confirm)
+            + self.uncheck.natural_width(ui)
+            + gap
+            + self.check.natural_width(ui)
+    }
+
+    /// Dessine les boutons (disposition de droite à gauche) ; vrai si
+    /// « Suivante à décider » a été cliqué.
+    fn show(
+        self,
+        ui: &mut Ui,
+        st: &mut AnonymizeState,
+        session: &Session,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
+        let mut jumped = false;
+        if let Some(b) = self.next
+            && ui
+                .add(b)
+                .on_hover_text(
+                    "Montre la prochaine valeur courte ou incertaine, surlignée en jaune",
+                )
+                .clicked()
+        {
+            jumped = st.focus_next_pending().is_some();
+        }
+        if let Some(b) = self.confirm
+            && ui
+                .add(b)
+                .on_hover_text(
+                    "Garde le choix de chaque ligne affichée encore à décider (masquée ou \
+visible) : elles quittent « À décider »",
+                )
+                .clicked()
+        {
+            let n = st.confirm_visible();
+            if n > 0 {
+                fx.push(Effect::UndoableNotice(confirmed_notice(n)));
+            }
+        }
+        // Le résumé (« 42 valeurs masquées sur 57 ») est le message de la
+        // barre d'action : il n'est pas répété ici.
+        if ui
+            .add(self.uncheck)
+            .on_hover_text(
+                "Laisse visibles les lignes affichées (après recherche et filtre) : elles \
+partiront en clair",
+            )
+            .clicked()
+        {
+            st.ask_keep_all_visible(session);
+        }
+        if ui
+            .add(self.check)
+            .on_hover_text("Masque les lignes affichées (après recherche et filtre)")
+            .clicked()
+        {
+            st.set_all_visible(true, session);
+        }
+        jumped
+    }
+}
+
+/// Recherche, valeur suivante à décider, confirmer, masquer ou laisser
+/// visibles les lignes affichées. Trop étroite pour tout tenir sur une
+/// rangée, la barre passe ses boutons sous la recherche.
+fn review_toolbar(
+    ui: &mut Ui,
+    st: &mut AnonymizeState,
+    session: &Session,
+    fx: &mut Vec<Effect>,
+) -> Toolbar {
     let p = palette();
-    let next = (st.pending_confirmations() > 0).then(|| {
-        PillButton::secondary("Suivante à décider")
-            .icon(Icon::ArrowDown)
-            .small()
-    });
-    let uncheck = PillButton::ghost(KEEP_ALL).small();
-    let check = PillButton::ghost(MASK_ALL).small();
+    let buttons = ToolbarButtons {
+        next: (st.pending_confirmations() > 0).then(|| {
+            PillButton::secondary(NEXT_PENDING)
+                .icon(Icon::ArrowDown)
+                .small()
+        }),
+        confirm: (st.visible_undecided() > 0).then(|| PillButton::ghost(CONFIRM_SHOWN).small()),
+        uncheck: PillButton::ghost(KEEP_ALL).small(),
+        check: PillButton::ghost(MASK_ALL).small(),
+    };
+    let gap = p.space(3);
+    let small_gap = p.space(2);
+    // La recherche prend la place que laissent les boutons de droite.
+    let room = ui.available_width() - buttons.width(ui, small_gap) - 2.0 * gap - CONTROL_SM;
+    let one_row = room >= SEARCH_MIN_W;
+    let mut buttons = Some(buttons);
+    let mut jumped = false;
     control_row(ui, CONTROL_MD, |ui| {
-        let gap = p.space(3);
         ui.spacing_mut().item_spacing.x = gap;
-        // La recherche prend la place que laissent les boutons de droite.
-        let right = next
-            .as_ref()
-            .map_or(0.0, |b| b.natural_width(ui) + p.space(2))
-            + uncheck.natural_width(ui)
-            + p.space(2)
-            + check.natural_width(ui);
-        let w = (ui.available_width() - right - 2.0 * gap - CONTROL_SM)
-            .clamp(SEARCH_MIN_W, SEARCH_MAX_W);
+        let w = if one_row {
+            room
+        } else {
+            ui.available_width() - gap - CONTROL_SM
+        }
+        .clamp(SEARCH_MIN_W, SEARCH_MAX_W);
         TextField::new("Rechercher dans le tableau", &mut st.search)
             .placeholder("Rechercher une valeur ou un extrait")
             .id_salt(SEARCH_FIELD)
@@ -773,40 +1035,34 @@ fn review_toolbar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) {
         {
             st.search.clear();
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = p.space(2);
-            if let Some(b) = next
-                && ui
-                    .add(b)
-                    .on_hover_text(
-                        "Montre la prochaine valeur courte ou incertaine, surlignée en jaune",
-                    )
-                    .clicked()
-            {
-                st.focus_next_pending();
-                st.jump = true;
-            }
-            // Le résumé (« 42 valeurs masquées sur 57 ») est le message de la
-            // barre d'action : il n'est pas répété ici.
-            if ui
-                .add(uncheck)
-                .on_hover_text(
-                    "Laisse visibles les lignes affichées (après recherche et filtre) : elles \
-partiront en clair",
-                )
-                .clicked()
-            {
-                st.ask_keep_all_visible(session);
-            }
-            if ui
-                .add(check)
-                .on_hover_text("Masque les lignes affichées (après recherche et filtre)")
-                .clicked()
-            {
-                st.set_all_visible(true, session);
-            }
-        });
+        if one_row && let Some(b) = buttons.take() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = small_gap;
+                jumped = b.show(ui, st, session, fx);
+            });
+        }
     });
+    let mut extra_h = 0.0;
+    if let Some(b) = buttons {
+        control_row(ui, CONTROL_SM, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = small_gap;
+                jumped = b.show(ui, st, session, fx);
+            });
+        });
+        extra_h = CONTROL_SM + ui.spacing().item_spacing.y;
+    }
+    Toolbar { jumped, extra_h }
+}
+
+/// Nombre d'occurrences d'une valeur ; valeur lue seulement dans une image :
+/// le fichier.
+fn count_text(c: &anon_engine::Candidate) -> String {
+    if c.occurrences == 0 {
+        presence(c)
+    } else {
+        times(c.occurrences)
+    }
 }
 
 /// Largeur du champ de recherche du tableau, au moins et au plus.

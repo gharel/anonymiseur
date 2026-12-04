@@ -32,6 +32,9 @@ pub enum Action {
     Fix,
     /// Toutes les corrections proposées (« Tout corriger »).
     FixAll,
+    /// Lignes affichées à décider, confirmées telles quelles (« Confirmer les
+    /// choix affichés » de la vue tableau).
+    ConfirmAll,
 }
 
 impl Action {
@@ -54,6 +57,7 @@ impl Action {
             Action::AlwaysMask => "texte toujours masqué",
             Action::Fix => "correction appliquée",
             Action::FixAll => "corrections appliquées",
+            Action::ConfirmAll => "choix confirmés",
         }
     }
 }
@@ -241,6 +245,7 @@ mod tests {
             Action::AlwaysMask,
             Action::Fix,
             Action::FixAll,
+            Action::ConfirmAll,
         ] {
             assert!(!a.label().is_empty());
         }

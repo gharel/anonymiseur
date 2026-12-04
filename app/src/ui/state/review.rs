@@ -102,14 +102,26 @@ pub fn unverified_line(masked: usize, visible: &[String]) -> Option<String> {
     Some(format!("{head} : {tail}."))
 }
 
-/// Vue de l'étape Vérifier.
+/// Vue de l'étape Vérifier, choisie par le sélecteur « Document | Tableau » et
+/// retenue dans les préférences. Le tableau à la première ouverture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum VerifyMode {
-    /// Texte surligné et file « À décider » (vue principale).
-    #[default]
+    /// Texte surligné et file « À décider ».
     Document,
-    /// Tableau de la V1 : tri, filtres, traitements en masse.
+    /// Toutes les valeurs dans un tableau : tri, filtres, traitements en masse.
+    #[default]
     Table,
+}
+
+impl VerifyMode {
+    /// Vue retenue dans les préférences (`document_view`).
+    pub fn from_pref(document_view: bool) -> Self {
+        if document_view {
+            Self::Document
+        } else {
+            Self::Table
+        }
+    }
 }
 
 /// Bloc de texte tel qu'il partira : chaque valeur masquée remplacée par sa
@@ -179,9 +191,46 @@ pub struct Occurrence {
     pub start: usize,
 }
 
+/// Résultats de la recherche dans le document affiché, gardés tant que ni le
+/// texte cherché ni le texte du document ne changent : le compteur « 3 sur
+/// 12 » est lu à chaque image sans recompter.
+#[derive(Clone, PartialEq, Eq)]
+struct FindCache {
+    /// Texte cherché, sans accents ni majuscules.
+    needle: String,
+    doc: usize,
+    preview: bool,
+    /// Version du texte cherché : `Review::view_version` pour l'aperçu, dont
+    /// le texte suit les décisions ; `Review::text_version` pour le texte
+    /// d'origine, qui ne change qu'avec une nouvelle vue.
+    version: u64,
+    found: Vec<TextRange>,
+}
+
+/// Où en est la recherche dans le document : rang du résultat courant (à
+/// partir de 1) s'il y en a un, et nombre de résultats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FindStatus {
+    pub current: Option<usize>,
+    pub total: usize,
+}
+
+/// Compteur de la recherche : « 3 sur 12 », « 12 résultats » quand aucun n'est
+/// le résultat courant, « Aucun résultat ».
+pub fn find_label(status: FindStatus) -> String {
+    match (status.current, status.total) {
+        (_, 0) => "Aucun résultat".to_owned(),
+        (Some(i), n) => format!("{i} sur {n}"),
+        (None, n) => count_label(n, "résultat", "résultats"),
+    }
+}
+
 /// État de la vérification dans le document.
 pub struct Review {
     pub mode: VerifyMode,
+    /// Vue choisie par l'utilisateur à cette image (sélecteur « Document |
+    /// Tableau »), à retenir dans les préférences.
+    pub mode_chosen: Option<VerifyMode>,
     /// Document affiché : indice dans `Analysis::files`.
     pub doc: usize,
     /// Valeur courante de la file « À décider » (identifiant de candidat).
@@ -227,12 +276,21 @@ pub struct Review {
     pub visible_hint: usize,
     /// Candidats du document, dans l'ordre de leur première occurrence.
     order: Vec<usize>,
+    /// Change à chaque modification de la vue du document (nouvelle vue, état
+    /// d'une valeur, blocs recalculés) : le texte de l'aperçu a pu changer.
+    view_version: u64,
+    /// Change seulement quand la vue est reconstruite : le texte d'origine ne
+    /// change qu'avec elle.
+    text_version: u64,
+    /// Résultats de la dernière recherche.
+    find: Option<FindCache>,
 }
 
 impl Default for Review {
     fn default() -> Self {
         Self {
-            mode: VerifyMode::Document,
+            mode: VerifyMode::Table,
+            mode_chosen: None,
             doc: 0,
             current: None,
             cursor: None,
@@ -254,6 +312,9 @@ impl Default for Review {
             pending_blocks: Vec::new(),
             visible_hint: 0,
             order: Vec::new(),
+            view_version: 0,
+            text_version: 0,
+            find: None,
         }
     }
 }
@@ -385,6 +446,20 @@ fn next_match(found: &[TextRange], after: Option<TextRange>) -> Option<TextRange
     .copied()
 }
 
+/// Résultat qui précède `before` (en reprenant à la fin), le dernier sans
+/// `before`.
+fn previous_match(found: &[TextRange], before: Option<TextRange>) -> Option<TextRange> {
+    match before {
+        Some(b) => found
+            .iter()
+            .rev()
+            .find(|r| (r.block, r.start) < (b.block, b.start))
+            .or(found.last()),
+        None => found.last(),
+    }
+    .copied()
+}
+
 impl AnonymizeState {
     // --- Document affiché ----------------------------------------------------
 
@@ -436,6 +511,13 @@ impl AnonymizeState {
         Some(preview_block(&b.text, &b.spans, |id| {
             self.replacement_for(id)
         }))
+    }
+
+    /// Sélecteur « Document | Tableau » : change de vue ; le choix est retenu
+    /// dans les préférences (`mode_chosen`).
+    pub fn choose_mode(&mut self, mode: VerifyMode) {
+        self.review.mode = mode;
+        self.review.mode_chosen = Some(mode);
     }
 
     /// Active ou coupe l'aperçu « Ce que l'IA verra ». Pendant l'aperçu le
@@ -495,6 +577,7 @@ impl AnonymizeState {
                         })
                     })
                     .collect();
+                self.review.view_version = self.review.view_version.wrapping_add(1);
                 if let Some((_, view)) = self.review.view.as_mut() {
                     for s in view.blocks.iter_mut().flat_map(|b| b.spans.iter_mut()) {
                         if let Some(masked) = flags.get(&s.candidate) {
@@ -516,6 +599,8 @@ impl AnonymizeState {
                     .as_ref()
                     .and_then(|a| a.document(doc, session));
                 self.review.view = view.map(|v| (doc, v));
+                self.review.view_version = self.review.view_version.wrapping_add(1);
+                self.review.text_version = self.review.text_version.wrapping_add(1);
                 self.review.pending_blocks.clear();
                 self.review.order = self.reading_order();
             }
@@ -565,6 +650,7 @@ impl AnonymizeState {
             }
         }
         a.refresh_document(view, session, &now);
+        self.review.view_version = self.review.view_version.wrapping_add(1);
         later.sort_unstable();
         self.review.pending_blocks = later;
         if self.review.pending_blocks.is_empty() {
@@ -740,7 +826,9 @@ impl AnonymizeState {
 
     /// « Vérifier les 4 restantes », « Les vérifier » : la première valeur qui
     /// attend une décision devient la valeur courante, dans son document (le
-    /// premier de la liste qui en a), en vue document. Faux s'il n'y en a plus.
+    /// premier de la liste qui en a). La vue choisie est gardée : dans le
+    /// tableau, la ligne de cette valeur est mise en avant, comme par
+    /// « Suivante à décider ». Faux s'il n'y en a plus.
     pub fn review_first_undecided(&mut self, session: &Session) -> bool {
         let Some(doc) = self
             .review_documents()
@@ -750,16 +838,16 @@ impl AnonymizeState {
         else {
             return false;
         };
-        self.review.mode = VerifyMode::Document;
         self.select_document(doc);
         self.sync_review(session);
-        match self.queue().into_iter().find(|id| self.is_undecided(*id)) {
-            Some(id) => {
-                self.set_current(id);
-                true
-            }
-            None => false,
+        let Some(id) = self.queue().into_iter().find(|id| self.is_undecided(*id)) else {
+            return false;
+        };
+        self.set_current(id);
+        if self.review.mode == VerifyMode::Table {
+            self.show_row(id);
         }
+        true
     }
 
     /// Valeurs sans décision : combien resteront masquées, et celles qui
@@ -872,7 +960,7 @@ impl AnonymizeState {
     }
 
     /// Valeur suivante de la file qui attend une décision, après `id`.
-    fn advance_after(&mut self, id: usize) {
+    pub(super) fn advance_after(&mut self, id: usize) {
         let q = self.queue();
         let start = q.iter().position(|x| *x == id).map_or(0, |p| p + 1);
         let len = q.len();
@@ -1081,22 +1169,105 @@ impl AnonymizeState {
     /// résultat est alors `review.found`, en lecture seule, et `after` est une
     /// plage de ce même texte.
     pub fn find_next(&mut self, needle: &str, after: Option<TextRange>) -> Option<TextRange> {
-        if self.review.preview {
-            let texts: Vec<String> = self.preview_blocks().into_iter().map(|b| b.text).collect();
-            let found = find_matches(texts.iter().map(String::as_str), needle);
-            let next = next_match(&found, after)?;
-            self.review.found = Some(next);
-            self.review.reveal = Some(next);
-            return Some(next);
-        }
-        let found = find_matches(
-            self.document_view()?.blocks.iter().map(|b| b.text.as_str()),
-            needle,
-        );
-        let next = next_match(&found, after)?;
-        self.select_text(Some(next));
-        self.review.reveal = Some(next);
+        let next = next_match(self.find_results(needle), after)?;
+        self.show_find(next);
         Some(next)
+    }
+
+    /// Occurrence de `needle` qui précède `before`, en reprenant à la fin ;
+    /// comme [`AnonymizeState::find_next`], elle devient le résultat courant et
+    /// l'écran y défile.
+    pub fn find_previous(&mut self, needle: &str, before: Option<TextRange>) -> Option<TextRange> {
+        let previous = previous_match(self.find_results(needle), before)?;
+        self.show_find(previous);
+        Some(previous)
+    }
+
+    /// Entrée ou flèche du bas (`forward`), Maj+Entrée ou flèche du haut :
+    /// résultat suivant ou précédent du texte cherché, en boucle.
+    pub fn find_step(&mut self, forward: bool) -> Option<TextRange> {
+        let needle = self.review.search.clone();
+        let at = self.current_find();
+        if forward {
+            self.find_next(&needle, at)
+        } else {
+            self.find_previous(&needle, at)
+        }
+    }
+
+    /// Compteur de la recherche : rang du résultat courant et nombre de
+    /// résultats ; `None` sans texte cherché. Lu à chaque image : les
+    /// résultats ne sont recomptés que si le texte cherché ou celui du
+    /// document a changé.
+    pub fn find_status(&mut self) -> Option<FindStatus> {
+        let needle = self.review.search.clone();
+        if fold(&needle).text.trim().is_empty() {
+            return None;
+        }
+        let at = self.current_find();
+        let found = self.find_results(&needle);
+        let rank = at.and_then(|c| {
+            found
+                .binary_search_by(|r| (r.block, r.start, r.end).cmp(&(c.block, c.start, c.end)))
+                .ok()
+        });
+        Some(FindStatus {
+            current: rank.map(|i| i + 1),
+            total: found.len(),
+        })
+    }
+
+    /// Résultat montré : la sélection (texte d'origine) ou le passage trouvé
+    /// (aperçu, en lecture seule) ; l'écran y défile.
+    fn show_find(&mut self, r: TextRange) {
+        if self.review.preview {
+            self.review.found = Some(r);
+        } else {
+            self.select_text(Some(r));
+        }
+        self.review.reveal = Some(r);
+    }
+
+    /// Toutes les occurrences de `needle` dans le texte affiché (d'origine, ou
+    /// tel qu'il partira pendant l'aperçu), dans l'ordre du texte. Gardées
+    /// d'un appel à l'autre : recalculées seulement si le texte cherché, le
+    /// document, la vue ou le texte du document ont changé.
+    fn find_results(&mut self, needle: &str) -> &[TextRange] {
+        let folded = fold(needle).text.trim().to_owned();
+        let doc = self.review.doc;
+        let preview = self.review.preview;
+        let version = if preview {
+            self.review.view_version
+        } else {
+            self.review.text_version
+        };
+        let fresh = self.review.find.as_ref().is_some_and(|c| {
+            c.needle == folded && c.doc == doc && c.preview == preview && c.version == version
+        });
+        if !fresh {
+            let found = if folded.is_empty() {
+                Vec::new()
+            } else if preview {
+                let texts: Vec<String> =
+                    self.preview_blocks().into_iter().map(|b| b.text).collect();
+                find_matches(texts.iter().map(String::as_str), needle)
+            } else {
+                self.document_view()
+                    .map(|v| find_matches(v.blocks.iter().map(|b| b.text.as_str()), needle))
+                    .unwrap_or_default()
+            };
+            self.review.find = Some(FindCache {
+                needle: folded,
+                doc,
+                preview,
+                version,
+                found,
+            });
+        }
+        self.review
+            .find
+            .as_ref()
+            .map_or(&[], |c| c.found.as_slice())
     }
 
     /// Résultat courant de la recherche, dans la vue affichée : le passage
@@ -1136,13 +1307,14 @@ impl AnonymizeState {
         if still {
             return false;
         }
-        let texts: Vec<String> = self.preview_blocks().into_iter().map(|b| b.text).collect();
-        let found = find_matches(texts.iter().map(String::as_str), &self.review.search);
-        self.review.found = found
+        let search = self.review.search.clone();
+        let found = self.find_results(&search);
+        let next = found
             .iter()
             .find(|r| (r.block, r.start) >= (before.block, before.start))
             .or(found.first())
             .copied();
+        self.review.found = next;
         true
     }
 
@@ -1195,6 +1367,7 @@ mod tests {
         );
         assert_eq!(presence_in(0, &[]), "dans le dossier");
     }
+    use crate::ui::state::anonymize::StateFilter;
     use crate::ui::state::anonymize::tests::engine;
     use crate::ui::state::files::FileEntry;
     use anon_engine::{Engine, InputFile, NoProgress};
@@ -1424,10 +1597,11 @@ mod tests {
             ("courrier.txt", COURRIER),
         ]);
         // Premier document sans valeur à décider ; « Rose » et « gérant » sont
-        // dans le second. La vue tableau est quittée.
+        // dans le second. La vue document est gardée (la vue tableau aussi,
+        // voir le test suivant).
         assert_eq!(s.remaining_in("note.txt"), 0);
         assert_eq!(s.review.doc, 0);
-        s.review.mode = VerifyMode::Table;
+        s.review.mode = VerifyMode::Document;
         assert!(s.review_first_undecided(&session));
         assert_eq!(s.review.mode, VerifyMode::Document);
         assert_eq!(s.review_document_name().as_deref(), Some("courrier.txt"));
@@ -1450,6 +1624,50 @@ mod tests {
         s.decide(id(&s, "gérant"), false, &session);
         assert!(!s.review_first_undecided(&session), "plus rien à décider");
         assert_eq!(s.unverified_line(), None);
+    }
+
+    #[test]
+    fn remaining_values_are_shown_in_the_table_when_it_is_the_chosen_view() {
+        let (mut s, session) = folder(&[
+            ("note.txt", "Pierre Garnier passe lundi."),
+            ("courrier.txt", COURRIER),
+        ]);
+        s.review.mode = VerifyMode::Table;
+        // Une recherche et un filtre cachent « Rose » : ils sont levés.
+        s.search = "Garnier".to_owned();
+        s.set_state_filter(StateFilter::Masked);
+        assert!(s.review_first_undecided(&session));
+        assert_eq!(s.review.mode, VerifyMode::Table, "la vue choisie reste");
+        let rose = id(&s, "Rose");
+        assert_eq!(s.review.current, Some(rose));
+        assert_eq!(s.focus_value, Some(rose), "sa ligne est mise en avant");
+        assert!(s.jump, "le tableau y défile");
+        assert!(s.search.is_empty());
+        assert_eq!(s.state_filter, StateFilter::All);
+        assert!(s.visible().contains(&rose));
+        // Plus rien à décider : rien ne change.
+        s.decide(rose, true, &session);
+        s.decide(id(&s, "gérant"), false, &session);
+        s.focus_value = None;
+        s.jump = false;
+        assert!(!s.review_first_undecided(&session));
+        assert_eq!(s.focus_value, None);
+        assert!(!s.jump);
+    }
+
+    #[test]
+    fn the_chosen_view_is_remembered() {
+        let mut s = AnonymizeState::default();
+        assert_eq!(s.review.mode, VerifyMode::Table, "le tableau d'abord");
+        assert_eq!(VerifyMode::from_pref(false), VerifyMode::Table);
+        assert_eq!(VerifyMode::from_pref(true), VerifyMode::Document);
+        s.choose_mode(VerifyMode::Document);
+        assert_eq!(s.review.mode, VerifyMode::Document);
+        assert_eq!(s.review.mode_chosen, Some(VerifyMode::Document));
+        // Un nouveau dossier garde la vue choisie.
+        s.review.mode_chosen = None;
+        s.review.reset();
+        assert_eq!(s.review.mode, VerifyMode::Document);
     }
 
     #[test]
@@ -1572,6 +1790,155 @@ mod tests {
         assert_eq!(s.find_next("gerant", Some(r2)), Some(r), "reprise au début");
         assert_eq!(s.find_next("  ", None), None);
         assert_eq!(s.find_next("absent", None), None);
+    }
+
+    #[test]
+    fn the_search_counts_its_results_and_steps_both_ways_in_a_loop() {
+        let (mut s, _) = folder(&[("courrier.txt", COURRIER)]);
+        // Rien de cherché : pas de compteur.
+        assert_eq!(s.find_status(), None);
+        s.review.search = "  ".to_owned();
+        assert_eq!(s.find_status(), None);
+        // « Rose » : deux fois (blocs 0 et 1).
+        s.review.search = "ROSE".to_owned();
+        assert_eq!(
+            s.find_status(),
+            Some(FindStatus {
+                current: None,
+                total: 2
+            }),
+            "aucun résultat courant avant le premier pas"
+        );
+        let first = s.find_step(true).unwrap();
+        assert_eq!(first.block, 0);
+        assert_eq!(s.selected_text().as_deref(), Some("Rose"));
+        assert_eq!(s.review.reveal, Some(first), "l'écran y défile");
+        let status = s.find_status().unwrap();
+        assert_eq!(find_label(status), "1 sur 2");
+        let second = s.find_step(true).unwrap();
+        assert_eq!(second.block, 1);
+        assert_eq!(find_label(s.find_status().unwrap()), "2 sur 2");
+        // En boucle, dans les deux sens.
+        assert_eq!(
+            s.find_step(true),
+            Some(first),
+            "après le dernier : le premier"
+        );
+        assert_eq!(
+            s.find_step(false),
+            Some(second),
+            "avant le premier : le dernier"
+        );
+        assert_eq!(s.find_step(false), Some(first));
+        assert_eq!(find_label(s.find_status().unwrap()), "1 sur 2");
+        // Sans résultat courant, le pas arrière va au dernier.
+        s.clear_find();
+        assert_eq!(s.find_step(false), Some(second));
+        // Rien trouvé.
+        s.review.search = "absent".to_owned();
+        let none = s.find_status().unwrap();
+        assert_eq!(none.total, 0);
+        assert_eq!(find_label(none), "Aucun résultat");
+        assert_eq!(s.find_step(true), None);
+        assert_eq!(s.find_step(false), None);
+        // Des résultats, aucun courant (sélection faite ailleurs).
+        assert_eq!(
+            find_label(FindStatus {
+                current: None,
+                total: 3
+            }),
+            "3 résultats"
+        );
+        assert_eq!(
+            find_label(FindStatus {
+                current: None,
+                total: 1
+            }),
+            "1 résultat"
+        );
+    }
+
+    #[test]
+    fn the_search_in_the_preview_counts_and_steps_too() {
+        let (mut s, _) = folder(&[("courrier.txt", COURRIER)]);
+        let rose = tag_of(&s, "Rose");
+        let inner = rose.trim_matches(|c| c == '[' || c == ']').to_owned();
+        s.set_preview(true);
+        s.review.search = inner.clone();
+        let first = s.find_step(true).unwrap();
+        assert_eq!(s.review.found, Some(first));
+        assert_eq!(find_label(s.find_status().unwrap()), "1 sur 2");
+        let last = s.find_step(false).unwrap();
+        assert_eq!((last.block, preview_at(&s, last)), (1, inner));
+        assert_eq!(find_label(s.find_status().unwrap()), "2 sur 2");
+        assert!(s.review.selection.is_none(), "lecture seule");
+    }
+
+    /// Le compteur est lu à chaque image : les résultats ne sont recomptés
+    /// que si le texte cherché, le document, la vue ou le texte changent.
+    #[test]
+    fn the_search_results_are_counted_once_until_something_changes() {
+        let (mut s, session) = folder(&[("courrier.txt", COURRIER), ("note.txt", "Rose et Rose.")]);
+        s.review.search = "rose".to_owned();
+        assert_eq!(s.find_status().map(|f| f.total), Some(2));
+        // Résultat retenu altéré à la main : s'il est relu tel quel, c'est
+        // qu'il n'a pas été recompté.
+        let marker = TextRange {
+            block: 9,
+            start: 0,
+            end: 1,
+        };
+        let tamper = |s: &mut AnonymizeState| {
+            if let Some(c) = s.review.find.as_mut() {
+                c.found.push(marker);
+            }
+        };
+        tamper(&mut s);
+        assert_eq!(s.find_status().map(|f| f.total), Some(3), "pas recompté");
+        // Une décision ne change pas le texte d'origine : pas recompté.
+        assert!(s.decide(id(&s, "gérant"), true, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        assert_eq!(s.find_status().map(|f| f.total), Some(3), "même texte");
+        // Autre texte cherché : recompté.
+        s.review.search = "rose ".to_owned();
+        assert_eq!(s.find_status().map(|f| f.total), Some(3), "mêmes mots");
+        s.review.search = "noumea".to_owned();
+        assert_eq!(s.find_status().map(|f| f.total), Some(1));
+        // Autre document : recompté.
+        s.review.search = "rose".to_owned();
+        assert_eq!(s.find_status().map(|f| f.total), Some(2));
+        tamper(&mut s);
+        s.select_document(1);
+        s.sync_review(&session);
+        assert_eq!(
+            s.find_status().map(|f| f.total),
+            Some(2),
+            "« Rose et Rose. »"
+        );
+        // L'aperçu : son texte suit les décisions, il est recompté après
+        // chacune.
+        s.select_document(0);
+        s.sync_review(&session);
+        s.set_preview(true);
+        s.review.search = "gerant".to_owned();
+        assert_eq!(
+            s.find_status().map(|f| f.total),
+            Some(0),
+            "« gérant » masqué"
+        );
+        assert!(s.decide(id(&s, "gérant"), false, &session));
+        s.sync_review(&session);
+        while s.review.refreshing() {
+            s.sync_review(&session);
+        }
+        assert_eq!(
+            s.find_status().map(|f| f.total),
+            Some(2),
+            "visible de nouveau"
+        );
     }
 
     #[test]

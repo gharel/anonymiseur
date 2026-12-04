@@ -18,6 +18,7 @@ use anon_core::{
     AssessSettings, Assessment, ContextAnswers, Criterion, EntityKind, FailureReason, Fix, Goal,
     Recipient, SubjectRef, Treatment, Verdict,
 };
+use std::collections::HashSet;
 use std::fmt;
 
 /// Évaluation reçue du fil de travail.
@@ -658,9 +659,17 @@ impl fmt::Debug for SubjectView {
     }
 }
 
-/// Lignes et changements montrés au plus dans le détail d'un point ; le reste
-/// se dit en une ligne (« et 3 autres lignes »).
+/// Lignes concernées montrées au plus dans le détail d'un point ; le reste se
+/// dit en une ligne (« et 3 autres lignes »). Les changements d'une correction
+/// sont tous montrés (voir [`ChangeList`]).
 pub const DETAIL_MAX: usize = 10;
+
+/// Lignes au-delà desquelles la liste des changements d'une correction passe
+/// en deux colonnes, si la largeur le permet (voir [`change_columns`]).
+pub const CHANGES_ONE_COLUMN_MAX: usize = 20;
+/// Largeur minimale d'une colonne de changements : à la largeur minimale de la
+/// fenêtre (900 points), deux colonnes ne tiennent pas et la liste en garde une.
+pub const CHANGES_COLUMN_MIN_W: f32 = 400.0;
 
 /// Partie du détail d'un point : les lignes concernées, ou les changements de
 /// la correction numéro `n` de `SubjectView::fixes`.
@@ -721,9 +730,18 @@ impl fmt::Debug for ChangeList {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ChangeList")
             .field("kind", &self.kind)
-            .field("shown", &self.shown.len())
+            .field("groups", &self.groups.len())
             .field("total", &self.total)
             .finish()
+    }
+}
+
+impl fmt::Debug for ChangeGroup {
+    /// Le nombre de changements, jamais les valeurs.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChangeGroup")
+            .field("changes", &self.changes.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -736,21 +754,57 @@ pub enum ChangeKind {
     Mask,
 }
 
-/// Changements d'une correction : « valeur → nouvelle forme », sans doublon.
+/// Changements d'une correction : « valeur → nouvelle forme », sans doublon,
+/// tous montrés, groupés par type d'indice.
 #[derive(Clone, PartialEq)]
 pub struct ChangeList {
     pub kind: ChangeKind,
-    /// Au plus [`DETAIL_MAX`] changements.
-    pub shown: Vec<(String, String)>,
+    /// Un groupe par type d'indice (« Âge », « Lieu »), dans l'ordre de la
+    /// première apparition d'une valeur de ce type dans la correction.
+    pub groups: Vec<ChangeGroup>,
     /// Changements distincts en tout.
     pub total: usize,
 }
 
+/// Changements d'un même type d'indice.
+#[derive(Clone, PartialEq)]
+pub struct ChangeGroup {
+    /// Type d'indice, en sous-titre : « Fonction », « Date », « Montant ».
+    pub label: String,
+    /// « valeur → nouvelle forme », dans l'ordre de la correction.
+    pub changes: Vec<(String, String)>,
+}
+
 impl ChangeList {
-    /// Changements non montrés.
-    pub fn hidden(&self) -> usize {
-        self.total.saturating_sub(self.shown.len())
+    /// Lignes de la liste dépliée : un sous-titre par type et une ligne par
+    /// changement.
+    pub fn lines(&self) -> usize {
+        self.groups.len() + self.total
     }
+
+    /// Tous les changements, dans l'ordre des groupes.
+    pub fn changes(&self) -> impl Iterator<Item = &(String, String)> {
+        self.groups.iter().flat_map(|g| g.changes.iter())
+    }
+}
+
+/// Colonnes de la liste des changements : deux au-delà de
+/// [`CHANGES_ONE_COLUMN_MAX`] lignes (`lines`, sous-titres compris), si `width`
+/// laisse deux colonnes d'au moins [`CHANGES_COLUMN_MIN_W`] séparées de `gap` ;
+/// une sinon.
+pub fn change_columns(lines: usize, width: f32, gap: f32) -> usize {
+    if lines > CHANGES_ONE_COLUMN_MAX && width >= 2.0 * CHANGES_COLUMN_MIN_W + gap {
+        2
+    } else {
+        1
+    }
+}
+
+/// Changements de la première colonne quand un groupe de `n` changements est
+/// réparti sur `columns` colonnes : on lit la première de haut en bas, puis la
+/// suivante.
+pub fn first_column_len(n: usize, columns: usize) -> usize {
+    n.div_ceil(columns.max(1))
 }
 
 /// Texte du bouton qui déplie les lignes concernées : « Voir les 7 lignes
@@ -782,15 +836,6 @@ pub fn changes_toggle_label(list: &ChangeList) -> String {
     }
 }
 
-/// « et 7 autres » sous les changements montrés.
-pub fn more_changes_line(hidden: usize) -> String {
-    if hidden == 1 {
-        "et 1 autre".to_owned()
-    } else {
-        format!("et {hidden} autres")
-    }
-}
-
 /// Premiers éléments d'une liste (au plus `max`).
 fn first_of<T>(mut all: Vec<T>, max: usize) -> Vec<T> {
     all.truncate(max);
@@ -798,15 +843,20 @@ fn first_of<T>(mut all: Vec<T>, max: usize) -> Vec<T> {
 }
 
 /// Changements d'une correction : valeur d'origine et forme qui la remplace,
-/// sans doublon. `None` quand le libellé de la correction dit déjà tout (une
+/// sans doublon, groupés par type d'indice dans l'ordre de leur première
+/// apparition. `None` quand le libellé de la correction dit déjà tout (une
 /// valeur isolée) ou quand elle ne change aucune valeur.
 pub fn fix_changes(st: &AnonymizeState, fix: &Fix) -> Option<ChangeList> {
-    let (kind, mut pairs): (ChangeKind, Vec<(String, String)>) = match fix {
+    // Type, valeur, nouvelle forme.
+    let (kind, triples): (ChangeKind, Vec<(EntityKind, String, String)>) = match fix {
         Fix::GeneralizeMany { items } => (
             ChangeKind::Generalize,
             items
                 .iter()
-                .filter_map(|(id, to)| Some((st.candidate(*id)?.value.clone(), to.clone())))
+                .filter_map(|(id, to)| {
+                    let c = st.candidate(*id)?;
+                    Some((c.kind, c.value.clone(), to.clone()))
+                })
                 .collect(),
         ),
         Fix::SuppressRows { value_ids, .. } => (
@@ -814,29 +864,38 @@ pub fn fix_changes(st: &AnonymizeState, fix: &Fix) -> Option<ChangeList> {
             value_ids
                 .iter()
                 .filter_map(|id| {
-                    let value = st.candidate(*id)?.value.clone();
+                    let c = st.candidate(*id)?;
                     let tag = st
                         .tag_preview
                         .get(id)
                         .map_or_else(|| "masquée".to_owned(), |t| t.to_string());
-                    Some((value, tag))
+                    Some((c.kind, c.value.clone(), tag))
                 })
                 .collect(),
         ),
         _ => return None,
     };
-    let mut seen: Vec<(String, String)> = Vec::new();
-    pairs.retain(|p| {
-        let new = !seen.contains(p);
-        if new {
-            seen.push(p.clone());
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut groups: Vec<(EntityKind, ChangeGroup)> = Vec::new();
+    for (k, from, to) in triples {
+        if !seen.insert((from.clone(), to.clone())) {
+            continue;
         }
-        new
-    });
-    let total = pairs.len();
+        match groups.iter_mut().find(|(g, _)| *g == k) {
+            Some((_, g)) => g.changes.push((from, to)),
+            None => groups.push((
+                k,
+                ChangeGroup {
+                    label: k.label().to_owned(),
+                    changes: vec![(from, to)],
+                },
+            )),
+        }
+    }
+    let total = seen.len();
     (total > 0).then(|| ChangeList {
         kind,
-        shown: first_of(pairs, DETAIL_MAX),
+        groups: groups.into_iter().map(|(_, g)| g).collect(),
         total,
     })
 }
@@ -2062,8 +2121,13 @@ qu'elle ne soit pas reconnaissable."
         with_values(&refs)
     }
 
+    /// Changements de la liste, dans l'ordre d'affichage.
+    fn all_changes(list: &ChangeList) -> Vec<(String, String)> {
+        list.changes().cloned().collect()
+    }
+
     #[test]
-    fn changes_are_listed_without_duplicates_and_capped() {
+    fn changes_are_listed_without_duplicates_and_all_shown() {
         let (st, ids) = with_places(14);
         // Le même changement deux fois : un seul.
         let mut items: Vec<(usize, String)> = ids.iter().map(|id| (*id, "*".to_owned())).collect();
@@ -2071,12 +2135,82 @@ qu'elle ne soit pas reconnaissable."
         let list = fix_changes(&st, &Fix::GeneralizeMany { items }).unwrap();
         assert_eq!(list.kind, ChangeKind::Generalize);
         assert_eq!(list.total, 14);
-        assert_eq!(list.shown.len(), DETAIL_MAX);
-        assert_eq!(list.hidden(), 4);
-        assert_eq!(list.shown[0], ("Lieu 1".to_owned(), "*".to_owned()));
+        // Tous les changements, sans plafond ni « et N autres ».
+        let shown = all_changes(&list);
+        assert_eq!(shown.len(), 14);
+        assert_eq!(shown[0], ("Lieu 1".to_owned(), "*".to_owned()));
+        assert_eq!(shown[13], ("Lieu 14".to_owned(), "*".to_owned()));
+        // Un seul type : un seul sous-titre.
+        assert_eq!(list.groups.len(), 1);
+        assert_eq!(list.groups[0].label, "Lieu");
+        assert_eq!(list.lines(), 15);
         assert_eq!(changes_toggle_label(&list), "Voir les 14 changements");
-        assert_eq!(more_changes_line(list.hidden()), "et 4 autres");
-        assert_eq!(more_changes_line(1), "et 1 autre");
+    }
+
+    #[test]
+    fn changes_are_grouped_by_kind_in_order_of_first_appearance() {
+        let (st, ids) = with_values(&[
+            (EntityKind::Fonction, "gérante"),
+            (EntityKind::Date, "12 mai 1981"),
+            (EntityKind::Fonction, "comptable"),
+            (EntityKind::Montant, "1 250 €"),
+            (EntityKind::Date, "3 juin 2026"),
+        ]);
+        let items = ids.iter().map(|id| (*id, "*".to_owned())).collect();
+        let list = fix_changes(&st, &Fix::GeneralizeMany { items }).unwrap();
+        let labels: Vec<&str> = list.groups.iter().map(|g| g.label.as_str()).collect();
+        assert_eq!(labels, ["Fonction", "Date", "Montant"]);
+        let values = |i: usize| -> Vec<&str> {
+            list.groups[i]
+                .changes
+                .iter()
+                .map(|(from, _)| from.as_str())
+                .collect()
+        };
+        assert_eq!(values(0), ["gérante", "comptable"]);
+        assert_eq!(values(1), ["12 mai 1981", "3 juin 2026"]);
+        assert_eq!(values(2), ["1 250 €"]);
+        assert_eq!(list.total, 5);
+        assert_eq!(list.lines(), 8, "trois sous-titres, cinq changements");
+        // Le détail ne passe pas par le Debug, ni les types ni les valeurs.
+        let dbg = format!("{list:?} {:?}", list.groups[0]);
+        assert!(
+            !dbg.contains("Fonction") && !dbg.contains("gérante"),
+            "{dbg}"
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_changes_takes_two_columns_when_the_width_allows() {
+        let gap = 24.0;
+        let wide = 2.0 * CHANGES_COLUMN_MIN_W + gap;
+        // Jusqu'à 20 lignes : une colonne, quelle que soit la largeur.
+        assert_eq!(change_columns(CHANGES_ONE_COLUMN_MAX, 2000.0, gap), 1);
+        // Au-delà : deux colonnes si elles tiennent.
+        assert_eq!(change_columns(CHANGES_ONE_COLUMN_MAX + 1, wide, gap), 2);
+        assert_eq!(change_columns(80, 2000.0, gap), 2);
+        // À la largeur minimale de la fenêtre (900 points, la liste a moins de
+        // 800 points), une seule colonne.
+        assert_eq!(change_columns(80, wide - 1.0, gap), 1);
+        // Une colonne se lit de haut en bas, puis la suivante.
+        assert_eq!(first_column_len(7, 2), 4);
+        assert_eq!(first_column_len(8, 2), 4);
+        assert_eq!(first_column_len(1, 2), 1);
+        assert_eq!(first_column_len(5, 1), 5);
+        assert_eq!(first_column_len(5, 0), 5, "jamais de division par zéro");
+        // Les sous-titres comptent : 19 changements de deux types font 21 lignes.
+        let owned: Vec<String> = (1..=18).map(|i| format!("Lieu {i}")).collect();
+        let mut values: Vec<(EntityKind, &str)> = owned
+            .iter()
+            .map(|v| (EntityKind::Lieu, v.as_str()))
+            .collect();
+        values.push((EntityKind::Age, "54"));
+        let (st, ids) = with_values(&values);
+        let items = ids.iter().map(|id| (*id, "*".to_owned())).collect();
+        let list = fix_changes(&st, &Fix::GeneralizeMany { items }).unwrap();
+        assert_eq!((list.total, list.groups.len()), (19, 2));
+        assert_eq!(list.lines(), 21);
+        assert_eq!(change_columns(list.lines(), wide, gap), 2);
     }
 
     #[test]
@@ -2088,9 +2222,9 @@ qu'elle ne soit pas reconnaissable."
             (ids[2], "*".to_owned()),
         ];
         let list = fix_changes(&st, &Fix::GeneralizeMany { items }).unwrap();
-        assert_eq!((list.total, list.hidden()), (3, 0));
+        assert_eq!(list.total, 3);
         assert_eq!(
-            list.shown,
+            all_changes(&list),
             [
                 ("Lieu 1".to_owned(), "Province Sud".to_owned()),
                 ("Lieu 2".to_owned(), "Province Sud".to_owned()),
@@ -2128,14 +2262,18 @@ qu'elle ne soit pas reconnaissable."
         let list = fix_changes(&st, &fix).unwrap();
         assert_eq!(list.kind, ChangeKind::Mask);
         assert_eq!(list.total, 2);
-        assert_eq!(list.shown[0].0, "Lieu 1");
+        let shown = all_changes(&list);
+        assert_eq!(shown[0].0, "Lieu 1");
         // La balise que le fichier contiendra, sinon « masquée ».
         let tag = st
             .tag_preview
             .get(&ids[0])
             .map_or_else(|| "masquée".to_owned(), |t| t.to_string());
-        assert_eq!(list.shown[0].1, tag);
+        assert_eq!(shown[0].1, tag);
         assert_eq!(changes_toggle_label(&list), "Voir les 2 valeurs masquées");
+        // Groupées par type, comme les changements d'une correction.
+        assert_eq!(list.groups.len(), 1);
+        assert_eq!(list.groups[0].label, "Lieu");
     }
 
     /// Groupe d'un tableau de test : rang, lignes, indices.
@@ -2267,7 +2405,10 @@ qu'elle ne soit pas reconnaissable."
         assert_eq!(shown, ["Nouméa", "Païta", "Koné"]);
         assert_eq!(v.changes.len(), v.fixes.len());
         let list = v.changes[0].as_ref().unwrap();
-        assert_eq!(list.shown[0], ("Nouméa".to_owned(), "*".to_owned()));
+        assert_eq!(
+            list.changes().next(),
+            Some(&("Nouméa".to_owned(), "*".to_owned()))
+        );
     }
 
     #[test]

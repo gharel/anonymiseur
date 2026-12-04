@@ -86,6 +86,8 @@ pub struct TableOutput {
     pub toggled_rows: Vec<usize>,
     /// Colonne dont l'en-tête a été cliqué (tri).
     pub sort_clicked: Option<usize>,
+    /// Un clic de cette image est tombé dans la ligne mise en avant.
+    pub highlight_clicked: bool,
 }
 
 /// Largeur de la colonne de cases à cocher.
@@ -105,6 +107,8 @@ pub struct DataTable<'a> {
     sort: Option<(usize, bool)>,
     /// Ligne à montrer et à qui donner le focus (une fois).
     focus_row: Option<usize>,
+    /// Ligne mise en avant, tant que l'appelant la donne.
+    highlight: Option<usize>,
 }
 
 /// Calcule la largeur de chaque colonne pour une largeur disponible.
@@ -164,6 +168,7 @@ impl<'a> DataTable<'a> {
             header_check: None,
             sort: None,
             focus_row: None,
+            highlight: None,
         }
     }
 
@@ -192,6 +197,14 @@ impl<'a> DataTable<'a> {
     /// Fait défiler jusqu'à la ligne `row` et lui donne le focus.
     pub fn focus_row(mut self, row: Option<usize>) -> Self {
         self.focus_row = row;
+        self
+    }
+
+    /// Met la ligne `row` en avant (« Suivante à décider ») : fond teinté de
+    /// marque et contour vert, d'une image à l'autre, que la ligne ait ou non
+    /// le focus clavier. Le filet jaune d'une ligne à confirmer reste.
+    pub fn highlight(mut self, row: Option<usize>) -> Self {
+        self.highlight = row;
         self
     }
 
@@ -394,21 +407,40 @@ impl<'a> DataTable<'a> {
         if let Some(o) = forced_offset {
             area = area.vertical_scroll_offset(o);
         }
+        let click = ui.input(|i| {
+            i.pointer
+                .any_click()
+                .then_some(i.pointer.interact_pos())
+                .flatten()
+        });
+        // `show_rows` compte l'espacement vertical de `ui` entre deux lignes :
+        // il est nul ici, comme entre les lignes dessinées. Sinon (12 px dans
+        // une carte), les lignes calculées pour un défilement ne sont pas
+        // celles de l'écran : la ligne visée par `focus_row` n'était pas
+        // dessinée, et le tableau défilait au-delà de sa dernière ligne.
+        let spacing_y = ui.spacing().item_spacing.y;
+        ui.spacing_mut().item_spacing.y = 0.0;
         let scrolled = area.show_rows(ui, row_h, rows, |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for row in range {
                 let (rect, resp) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
                 let painter = ui.painter();
+                let highlighted = self.highlight == Some(row);
+                if highlighted {
+                    painter.rect_filled(rect, 0.0, p.primary_subtle);
+                    out.highlight_clicked |= click.is_some_and(|c| rect.contains(c));
+                }
                 match tone(row) {
                     RowTone::Attention => {
-                        painter.rect_filled(rect, 0.0, p.attention_row);
+                        if !highlighted {
+                            painter.rect_filled(rect, 0.0, p.attention_row);
+                        }
                         painter.rect_filled(
                             Rect::from_min_size(rect.min, vec2(3.0, rect.height())),
                             0.0,
                             p.warning,
                         );
                     }
-                    RowTone::Normal if resp.hovered() => {
+                    RowTone::Normal if resp.hovered() && !highlighted => {
                         painter.rect_filled(rect, 0.0, p.hover);
                     }
                     RowTone::Normal => {}
@@ -417,8 +449,8 @@ impl<'a> DataTable<'a> {
                     [rect.left_bottom(), rect.right_bottom()],
                     Stroke::new(1.0, p.border),
                 );
-                if focused_row == Some(row) || target == Some(row) {
-                    // Ligne courante au clavier : contour vert.
+                if highlighted || focused_row == Some(row) || target == Some(row) {
+                    // Ligne mise en avant, ou courante au clavier : contour vert.
                     painter.rect_stroke(
                         rect.shrink(1.0),
                         radius(p.radius_sm),
@@ -463,6 +495,7 @@ impl<'a> DataTable<'a> {
                 }
             }
         });
+        ui.spacing_mut().item_spacing.y = spacing_y;
         let memo = ScrollMemo {
             offset: scrolled.state.clamped_offset().y,
             view_h: scrolled.inner_rect.height(),
@@ -488,6 +521,52 @@ mod tests {
         // Trop étroit : les colonnes souples tombent à zéro, jamais en négatif.
         let w = column_widths(&cols, 50.0);
         assert_eq!(w, vec![100.0, 0.0, 0.0]);
+    }
+
+    /// Une image du tableau de 27 lignes, dans une zone dont l'espacement
+    /// vertical est celui d'une carte (12 px).
+    fn table_frame(ctx: &egui::Context, focus: Option<usize>) -> Rect {
+        let cols = [Column::fill("Valeur", 1.0)];
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+            ..Default::default()
+        };
+        let mut area = Rect::NOTHING;
+        let mut out = ctx.run_ui(input, |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let top = ui.cursor().min.y;
+            DataTable::new("essai", &cols)
+                .checkable(CheckState::Unchecked)
+                .max_height(280.0)
+                .focus_row(focus)
+                .show(
+                    ui,
+                    27,
+                    |_| false,
+                    |_| RowTone::Normal,
+                    |i| format!("ligne {i}"),
+                    |_, _, _| {},
+                );
+            area = Rect::from_min_max(pos2(0.0, top + HEADER_H), pos2(800.0, ui.cursor().min.y));
+        });
+        // En debug, epaint refuse qu'on abandonne des textures non appliquées.
+        out.textures_delta.clear();
+        area
+    }
+
+    #[test]
+    fn the_row_to_show_is_drawn_whatever_the_spacing_around() {
+        let ctx = egui::Context::default();
+        crate::ui::theme::install(&ctx, crate::ui::theme::ThemeChoice::Light);
+        table_frame(&ctx, None);
+        table_frame(&ctx, Some(15));
+        let area = table_frame(&ctx, None);
+        let row = ctx.read_response(DataTable::row_check_id("essai", 15));
+        let rect = row.map(|r| r.rect);
+        assert!(
+            rect.is_some_and(|r| area.expand(0.5).contains_rect(r)),
+            "ligne 15 dessinée, entière, dans le tableau : {rect:?} dans {area:?}"
+        );
     }
 
     #[test]

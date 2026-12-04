@@ -632,9 +632,13 @@ pub struct AnonymizeState {
     pub search: String,
     /// Tri du tableau ; `None` : ordre de l'analyse.
     pub sort: Option<Sort>,
-    /// Ligne mise en avant (« Suivante à confirmer »), indice dans [`AnonymizeState::visible`].
-    pub focus_row: Option<usize>,
-    /// Faire défiler le tableau jusqu'à `focus_row` à la prochaine image.
+    /// Valeur dont la ligne est mise en avant dans le tableau (« Suivante à
+    /// décider ») : son identifiant, pas son rang, pour que la mise en avant
+    /// suive la ligne quand le tri, le filtre ou une décision la déplacent.
+    /// Effacée au prochain clic ailleurs (voir `screens::verify`).
+    pub focus_value: Option<usize>,
+    /// Faire défiler le tableau jusqu'à `focus_value` (et lui donner le focus
+    /// clavier) dès que possible.
     pub jump: bool,
     /// Annuler, rétablir les décisions de vérification et les corrections.
     pub history: History<Undoable>,
@@ -788,7 +792,7 @@ impl Default for AnonymizeState {
             error: None,
             search: String::new(),
             sort: None,
-            focus_row: None,
+            focus_value: None,
             jump: false,
             history: History::default(),
             decided: BTreeSet::new(),
@@ -1236,6 +1240,11 @@ impl AnonymizeState {
     /// Identifiants des lignes visibles (filtres par famille et par état,
     /// recherche dans la valeur et le contexte), triées si un tri est choisi.
     pub fn visible(&self) -> Vec<usize> {
+        self.rows(true)
+    }
+
+    /// Lignes du tableau dans l'ordre affiché, avec ou sans le filtre d'état.
+    fn rows(&self, by_state: bool) -> Vec<usize> {
         let needle = fold(self.search.trim());
         let mut rows: Vec<&Candidate> = self
             .candidates()
@@ -1243,7 +1252,7 @@ impl AnonymizeState {
             .filter(|c| {
                 self.family_filter.is_empty() || self.family_filter.contains(&c.kind.family())
             })
-            .filter(|c| self.state_filter.admits(self.row_state(c)))
+            .filter(|c| !by_state || self.state_filter.admits(self.row_state(c)))
             .filter(|c| {
                 needle.is_empty()
                     || fold(&c.value).contains(&needle)
@@ -1275,7 +1284,7 @@ impl AnonymizeState {
                 ascending: key != SortKey::Occurrences,
             },
         });
-        self.focus_row = None;
+        self.focus_value = None;
     }
 
     /// Résumé de la vérification, sans un mot du bilan : « 5 valeurs à vérifier
@@ -1305,29 +1314,49 @@ impl AnonymizeState {
         format!("{to_check} · {masked}")
     }
 
-    /// Indice (dans [`AnonymizeState::visible`]) de la ligne à confirmer qui
-    /// suit `after`, en reprenant au début.
+    /// Valeur affichée, encore à décider, qui suit la valeur `after` dans
+    /// l'ordre du tableau, en reprenant au début. Une valeur confirmée n'est
+    /// plus à décider : elle est sautée. Si `after` n'est plus affichée (elle
+    /// vient de quitter le filtre « À décider »), on repart de sa place.
     pub fn next_pending(&self, after: Option<usize>) -> Option<usize> {
         let vis = self.visible();
-        let pending: Vec<usize> = vis
+        let pending = |id: &usize| vis.contains(id) && self.is_undecided(*id);
+        // L'ordre du tableau sans le filtre d'état garde la place de `after`.
+        let order = self.rows(false);
+        let start = after
+            .and_then(|a| order.iter().position(|id| *id == a))
+            .map_or(0, |p| p + 1);
+        order
             .iter()
-            .enumerate()
-            .filter(|(_, id)| self.candidate(**id).is_some_and(needs_confirmation))
-            .map(|(i, _)| i)
-            .collect();
-        let start = after.map_or(0, |a| a + 1);
-        pending
-            .iter()
+            .skip(start)
+            .chain(order.iter().take(start))
             .copied()
-            .find(|i| *i >= start)
-            .or_else(|| pending.first().copied())
+            .find(|id| pending(id))
     }
 
-    /// Met en avant la ligne à confirmer suivante (le tableau y défile).
+    /// Met en avant la ligne suivante à décider (le tableau y défile).
     pub fn focus_next_pending(&mut self) -> Option<usize> {
-        self.focus_row = self.next_pending(self.focus_row);
-        self.jump = self.focus_row.is_some();
-        self.focus_row
+        self.focus_value = self.next_pending(self.focus_value);
+        self.jump = self.focus_value.is_some();
+        self.focus_value
+    }
+
+    /// Rang, dans les lignes `visible`, de la ligne mise en avant.
+    pub fn focus_index(&self, visible: &[usize]) -> Option<usize> {
+        let id = self.focus_value?;
+        visible.iter().position(|x| *x == id)
+    }
+
+    /// Met en avant la ligne de la valeur `id` et y fait défiler le tableau
+    /// (« Vérifier les N restantes » dans la vue tableau). Si la recherche ou
+    /// les filtres la cachent, ils sont levés.
+    pub fn show_row(&mut self, id: usize) {
+        if !self.visible().contains(&id) {
+            self.search.clear();
+            self.clear_all_filters();
+        }
+        self.focus_value = Some(id);
+        self.jump = true;
     }
 
     /// Raison pour laquelle l'analyse ne peut pas démarrer.
@@ -1432,7 +1461,7 @@ impl AnonymizeState {
     pub fn set_state_filter(&mut self, f: StateFilter) {
         if self.state_filter != f {
             self.state_filter = f;
-            self.focus_row = None;
+            self.focus_value = None;
         }
     }
 
@@ -1440,7 +1469,7 @@ impl AnonymizeState {
     pub fn clear_all_filters(&mut self) {
         self.family_filter.clear();
         self.state_filter = StateFilter::All;
-        self.focus_row = None;
+        self.focus_value = None;
     }
 
     // --- Décisions de vérification, annulables ------------------------------
@@ -1468,7 +1497,7 @@ impl AnonymizeState {
         self.decided = d.decided;
         self.always = d.always;
         self.report = None;
-        self.focus_row = None;
+        self.focus_value = None;
         match only_selection {
             Some(ids) => self.refresh_preview_values(session, &ids),
             None => self.refresh_preview(session),
@@ -1500,7 +1529,7 @@ impl AnonymizeState {
                 let back = engine.undo_fix(a, token);
                 let decided = std::mem::replace(&mut self.decided, decided);
                 self.report = None;
-                self.focus_row = None;
+                self.focus_value = None;
                 self.refresh_preview(session);
                 Some(Undoable::Fix {
                     token: back,
@@ -1594,7 +1623,7 @@ impl AnonymizeState {
         self.history
             .record(action, Undoable::Fix { token, decided });
         self.report = None;
-        self.focus_row = None;
+        self.focus_value = None;
         self.refresh_preview(session);
     }
 
@@ -1840,11 +1869,54 @@ impl AnonymizeState {
         self.candidates().iter().filter(|c| c.selected).count()
     }
 
+    /// Valeurs à décider : à confirmer et pas encore tranchées (la même
+    /// notion que la file « À décider » du document, voir `is_undecided`).
     pub fn pending_confirmations(&self) -> usize {
-        self.candidates()
+        self.undecided_count()
+    }
+
+    /// « Confirmer » sur une ligne à décider : garde le choix tel qu'il est
+    /// (masquée ou visible) et tranche la valeur, comme « Masquer » ou
+    /// « Laisser visible » dans la file du document. La ligne quitte « À
+    /// décider ». Annulable. Faux si la valeur n'était pas à décider.
+    pub fn confirm(&mut self, id: usize, session: &Session) -> bool {
+        if !self.is_undecided(id) {
+            return false;
+        }
+        let Some(selected) = self.candidate(id).map(|c| c.selected) else {
+            return false;
+        };
+        self.decide(id, selected, session)
+    }
+
+    /// Lignes affichées encore à décider.
+    pub fn visible_undecided(&self) -> usize {
+        self.visible()
             .iter()
-            .filter(|c| needs_confirmation(c))
+            .filter(|id| self.is_undecided(**id))
             .count()
+    }
+
+    /// « Confirmer les choix affichés » : chaque ligne affichée encore à
+    /// décider garde son choix et est tranchée, en une seule décision
+    /// annulable. Renvoie le nombre de lignes confirmées.
+    pub fn confirm_visible(&mut self) -> usize {
+        let ids: Vec<usize> = self
+            .visible()
+            .into_iter()
+            .filter(|id| self.is_undecided(*id))
+            .collect();
+        if ids.is_empty() {
+            return 0;
+        }
+        self.checkpoint(Action::ConfirmAll);
+        self.decided.extend(ids.iter().copied());
+        if let Some(current) = self.review.current
+            && ids.contains(&current)
+        {
+            self.advance_after(current);
+        }
+        ids.len()
     }
 
     /// Ajoute le terme saisi ; renvoie l'identifiant de la ligne.
@@ -2722,11 +2794,11 @@ pub(super) mod tests {
     #[test]
     fn changing_the_state_filter_forgets_the_focused_row() {
         let (mut s, _, _) = in_three_states();
-        s.focus_row = Some(2);
+        s.focus_value = Some(2);
         s.set_state_filter(StateFilter::All);
-        assert_eq!(s.focus_row, Some(2), "rien n'a changé");
+        assert_eq!(s.focus_value, Some(2), "rien n'a changé");
         s.set_state_filter(StateFilter::Masked);
-        assert_eq!(s.focus_row, None);
+        assert_eq!(s.focus_value, None);
     }
 
     #[test]
@@ -2762,6 +2834,126 @@ pub(super) mod tests {
             s.review_summary()
                 .starts_with(&format!("{pending} valeurs à vérifier · "))
         );
+    }
+
+    /// Dossier où seules les trois premières valeurs sont à décider : `a`
+    /// masquée et `b` laissée visible (des personnes), `c` masquée (un email).
+    fn three_pending() -> (AnonymizeState, Session, [usize; 3]) {
+        let (mut s, session) = reviewed();
+        let ids: Vec<usize> = s.candidates().iter().map(|c| c.id).collect();
+        assert!(ids.len() >= 4, "{ids:?}");
+        let (a, b, c) = (ids[0], ids[1], ids[2]);
+        if let Some(an) = s.analysis.as_mut() {
+            for x in an.candidates.iter_mut() {
+                let pending = [a, b, c].contains(&x.id);
+                x.ambiguous = pending;
+                x.left_visible = false;
+                if !pending {
+                    x.confidence = 1.0;
+                }
+                if x.id == a || x.id == b {
+                    x.kind = EntityKind::Personne;
+                } else if x.id == c {
+                    x.kind = EntityKind::Email;
+                }
+                if pending {
+                    x.selected = x.id != b;
+                }
+            }
+        }
+        s.decided.clear();
+        s.sort = None;
+        assert_eq!(s.undecided_count(), 3);
+        assert_eq!(s.visible().get(..3), Some([a, b, c].as_slice()));
+        (s, session, [a, b, c])
+    }
+
+    #[test]
+    fn next_pending_skips_confirmed_values_and_keeps_its_place() {
+        let (mut s, session, [a, b, c]) = three_pending();
+        assert_eq!(s.pending_confirmations(), 3, "les valeurs à décider");
+        s.set_state_filter(StateFilter::Pending);
+        assert_eq!(s.focus_next_pending(), Some(a));
+        assert_eq!(s.focus_value, Some(a));
+        assert!(s.jump, "le tableau y défile");
+        assert_eq!(s.focus_index(&s.visible()), Some(0));
+        // « Confirmer » sur la ligne mise en avant : le choix reste, la valeur
+        // quitte « À décider » (et le filtre).
+        assert!(s.confirm(a, &session));
+        assert!(!s.is_undecided(a));
+        assert!(
+            s.candidate(a).is_some_and(|x| x.selected),
+            "toujours masquée"
+        );
+        assert!(!s.confirm(a, &session), "déjà confirmée");
+        assert_eq!(s.pending_confirmations(), 2);
+        assert!(!s.visible().contains(&a));
+        assert_eq!(s.focus_index(&s.visible()), None, "plus affichée");
+        // L'appui suivant va à la ligne d'après, pas au début.
+        assert_eq!(s.focus_next_pending(), Some(b));
+        assert!(s.confirm(b, &session));
+        assert!(
+            s.candidate(b).is_some_and(|x| !x.selected),
+            "toujours visible"
+        );
+        assert_eq!(s.focus_next_pending(), Some(c));
+        // En boucle : c reste la seule.
+        assert_eq!(s.focus_next_pending(), Some(c));
+        assert!(s.confirm(c, &session));
+        assert_eq!(s.focus_next_pending(), None);
+        assert!(!s.jump);
+        // Chaque « Confirmer » s'annule.
+        assert_eq!(s.undo(engine(), &session), Some(Action::Mask));
+        assert!(s.is_undecided(c));
+        assert_eq!(s.undo(engine(), &session), Some(Action::Keep));
+        assert!(s.is_undecided(b));
+    }
+
+    #[test]
+    fn confirming_the_shown_rows_is_one_undoable_decision() {
+        let (mut s, session, [a, b, c]) = three_pending();
+        let selected = |s: &AnonymizeState| -> Vec<bool> {
+            [a, b, c]
+                .iter()
+                .map(|id| s.candidate(*id).is_some_and(|x| x.selected))
+                .collect()
+        };
+        let before = selected(&s);
+        // Seules les personnes affichées : l'email reste à décider.
+        s.family_filter = vec![EntityKind::Personne.family()];
+        assert_eq!(s.visible_undecided(), 2);
+        let rev = s.revision;
+        assert_eq!(s.confirm_visible(), 2);
+        assert_ne!(s.revision, rev, "une décision");
+        assert!(!s.is_undecided(a) && !s.is_undecided(b));
+        assert!(s.is_undecided(c));
+        assert_eq!(selected(&s), before, "chaque choix est gardé");
+        assert_eq!(s.visible_undecided(), 0);
+        assert_eq!(s.confirm_visible(), 0, "rien à confirmer");
+        // Une seule annulation les remet à décider, et se rétablit.
+        assert_eq!(s.undo(engine(), &session), Some(Action::ConfirmAll));
+        assert!(s.is_undecided(a) && s.is_undecided(b));
+        assert_eq!(s.redo(engine(), &session), Some(Action::ConfirmAll));
+        assert!(!s.is_undecided(a) && !s.is_undecided(b));
+        // La valeur courante de la file passe à la suivante à décider.
+        s.clear_all_filters();
+        s.sync_review(&session);
+        s.review.current = Some(c);
+        assert_eq!(s.confirm_visible(), 1);
+        assert_eq!(s.review.current, None, "plus rien à décider");
+    }
+
+    #[test]
+    fn showing_a_row_lifts_what_hides_it() {
+        let (mut s, _, [a, _, c]) = three_pending();
+        s.family_filter = vec![EntityKind::Personne.family()];
+        s.show_row(a);
+        assert_eq!(s.family_filter.len(), 1, "affichée : rien n'est levé");
+        assert_eq!((s.focus_value, s.jump), (Some(a), true));
+        s.show_row(c);
+        assert!(s.family_filter.is_empty(), "le filtre la cachait");
+        assert_eq!(s.focus_value, Some(c));
+        assert!(s.visible().contains(&c));
     }
 
     #[test]

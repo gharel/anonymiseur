@@ -65,6 +65,9 @@ pub struct Preferences {
     /// Aperçu « Ce que l'IA verra » choisi la dernière fois ; « Mon document »
     /// par défaut.
     pub ai_preview: bool,
+    /// Vue de l'étape Vérifier choisie la dernière fois : le document (vrai)
+    /// ou le tableau, la vue par défaut.
+    pub document_view: bool,
     /// Emplacement de la bibliothèque de termes, seulement quand l'utilisateur
     /// l'a déplacée ; `None` : l'emplacement habituel.
     pub library_path: Option<PathBuf>,
@@ -115,6 +118,7 @@ impl Default for Preferences {
             window: None,
             clipboard_hotkeys: true,
             ai_preview: false,
+            document_view: false,
             library_path: None,
             k_min: K_MIN_DEFAULT,
             fiche: FicheTemplate::default(),
@@ -202,6 +206,7 @@ mod tests {
             window: Some([1400.0, 900.0]),
             clipboard_hotkeys: false,
             ai_preview: true,
+            document_view: true,
             library_path: Some(PathBuf::from("D:/Partage/Bibliothèque.anonlib")),
             k_min: 10,
             fiche: FicheTemplate {
@@ -239,6 +244,7 @@ mod tests {
         assert_eq!(p.recipient, Recipient::PublicAi);
         assert!(p.clipboard_hotkeys, "absent : activés par défaut");
         assert!(!p.ai_preview, "absent : « Mon document »");
+        assert!(!p.document_view, "absent : la vue tableau");
         assert_eq!(p.k_min, 5, "absent : la recommandation");
         assert!(!p.register, "absent : pas de registre");
         assert_eq!(p.fiche, FicheTemplate::default());
@@ -287,6 +293,7 @@ mod tests {
             "window",
             "clipboard_hotkeys",
             "ai_preview",
+            "document_view",
             "library_path",
             "k_min",
             "fiche",

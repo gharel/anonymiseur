@@ -1032,6 +1032,7 @@ mod tests {
     use crate::moteur::IaStatus;
     use crate::ui::AnonApp;
     use crate::ui::platform::NullPlatform;
+    use crate::ui::state::review::VerifyMode;
     use crate::ui::state::workspace::Step;
     use std::time::{Duration, Instant};
 
@@ -1146,6 +1147,8 @@ planning et l'envoi du devis numéro {k} avant la fin du mois, comme convenu ave
                 .analysis_done(job.texts, Vec::new(), analysis, &app.session)
         );
         app.workspace.enter(Step::Verify);
+        // La vue mesurée est celle du document (le tableau est la vue par défaut).
+        app.anonymize.review.mode = VerifyMode::Document;
 
         // Mise en route : polices, première vue du document (calculée une fois).
         let first = frame(&ctx, &mut app, Vec::new());

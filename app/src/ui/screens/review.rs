@@ -1,8 +1,9 @@
-//! Étape Vérifier, dans le document (maquette B) : à gauche les documents du
-//! dossier (décisions restantes) et « Vue tableau » ; au centre le texte
-//! surligné ; à droite la file « À décider » et les valeurs masquées d'office.
-//! En dessous de 1280 px, la file devient un panneau repliable au-dessus du
-//! texte ; en dessous de 900 px, tout tient dans une colonne.
+//! Étape Vérifier, dans le document (maquette B), sous la barre des vues
+//! (`verify::view_bar`) : à gauche les documents du dossier (décisions
+//! restantes) ; au centre le texte surligné ; à droite la file « À décider »
+//! et les valeurs masquées d'office. En dessous de 1280 px, la file devient un
+//! panneau repliable au-dessus du texte ; en dessous de 900 px, tout tient
+//! dans une colonne.
 //!
 //! Clavier (hors champ de saisie) : S et P parcourent la file, M masque, V
 //! laisse visible ; Ctrl+F ouvre la recherche dans le document. Dans le texte :
@@ -15,7 +16,7 @@ use super::{format_style, truncated_text};
 use crate::ui::app::SEARCH_FIELD;
 use crate::ui::state::anonymize::AnonymizeState;
 use crate::ui::state::files::FileFormat;
-use crate::ui::state::review::{VerifyMode, presence};
+use crate::ui::state::review::{VerifyMode, find_label, presence};
 use crate::ui::state::toasts::count_label;
 use crate::ui::theme::{CONTROL_SM, Weight, font, palette, radius};
 use crate::ui::widgets::button::{icon_button, icon_button_tip, more_button};
@@ -60,6 +61,14 @@ const SEARCH_W: f32 = 260.0;
 /// document quand le sélecteur de l'aperçu prend la sienne.
 const SEARCH_MIN_W: f32 = 150.0;
 const TITLE_MIN_W: f32 = 240.0;
+/// Pendant une recherche, le compteur et les deux flèches prennent place à
+/// droite du champ, qui peut alors descendre jusqu'à cette largeur.
+const SEARCH_FINDING_MIN_W: f32 = 120.0;
+/// Côté des flèches « Résultat précédent », « Résultat suivant ».
+const FIND_BUTTON: f32 = 28.0;
+/// Noms accessibles (et infobulles) des flèches de la recherche.
+pub const PREVIOUS_RESULT: &str = "Résultat précédent";
+pub const NEXT_RESULT: &str = "Résultat suivant";
 /// En deçà, le nom du document n'est pas écrit dans l'en-tête de la feuille :
 /// il est déjà dans la colonne des documents (ou le choix du document). Au-delà,
 /// un nom trop long est tronqué par « … » : à 1280 × 800, à côté du sélecteur
@@ -74,8 +83,8 @@ pub const PREVIEW_GROUP: &str = "Aperçu du document";
 pub const PREVIEW_HINT: &str = "« Ce que l'IA verra » montre le texte tel qu'il partira, avec les balises à la place des valeurs masquées. Le texte est alors en lecture seule.";
 /// Légende sous le texte : ce que fait un clic, ce que fait une sélection.
 pub const LEGEND_HINT: &str = "Cliquez sur une valeur pour la laisser visible ou la masquer. Sélectionnez du texte pour en masquer un autre.";
-/// Consigne de l'étape Vérifier, sous l'en-tête (la file est à droite en
-/// trois colonnes, au-dessus du texte sinon).
+/// Consigne de l'étape Vérifier, dans la barre des vues (la file est à
+/// droite en trois colonnes, au-dessus du texte sinon).
 pub const INSTRUCTION_RIGHT: &str =
     "Les valeurs grises seront masquées. Décidez des jaunes à droite.";
 pub const INSTRUCTION_ABOVE: &str =
@@ -251,8 +260,7 @@ fn padded(ui: &mut Ui, x: f32, y: f32, add: impl FnOnce(&mut Ui)) {
 fn left_column(ui: &mut Ui, st: &mut AnonymizeState) {
     let p = palette();
     padded(ui, p.space(3), p.space(4), |ui| {
-        let bottom_h = CONTROL_SM + p.space(3);
-        let list_h = (ui.available_height() - bottom_h).max(80.0);
+        let list_h = ui.available_height().max(80.0);
         egui::ScrollArea::vertical()
             .id_salt("colonne-documents")
             .max_height(list_h)
@@ -272,8 +280,6 @@ fn left_column(ui: &mut Ui, st: &mut AnonymizeState) {
                     st.select_document(i);
                 }
             });
-        ui.add_space(p.space(3));
-        table_button(ui, st);
     });
 }
 
@@ -283,21 +289,6 @@ fn ui_overline(ui: &mut Ui, text: &str) {
         overline(ui, text);
     });
     ui.add_space(4.0);
-}
-
-/// Bouton « Vue tableau ».
-fn table_button(ui: &mut Ui, st: &mut AnonymizeState) {
-    if ui
-        .add(
-            PillButton::secondary("Vue tableau")
-                .icon(Icon::FileSpreadsheet)
-                .small(),
-        )
-        .on_hover_text("Toutes les valeurs dans un tableau : tri, filtres, traitements en masse")
-        .clicked()
-    {
-        st.review.mode = VerifyMode::Table;
-    }
 }
 
 /// Ligne d'un document : icône du format, nom, décisions restantes.
@@ -412,20 +403,7 @@ fn center_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, layout
     };
     padded(ui, px, py, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
-        let instruction = if layout == Layout3::Wide {
-            INSTRUCTION_RIGHT
-        } else {
-            INSTRUCTION_ABOVE
-        };
-        let w = ui.available_width();
-        truncated_text(
-            ui,
-            w,
-            18.0,
-            RichText::new(instruction)
-                .font(font(Weight::Regular, p.text_sm))
-                .color(p.text_secondary),
-        );
+        // La consigne est dans la barre des vues, au-dessus.
         if layout == Layout3::Single {
             document_picker(ui, st);
         }
@@ -456,7 +434,7 @@ fn center_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, layout
     });
 }
 
-/// Choix du document (une colonne) et bouton « Vue tableau ».
+/// Choix du document (une colonne).
 fn document_picker(ui: &mut Ui, st: &mut AnonymizeState) {
     let p = palette();
     let docs = st.review_documents();
@@ -470,7 +448,6 @@ fn document_picker(ui: &mut Ui, st: &mut AnonymizeState) {
         if let Some(i) = pill_menu(ui, "Document", st.review.doc, &options) {
             st.select_document(i);
         }
-        table_button(ui, st);
     });
 }
 
@@ -502,15 +479,43 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
     } else {
         0.0
     };
+    // Un texte est cherché : le compteur (« 3 sur 12 ») et les deux flèches
+    // suivent le champ. Les résultats ne sont recomptés que si le texte
+    // cherché ou celui du document change.
+    let counter = if text_shown {
+        st.find_status().map(|s| (find_label(s), s.total > 0))
+    } else {
+        None
+    };
+    let counter_w = counter.as_ref().map_or(0.0, |(text, _)| {
+        ui.painter()
+            .layout_no_wrap(text.clone(), counter_font(), p.text_secondary)
+            .size()
+            .x
+            .ceil()
+    });
+    let finder_w = if counter.is_some() {
+        p.space(2) + counter_w + p.space(2) + 2.0 * FIND_BUTTON + p.space(1)
+    } else {
+        0.0
+    };
     // La recherche reste dans les deux vues : texte d'origine, ou texte tel
-    // qu'il partira (balises comprises) pendant l'aperçu.
+    // qu'il partira (balises comprises) pendant l'aperçu. Pendant une
+    // recherche, le champ garde sa largeur s'il le peut ; le nom du document
+    // cède la place.
     let search_w = if text_shown {
-        SEARCH_W.min((inner.width() - toggle_w - TITLE_MIN_W).max(SEARCH_MIN_W))
+        let normal = SEARCH_W.min((inner.width() - toggle_w - TITLE_MIN_W).max(SEARCH_MIN_W));
+        if counter.is_some() {
+            normal.min((inner.width() - toggle_w - p.space(3) - finder_w).max(SEARCH_FINDING_MIN_W))
+        } else {
+            normal
+        }
     } else {
         0.0
     };
     // Interrupteur et recherche à droite, nom du document à gauche.
     let right_w = search_w
+        + finder_w
         + toggle_w
         + if search_w > 0.0 && toggle_w > 0.0 {
             p.space(3)
@@ -545,9 +550,12 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
     );
     // Rien à chercher ni à prévisualiser dans une image seule.
     if text_shown {
-        // Chaque contrôle dans sa propre place : la recherche à l'extrême
-        // droite, l'interrupteur à sa gauche.
-        let search = Rect::from_min_max(pos2(inner.max.x - search_w, inner.min.y), inner.max);
+        // Chaque contrôle dans sa propre place : la recherche (et son
+        // compteur) à l'extrême droite, l'interrupteur à sa gauche.
+        let search = Rect::from_min_max(
+            pos2(inner.max.x - search_w - finder_w, inner.min.y),
+            inner.max,
+        );
         let switch_right = if search_w > 0.0 {
             search.min.x - p.space(3)
         } else {
@@ -560,8 +568,13 @@ fn paper_header(ui: &mut Ui, st: &mut AnonymizeState) {
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(search)
-                .layout(Layout::right_to_left(Align::Center)),
-            |ui| search_field(ui, st, search_w),
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| {
+                search_field(ui, st, search_w);
+                if let Some((text, any)) = &counter {
+                    find_counter(ui, st, text, counter_w, *any);
+                }
+            },
         );
         ui.scope_builder(
             UiBuilder::new()
@@ -619,9 +632,9 @@ fn text_view_shown(st: &AnonymizeState) -> bool {
 }
 
 /// Recherche dans le document : la première occurrence est sélectionnée (à
-/// masquer partout), Entrée passe à la suivante. Pendant l'aperçu, la
-/// recherche porte sur le texte tel qu'il partira et le résultat est surligné
-/// sans être sélectionné (lecture seule).
+/// masquer partout), Entrée passe à la suivante, Maj+Entrée à la précédente,
+/// en boucle. Pendant l'aperçu, la recherche porte sur le texte tel qu'il
+/// partira et le résultat est surligné sans être sélectionné (lecture seule).
 fn search_field(ui: &mut Ui, st: &mut AnonymizeState, w: f32) {
     let r = TextField::new("Rechercher dans le document", &mut st.review.search)
         .placeholder("Rechercher")
@@ -630,7 +643,7 @@ fn search_field(ui: &mut Ui, st: &mut AnonymizeState, w: f32) {
         .width(w)
         .show_control(ui)
         .on_hover_text(format!(
-            "{} ; Entrée : suivant",
+            "{} ; Entrée : suivant ; Maj+Entrée : précédent",
             crate::ui::shortcuts::with_shortcut(
                 "Rechercher dans le document",
                 crate::ui::shortcuts::FIND
@@ -642,10 +655,66 @@ fn search_field(ui: &mut Ui, st: &mut AnonymizeState, w: f32) {
             st.clear_find();
         }
     } else if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-        let after = st.current_find();
-        if st.find_next(&needle, after).is_some() {
+        // Le champ d'une ligne rend le focus sur Entrée : on le lui redonne.
+        let forward = !ui.input(|i| i.modifiers.shift);
+        if st.find_step(forward).is_some() {
             r.request_focus();
         }
+    }
+}
+
+/// Police du compteur de la recherche.
+fn counter_font() -> egui::FontId {
+    font(Weight::Medium, palette().text_xs)
+}
+
+/// Compteur de la recherche (« 3 sur 12 », « Aucun résultat ») et flèches
+/// « Résultat précédent », « Résultat suivant » ; `any` : au moins un
+/// résultat (sinon les flèches sont grisées).
+fn find_counter(ui: &mut Ui, st: &mut AnonymizeState, text: &str, w: f32, any: bool) {
+    let p = palette();
+    ui.add_space(p.space(2) - ui.spacing().item_spacing.x);
+    ui.allocate_ui_with_layout(
+        vec2(w, FIND_BUTTON),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(text)
+                        .font(counter_font())
+                        .color(p.text_secondary),
+                )
+                .selectable(false),
+            );
+        },
+    );
+    ui.add_space(p.space(2) - ui.spacing().item_spacing.x);
+    let spacing = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = p.space(1);
+    let previous = icon_button_tip(
+        ui,
+        Icon::ChevronUp,
+        PREVIOUS_RESULT,
+        &format!("{PREVIOUS_RESULT} (Maj+Entrée)"),
+        p.text_secondary,
+        FIND_BUTTON,
+        any,
+    );
+    let next = icon_button_tip(
+        ui,
+        Icon::ChevronDown,
+        NEXT_RESULT,
+        &format!("{NEXT_RESULT} (Entrée)"),
+        p.text_secondary,
+        FIND_BUTTON,
+        any,
+    );
+    ui.spacing_mut().item_spacing.x = spacing;
+    if previous.clicked() {
+        st.find_step(false);
+    }
+    if next.clicked() {
+        st.find_step(true);
     }
 }
 

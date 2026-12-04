@@ -41,6 +41,7 @@ use super::state::files::{self, FileEntry, FileFormat, FolderScan};
 use super::state::keys::KeysState;
 use super::state::library::LibraryState;
 use super::state::palette::{self as pal, PaletteState};
+use super::state::review::VerifyMode;
 use super::state::toasts::{ToastAction, ToastKind, Toasts, count_label};
 use super::state::workspace::{self, FolderFacts, Primary, Screen, Step, StepStatus, Workspace};
 use super::theme::{
@@ -479,6 +480,7 @@ impl AnonApp {
         let mut anonymize = AnonymizeState::default();
         anonymize.key_dir = platform.keys_dir();
         anonymize.review.preview = prefs.ai_preview;
+        anonymize.review.mode = VerifyMode::from_pref(prefs.document_view);
         let mut app = Self {
             workspace,
             anonymize,
@@ -3372,14 +3374,19 @@ suivante.",
         if folder {
             self.action_bar(ui, &mut effects);
         }
-        // Vérifier dans le document : trois colonnes sur toute la fenêtre,
-        // chacune avec son propre défilement.
-        let in_document = folder
+        // Vérifier : la barre des vues (« Document | Tableau ») en haut, la
+        // même dans les deux vues. Dans le document : trois colonnes sur toute
+        // la fenêtre, chacune avec son propre défilement.
+        let verify_views = folder
             && self.workspace.step == Step::Verify
-            && screens::review::active(&self.anonymize);
+            && screens::verify::has_views(&self.anonymize);
         CentralPanel::default()
             .frame(Frame::new().fill(p.page))
             .show(ui, |ui| {
+                if verify_views {
+                    screens::verify::view_bar(ui, &mut self.anonymize);
+                }
+                let in_document = verify_views && screens::review::active(&self.anonymize);
                 if in_document {
                     self.anonymize.review.single_keys = self.prefs.single_key_shortcuts;
                     screens::review::show(ui, &mut self.anonymize, &self.session);
@@ -3436,6 +3443,9 @@ suivante.",
         }
         if let Some(on) = self.anonymize.review.preview_chosen.take() {
             self.prefs.ai_preview = on;
+        }
+        if let Some(mode) = self.anonymize.review.mode_chosen.take() {
+            self.prefs.document_view = mode == VerifyMode::Document;
         }
         self.apply(ui, effects);
         // Traitements synchrones (tests) : résultat visible dès cette image.

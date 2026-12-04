@@ -260,7 +260,17 @@ fn analyze(app: &mut AnonApp) {
     analyze_these(app, &FICHIERS);
 }
 
+/// Comme [`analyze_these_in_default_view`], en vue document : ces tests ont été
+/// écrits quand la vue document était celle de la première ouverture ; ils
+/// gardent ce qu'ils montrent. La vue tableau par défaut a ses propres tests.
 fn analyze_these(app: &mut AnonApp, names: &[&str]) {
+    analyze_these_in_default_view(app, names);
+    app.anonymize.review.mode = VerifyMode::Document;
+}
+
+/// Ajoute les fichiers `names` et les analyse, dans la vue de la première
+/// ouverture (le tableau).
+fn analyze_these_in_default_view(app: &mut AnonApp, names: &[&str]) {
     let engine = app.engine.clone().unwrap();
     let paths: Vec<PathBuf> = names.iter().map(|n| exemple(n)).collect();
     app.anonymize.add_files(
@@ -483,6 +493,31 @@ fn verify_table() {
     snap("dossier_1d_vue_tableau", |app| {
         analyze(app);
         app.anonymize.review.mode = VerifyMode::Table;
+    });
+}
+
+#[test]
+fn verify_default_table_next_pending() {
+    let _rendu = rendu();
+    // Première ouverture : le tableau ; « Suivante à décider » a mis une ligne
+    // en avant, ses boutons « Confirmer » à droite.
+    snap("dossier_1k_vue_tableau_par_defaut", |app| {
+        analyze_these_in_default_view(app, &FICHIERS);
+        app.anonymize.set_state_filter(StateFilter::Pending);
+        app.anonymize.focus_next_pending();
+    });
+}
+
+#[test]
+fn verify_search_counter() {
+    let _rendu = rendu();
+    // Recherche dans le document : compteur « 2 sur N » et flèches.
+    snap("dossier_1l_recherche_compteur", |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.sync_review(&app.session);
+        app.anonymize.review.search = "le".into();
+        app.anonymize.find_step(true);
+        app.anonymize.find_step(true);
     });
 }
 
@@ -873,9 +908,15 @@ fn parcours_complet_au_clavier() {
     let checked = h.state().anonymize.selected_count();
     assert!(checked > 10);
 
-    // Vérifier : le tableau de la V1 est derrière « Vue tableau » (lot 7b) ;
-    // une décision au clavier, annulée puis rétablie.
-    tab_to(&mut h, "Vue tableau", 60);
+    // Vérifier : le tableau à la première ouverture ; le sélecteur « Document
+    // | Tableau » se manie au clavier. Puis une décision au clavier, annulée
+    // puis rétablie.
+    assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
+    tab_to(&mut h, "Document", 60);
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().anonymize.review.mode, VerifyMode::Document);
+    tab_to(&mut h, "Tableau", 4);
     h.key_press(Key::Enter);
     h.run();
     assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
@@ -909,14 +950,16 @@ fn parcours_complet_au_clavier() {
     assert_eq!(h.state().anonymize.selected_count(), checked);
 
     // Des valeurs restent à décider : Ctrl+Entrée mène à la première, dans
-    // son document ; « Voir le bilan quand même » passe outre (lot 6).
+    // la vue choisie (ici le tableau, où sa ligne est mise en avant) ; « Voir
+    // le bilan quand même » passe outre (lot 6).
     if h.state().anonymize.undecided_count() > 0 {
         h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
         h.run();
         let st = &h.state().anonymize;
         assert_eq!(h.state().workspace.step, Step::Verify);
-        assert_eq!(st.review.mode, VerifyMode::Document);
+        assert_eq!(st.review.mode, VerifyMode::Table);
         assert!(st.review.current.is_some_and(|id| st.is_undecided(id)));
+        assert_eq!(st.focus_value, st.review.current);
         tab_to(&mut h, BILAN_ANYWAY, 80);
         h.key_press(Key::Enter);
     } else {
@@ -2658,7 +2701,7 @@ fn bascule_vers_la_vue_tableau_et_retour() {
     let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
     h.run();
     assert!(h.query_by_label("Trier par Valeur").is_none());
-    h.get_by_label("Vue tableau").click();
+    h.get_by_label(TABLE_VIEW).click();
     h.run();
     assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
     h.get_by_label("Trier par Valeur");
@@ -2670,10 +2713,305 @@ fn bascule_vers_la_vue_tableau_et_retour() {
     h.get_by_label(&format!("Sélectionner {value}")).click();
     h.run();
     assert!(!h.state().anonymize.is_undecided(id));
-    h.get_by_label("Vue document").click();
+    h.get_by_label(DOCUMENT_VIEW).click();
     h.run();
     assert_eq!(h.state().anonymize.review.mode, VerifyMode::Document);
     h.get_by_label("Rechercher dans le document");
+}
+
+use anonymiseur::ui::screens::review::{NEXT_RESULT, PREVIEW_GROUP, PREVIOUS_RESULT};
+use anonymiseur::ui::screens::verify::{
+    CONFIRM_SHOWN, DOCUMENT_VIEW, NEXT_PENDING, TABLE_VIEW, VIEW_GROUP, confirm_label,
+    confirmed_notice,
+};
+
+/// Rectangle du choix `label` du sélecteur des vues, et s'il est choisi.
+fn view_choice(h: &Harness<'_, AnonApp>, label: &str) -> (egui::Rect, bool) {
+    let node = h.get_by_role_and_label(Role::RadioButton, label);
+    let selected = node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
+    (node.rect(), selected)
+}
+
+#[test]
+fn le_tableau_d_abord_puis_la_vue_choisie_au_meme_endroit() {
+    let _rendu = rendu();
+    for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
+        let mut h = app(w, hh, |app| {
+            analyze_these_in_default_view(app, &["notes.txt"])
+        });
+        h.run();
+        // Première ouverture : le tableau, choisi dans le sélecteur.
+        assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
+        h.get_by_role_and_label(Role::RadioGroup, VIEW_GROUP);
+        let (table_at, on) = view_choice(&h, TABLE_VIEW);
+        assert!(on, "{w} : « Tableau » choisi");
+        let (doc_at, on) = view_choice(&h, DOCUMENT_VIEW);
+        assert!(!on);
+        h.get_by_label("Trier par Valeur");
+        // « Mon document | Ce que l'IA verra » : seulement dans le document.
+        assert!(h.query_by_label(PREVIEW_GROUP).is_none());
+        h.get_by_label(DOCUMENT_VIEW).click();
+        h.run();
+        assert_eq!(h.state().anonymize.review.mode, VerifyMode::Document);
+        assert!(h.state().prefs.document_view, "choix retenu");
+        h.get_by_label(PREVIEW_GROUP);
+        // Le sélecteur n'a pas bougé d'un pixel.
+        let (doc_now, on) = view_choice(&h, DOCUMENT_VIEW);
+        assert!(on);
+        assert_eq!(doc_now, doc_at, "{w} : même place dans les deux vues");
+        assert_eq!(view_choice(&h, TABLE_VIEW).0, table_at);
+        // Sous l'en-tête, à gauche.
+        assert!(doc_at.min.x <= 40.0 && doc_at.min.y < 140.0, "{doc_at:?}");
+        h.get_by_label(TABLE_VIEW).click();
+        h.run();
+        assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
+        assert!(!h.state().prefs.document_view);
+    }
+}
+
+/// Vrai si une forme peinte couvre toute la largeur de la ligne dont le centre
+/// est à la hauteur `y`, avec le fond ou le contour d'une ligne mise en avant.
+fn row_highlighted(h: &Harness<'_, AnonApp>, y: f32) -> bool {
+    let p = theme::light();
+    h.output()
+        .shapes
+        .iter()
+        .any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(r) => {
+                r.rect.width() > 600.0
+                    && r.rect.min.y <= y
+                    && r.rect.max.y >= y
+                    && (r.fill == p.primary_subtle
+                        || (r.stroke.color == p.border_focus && r.stroke.width >= 2.0))
+            }
+            _ => false,
+        })
+}
+
+/// Bouton « Suivante à décider » : sa ligne reste en avant (fond et contour,
+/// focus clavier) d'une image à l'autre, et non le temps d'un éclair : le
+/// focus donné pendant l'image du clic était aussitôt repris par egui.
+/// Au moins `n` valeurs à décider, quelle que soit l'édition : sans IA de
+/// noms, l'édition Lite n'en trouve qu'une dans `notes.txt`. Les premières
+/// valeurs sûres du dossier rejoignent alors la file, avec leur choix.
+fn at_least_pending(app: &mut AnonApp, n: usize) {
+    let missing = n.saturating_sub(app.anonymize.undecided_count());
+    if let Some(analysis) = app.anonymize.analysis.as_mut() {
+        for c in analysis
+            .candidates
+            .iter_mut()
+            .filter(|c| !c.left_visible && !needs_confirmation(c))
+            .take(missing)
+        {
+            c.ambiguous = true;
+        }
+    }
+    assert!(app.anonymize.undecided_count() >= n);
+}
+
+#[test]
+fn suivante_a_decider_garde_la_ligne_en_avant() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these_in_default_view(app, &["notes.txt"]);
+        at_least_pending(app, 2);
+    });
+    h.run();
+    assert!(h.state().anonymize.undecided_count() >= 2);
+    h.get_by_label(NEXT_PENDING).click();
+    for _ in 0..6 {
+        h.step();
+    }
+    let st = &h.state().anonymize;
+    let id = st.focus_value.expect("une ligne mise en avant");
+    assert!(st.is_undecided(id));
+    let value = st.candidate(id).unwrap().value.clone();
+    let check_label = format!("Sélectionner {value}");
+    let check = h.get_by_label(&check_label);
+    assert!(
+        check.accesskit_node().is_focused(),
+        "la case de la ligne garde le focus clavier"
+    );
+    let y = check.rect().center().y;
+    assert!(row_highlighted(&h, y), "la ligne reste en avant");
+    // Encore quelques images, sans rien toucher : toujours en avant.
+    h.run();
+    assert!(row_highlighted(&h, y));
+    // Un clic ailleurs : la mise en avant s'en va.
+    h.get_by_label("Trier par Type").click();
+    h.run();
+    assert_eq!(h.state().anonymize.focus_value, None);
+}
+
+#[test]
+fn confirmer_une_ligne_puis_la_suivante() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these_in_default_view(app, &["notes.txt"]);
+        at_least_pending(app, 2);
+        app.anonymize.set_state_filter(StateFilter::Pending);
+    });
+    h.run();
+    let pending = h.state().anonymize.undecided_count();
+    assert!(pending >= 2, "{pending}");
+    let visible = h.state().anonymize.visible();
+    let value = |h: &Harness<'_, AnonApp>, id: usize| {
+        h.state().anonymize.candidate(id).unwrap().value.clone()
+    };
+    // « Suivante à décider » met la première en avant ; « Confirmer » sur sa
+    // ligne garde son choix, elle quitte « À décider ».
+    h.get_by_label(NEXT_PENDING).click();
+    h.run();
+    let first = h.state().anonymize.focus_value.unwrap();
+    assert_eq!(first, visible[0]);
+    let masked = h.state().anonymize.candidate(first).unwrap().selected;
+    h.get_by_label(&confirm_label(&value(&h, first))).click();
+    h.run();
+    let st = &h.state().anonymize;
+    assert!(!st.is_undecided(first));
+    assert_eq!(st.candidate(first).unwrap().selected, masked, "choix gardé");
+    assert_eq!(st.undecided_count(), pending - 1);
+    assert!(
+        !st.visible().contains(&first),
+        "hors du filtre « À décider »"
+    );
+    h.get_by_label(&format!("À décider ({})", pending - 1));
+    // L'appui suivant va à la ligne d'après.
+    h.get_by_label(NEXT_PENDING).click();
+    h.run();
+    assert_eq!(h.state().anonymize.focus_value, Some(visible[1]));
+    // « Confirmer les choix affichés » : toutes les lignes affichées, en une
+    // décision annulable depuis la notification.
+    h.get_by_label(CONFIRM_SHOWN).click();
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), 0);
+    assert!(h.query_by_label(NEXT_PENDING).is_none());
+    assert!(h.query_by_label(CONFIRM_SHOWN).is_none());
+    let notice = confirmed_notice(pending - 1);
+    h.get_by_label(&format!("Annuler : {notice}")).click();
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), pending - 1);
+}
+
+#[test]
+fn recherche_dans_le_document_compte_et_parcourt_les_resultats() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
+    h.run();
+    // Rien de cherché : ni compteur ni flèches.
+    assert!(h.query_by_label(NEXT_RESULT).is_none());
+    let needle = "le";
+    h.get_by_label("Rechercher dans le document").click();
+    h.run();
+    h.event(egui::Event::Text(needle.into()));
+    h.run();
+    let total = h.state_mut().anonymize.find_status().unwrap().total;
+    assert!(total >= 3, "{total}");
+    h.get_by_label(&format!("1 sur {total}"));
+    for label in [PREVIOUS_RESULT, NEXT_RESULT] {
+        let r = h.get_by_label(label);
+        assert!(!r.accesskit_node().is_disabled(), "{label}");
+    }
+    // Entrée : le suivant ; Maj+Entrée : le précédent ; en boucle.
+    h.key_press(Key::Enter);
+    h.run();
+    h.get_by_label(&format!("2 sur {total}"));
+    assert!(
+        h.ctx.memory(|m| m.focused()) == Some(field_id(anonymiseur::ui::app::SEARCH_FIELD)),
+        "le champ garde le focus"
+    );
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    h.run();
+    h.get_by_label(&format!("1 sur {total}"));
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    h.run();
+    h.get_by_label(&format!("{total} sur {total}"));
+    h.get_by_label(NEXT_RESULT).click();
+    h.run();
+    h.get_by_label(&format!("1 sur {total}"));
+    h.get_by_label(PREVIOUS_RESULT).click();
+    h.run();
+    h.get_by_label(&format!("{total} sur {total}"));
+    // Le résultat est sélectionné (et l'écran y a défilé).
+    let st = &h.state().anonymize;
+    assert!(st.current_find().is_some());
+    assert_eq!(
+        st.selected_text().map(|t| t.to_lowercase()).as_deref(),
+        Some(needle)
+    );
+    // Rien trouvé.
+    h.get_by_label("Rechercher dans le document").click();
+    h.run();
+    h.event(egui::Event::Text("zzqx".into()));
+    h.run();
+    h.get_by_label("Aucun résultat");
+    assert!(h.get_by_label(NEXT_RESULT).accesskit_node().is_disabled());
+    // L'aperçu « Ce que l'IA verra » a le même compteur.
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &["notes.txt"]);
+        app.anonymize.set_preview(true);
+        app.anonymize.review.search = "le".into();
+    });
+    h.run();
+    let total = h.state_mut().anonymize.find_status().unwrap().total;
+    assert!(total >= 1);
+    // Aucun résultat courant tant qu'on n'a pas avancé : le nombre seul.
+    h.get_by_label(&anonymiseur::ui::state::toasts::count_label(
+        total,
+        "résultat",
+        "résultats",
+    ));
+    h.get_by_label(NEXT_RESULT).click();
+    h.run();
+    assert!(h.state().anonymize.review.found.is_some());
+    h.get_by_label(&format!("1 sur {total}"));
+}
+
+#[test]
+fn bilan_les_changements_en_deux_colonnes_si_la_largeur_le_permet() {
+    let _rendu = rendu();
+    let setup = |app: &mut AnonApp| {
+        analyze_these(app, &BILAN);
+        assess_now(app);
+        let settings = app.assess_settings();
+        let assessed = app.anonymize.assessment(&settings).cloned().unwrap();
+        for v in bilan::subjects(&app.anonymize, &assessed) {
+            app.anonymize
+                .bilan
+                .toggle_detail(&v.subject, DetailPart::Changes(0));
+        }
+        app.workspace.enter(Step::Bilan);
+    };
+    for (w, columns) in [(1280.0, 2), (900.0, 1)] {
+        let mut h = app(w, 2400.0, setup);
+        h.run();
+        let st = &h.state().anonymize;
+        let assessed = st.bilan.latest.clone().unwrap();
+        let views = bilan::subjects(st, &assessed);
+        let list = views
+            .iter()
+            .flat_map(|v| v.fixes.iter())
+            .find_map(|(fix, _)| bilan::fix_changes(st, fix))
+            .expect("des changements");
+        assert!(list.lines() > bilan::CHANGES_ONE_COLUMN_MAX, "{list:?}");
+        // Tout est à l'écran, sans « et N autres », avec un titre par type.
+        assert!(all_texts(&h).iter().all(|t| !t.contains(" autres")));
+        for g in &list.groups {
+            h.get_by_label(&g.label);
+        }
+        let lefts: std::collections::BTreeSet<i32> = list
+            .changes()
+            .map(|(from, to)| {
+                h.get_all_by_label(&format!("{from} → {to}"))
+                    .next()
+                    .unwrap()
+                    .rect()
+                    .min
+                    .x as i32
+            })
+            .collect();
+        assert_eq!(lefts.len(), columns, "{w} : {lefts:?}");
+    }
 }
 
 #[test]
@@ -4922,14 +5260,14 @@ fn chaque_bouton_a_son_raccourci_dans_l_infobulle() {
 #[test]
 fn verifier_ne_montre_plus_les_categories() {
     let _rendu = rendu();
-    // Trois colonnes : la colonne de gauche ne garde que les documents et
-    // « Vue tableau ».
+    // Trois colonnes : la colonne de gauche ne garde que les documents ; le
+    // sélecteur « Document | Tableau » est au-dessus.
     for (w, hh) in [(1280.0, 800.0), (1000.0, 700.0)] {
         let mut h = app(w, hh, |app| {
             analyze_these(app, &["notes.txt", "planning.ods"])
         });
         h.run();
-        h.get_by_label("Vue tableau");
+        h.get_by_label(TABLE_VIEW);
         for t in all_texts(&h) {
             assert!(
                 !t.to_lowercase().contains("catégories"),
@@ -5225,38 +5563,44 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// « À décider », « Masquées », « Visibles ») ; +2 sur chaque bilan à point
 /// « À corriger » (« Voir les N lignes concernées » et « Voir les N
 /// changements », deux boutons repliables).
+///
+/// Lot « Vue de Vérifier » : +1 sur chaque écran de Vérifier, le sélecteur
+/// « Document | Tableau » (deux boutons radio) remplaçant le bouton « Vue
+/// tableau » ou « Vue document » ; +1 de plus sur les deux écrans de la vue
+/// tableau, « Confirmer les choix affichés ». Le bouton « Confirmer » de
+/// chaque ligne est un contenu de ligne, hors budget comme ses voisins.
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 11),
-    ("vérifier", 24),
-    ("vérifier, images", 21),
-    ("vérifier, vue tableau", 37),
+    ("vérifier", 25),
+    ("vérifier, images", 22),
+    ("vérifier, vue tableau", 39),
     ("bilan", 15),
     ("envoyer", 26),
     ("envoyé", 16),
     ("réponse", 18),
     ("clé à ouvrir", 16),
-    ("palette", 24),
+    ("palette", 25),
     ("raccourcis", 14),
     ("bilan, tableau", 20),
     ("envoyer sans clé", 14),
     ("envoyé sans clé", 16),
     ("réponse, clé expirée", 19),
-    ("vérifier, tableau", 37),
-    ("vérifier, sélection", 27),
-    ("vérifier, listes dépliées", 23),
+    ("vérifier, tableau", 39),
+    ("vérifier, sélection", 28),
+    ("vérifier, listes dépliées", 24),
     ("bilan, corrigé", 15),
     ("bilan, anonymiser définitivement", 20),
     ("envoyer, retenir", 17),
     ("envoyer, noter la phrase", 20),
     ("réponse, clé verrouillée", 16),
     ("réponse, restaurée avec repérage", 18),
-    ("fermer le dossier", 28),
-    ("puce du dossier, panneau ouvert", 33),
+    ("fermer le dossier", 29),
+    ("puce du dossier, panneau ouvert", 34),
     ("envoyer, réglages de la clé dépliés", 23),
     ("envoyé, fiche dépliée", 26),
     ("bilan, contexte déplié", 33),
     ("bilan, panneau du destinataire", 27),
-    ("vérifier, aperçu", 23),
+    ("vérifier, aperçu", 24),
     ("accueil, objectif anonymiser", 11),
     ("bibliothèque de termes, proposition", 13),
     ("bibliothèque de termes", 19),

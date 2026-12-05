@@ -56,12 +56,11 @@ Les listes « Toujours masquer » (termes cherchés dans chaque dossier : nom de
 - **Google Docs, Sheets, Slides** : dans Google, choisissez Fichier, Télécharger, puis le format Microsoft Office ou OpenDocument. Un raccourci `.gdoc` ou `.gsheet` ne contient pas le document.
 - **Anciens formats `.doc`, `.xls`, `.ppt`** : ouvrez le fichier dans Word, Excel ou PowerPoint et réenregistrez-le au format moderne. L'application affiche ce conseil si vous en déposez un.
 
-## Deux éditions
+## Édition
 
-- **Complète** : règles, dictionnaires, IA de noms (deux modèles embarqués, un pour le français, un pour les autres langues) et détection des visages dans les images.
-- **Lite** : règles et dictionnaires seulement. Les noms de personnes et de sociétés sont repérés avec moins de fiabilité, et les visages ne sont pas vérifiés : le bilan d'un dossier qui contient des images est alors « non concluant ». Une pastille « Lite » dans l'en-tête le rappelle ; « À propos d'Anonymiseur » (palette, ou panneau des raccourcis F1) donne la version et l'édition, la licence, les limites connues et un bouton « Voir les publications » qui ouvre la page des publications dans le navigateur à votre demande (l'application ne se connecte à rien d'elle-même).
+Une seule édition est publiée, pour Windows 10 ou 11 (64 bits) et pour Mac Apple Silicon (macOS 13.4 ou plus récent) : règles, dictionnaires, IA de noms (deux modèles embarqués, un pour le français, un pour les autres langues) et détection des visages dans les images. « À propos d'Anonymiseur » (palette, ou panneau des raccourcis F1) donne la version, la licence, les limites connues et un bouton « Voir les publications » qui ouvre la page des publications dans le navigateur à votre demande (l'application ne se connecte à rien d'elle-même).
 
-Sur macOS avec processeur Intel, seule l'édition Lite est prévue.
+Les Mac à processeur Intel ne sont plus pris en charge : ONNX Runtime, qui fait tourner l'IA de noms, n'y a pas de version précompilée.
 
 ## Données reconnues
 
@@ -129,7 +128,7 @@ Le bouton en haut à droite choisit le thème : Système (par défaut, suit le r
 
 ## Compiler depuis les sources
 
-Voir [AGENTS.md](AGENTS.md) pour les commandes et l'architecture, et [crates/anon-pdf/BUILD.md](crates/anon-pdf/BUILD.md) pour les prérequis du PDF et de l'OCR (Windows et macOS). L'édition Lite se compile avec `--no-default-features` sur le paquet `anonymiseur`.
+Voir [AGENTS.md](AGENTS.md) pour les commandes et l'architecture, et [crates/anon-pdf/BUILD.md](crates/anon-pdf/BUILD.md) pour les prérequis du PDF et de l'OCR (Windows et macOS). Sans les modèles, `--no-default-features` sur le paquet `anonymiseur` compile l'application sans IA, pour le développement seulement.
 
 ## Licence
 

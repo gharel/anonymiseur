@@ -4,6 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+### Retiré
+- **Éditions Lite** : ni `Anonymiseur-Lite.exe` ni paquet pour Mac Intel ne sont plus construits ni publiés. Seule l'édition complète est livrée, pour Windows 10 ou 11 (64 bits) et Mac Apple Silicon (macOS 13.4 ou plus récent) ; le site l'annonce avec sa configuration minimale. Retirés : tâches « macOS Intel (Lite) » de la publication et « Test édition Lite » de la CI, option `-Edition` de `tools/build-release.ps1`, `-Lite` de `tools/perf.ps1`, argument `Lite` de `packaging/macos/bundle.sh`. La fonctionnalité Rust `ia` reste désactivable pour compiler sans les modèles en développement.
+
 ## [2.4.0] - 2026-12-04
 
 ### Ajouté

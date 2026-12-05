@@ -11,8 +11,8 @@ workspace = true
 
 [features]
 default = ["ia"]
-# IA de noms embarquée (ONNX Runtime + modèles de assets/ner/). À désactiver pour
-# l'édition Lite et pour macOS Intel : `--no-default-features`.
+# IA de noms embarquée (ONNX Runtime + modèles de assets/ner/). Désactivable en
+# développement (`--no-default-features`) pour compiler sans les modèles ; non publiée.
 ia = ["dep:anon-ner", "anon-ner/ia", "anon-ner/embed"]
 
 [dependencies]

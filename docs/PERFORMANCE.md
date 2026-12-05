@@ -6,8 +6,7 @@ Mesures du 3 décembre 2026, avec le moteur tel qu'il est livré (`moteur::build
 
 ```powershell
 . .\tools\dev-env.ps1
-.\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf          # édition complète
-.\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf -Lite    # édition Lite
+.\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf
 .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf -SansGenerer -SansClasseur -Lignes 2500,5000
 ```
 

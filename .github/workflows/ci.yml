@@ -102,34 +102,6 @@ jobs:
             exit 1
           fi
 
-  test-lite:
-    name: Test édition Lite (sans modèles)
-    # Aucun modèle téléchargé : l'édition Lite doit compiler et passer ses tests sans eux.
-    runs-on: windows-latest
-    env:
-      LIBCLANG_PATH: C:\Program Files\LLVM\bin
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Installer la chaîne d'outils
-        shell: bash
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: lite
-      - name: Aucun modèle présent
-        shell: bash
-        run: |
-          if ls assets/ner/*.onnx >/dev/null 2>&1; then
-            echo "::error::Des modèles .onnx sont présents : le test Lite ne prouverait rien."
-            exit 1
-          fi
-      - name: Tests de l'application (Lite)
-        run: cargo test -p anonymiseur --no-default-features
-        env:
-          INSTA_UPDATE: no
-
   recette-office:
     name: Recette Office (LibreOffice)
     # Les fichiers masqués et restaurés des exemples Word, Excel, PowerPoint et OpenDocument

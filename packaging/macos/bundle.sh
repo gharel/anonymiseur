@@ -2,10 +2,9 @@
 # Construit Anonymiseur.app autour d'un exécutable déjà compilé, puis l'archive en .zip avec ditto.
 #
 # Usage, depuis la racine du dépôt (macOS seulement : sips, iconutil, codesign, ditto) :
-#     packaging/macos/bundle.sh <exécutable> <dossier de sortie> <nom de l'archive sans .zip> [Lite]
+#     packaging/macos/bundle.sh <exécutable> <dossier de sortie> <nom de l'archive sans .zip>
 # Exemple :
 #     packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-macos-arm64
-#     packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-Lite-macos-x64 Lite
 #
 # Variables : VERSION (sinon lue dans Cargo.toml), MACOSX_DEPLOYMENT_TARGET (défaut 13.4),
 # CODESIGN_IDENTITY (identité Developer ID ; absente : signature ad hoc).
@@ -13,14 +12,13 @@
 set -euo pipefail
 
 if [ "$#" -lt 3 ]; then
-  echo "usage : $0 <exécutable> <dossier de sortie> <nom de l'archive> [Lite]" >&2
+  echo "usage : $0 <exécutable> <dossier de sortie> <nom de l'archive>" >&2
   exit 2
 fi
 
 binaire="$1"
 sortie="$2"
 archive="$3"
-edition="${4:-}"
 
 racine="$(cd "$(dirname "$0")/../.." && pwd)"
 plist_modele="$racine/packaging/macos/Info.plist"
@@ -32,13 +30,8 @@ if [ -z "${VERSION:-}" ]; then
 fi
 min_macos="${MACOSX_DEPLOYMENT_TARGET:-13.4}"
 
-if [ "$edition" = "Lite" ]; then
-  nom="Anonymiseur Lite"
-  bundle_id="fr.skazy-formation.anonymiseur-lite"
-else
-  nom="Anonymiseur"
-  bundle_id="fr.skazy-formation.anonymiseur"
-fi
+nom="Anonymiseur"
+bundle_id="fr.skazy-formation.anonymiseur"
 
 [ -f "$binaire" ] || { echo "Exécutable introuvable : $binaire" >&2; exit 1; }
 [ -f "$icone_source" ] || { echo "Icône introuvable : $icone_source" >&2; exit 1; }

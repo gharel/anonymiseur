@@ -6,18 +6,18 @@ Recopiez cette liste dans le ticket de la version et cochez au fur et à mesure.
 
 ## Préparation
 
-- [ ] Version : ____  Édition : complète (Apple Silicon) / Lite (Intel)
+- [ ] Version : ____  (Mac Apple Silicon)
 - [ ] Mac : modèle ____, macOS ____, écran Retina oui / non
 - [ ] Empreinte de l'archive vérifiée : `shasum -a 256 Anonymiseur-macos-arm64.zip`, identique à `SHA256SUMS` de la publication
 - [ ] Préférences d'une version précédente effacées pour un premier lancement réel : `~/Library/Application Support/Anonymiseur/`
 
 ## Premier lancement et Gatekeeper
 
-- [ ] L'archive se décompresse par un double-clic ; le paquet s'appelle « Anonymiseur » (ou « Anonymiseur Lite ») et a l'icône de la charte.
+- [ ] L'archive se décompresse par un double-clic ; le paquet s'appelle « Anonymiseur » et a l'icône du logiciel (document caviardé).
 - [ ] Paquet glissé dans Applications, puis ouvert par un double-clic.
 - [ ] **Non notarisé** : Gatekeeper refuse ; Réglages Système, Confidentialité et sécurité, « Ouvrir quand même » l'ouvre, comme l'écrit le README.
 - [ ] **Notarisé** (secrets Apple présents, voir [SIGNATURE.md](SIGNATURE.md)) : seule la question « téléchargée depuis Internet » apparaît ; `spctl --assess --type execute --verbose /Applications/Anonymiseur.app` répond « accepted, source=Notarized Developer ID ».
-- [ ] L'en-tête montre l'édition attendue (pastille « Lite » pour l'édition Lite) ; le pied de page dit si la reconnaissance des noms est active.
+- [ ] Pas de pastille « Lite » dans l'en-tête ; le pied de page dit que la reconnaissance des noms est active.
 - [ ] Aucune connexion réseau : Moniteur d'activité, onglet Réseau, aucun octet envoyé par Anonymiseur pendant toute la recette.
 
 ## Glisser-déposer

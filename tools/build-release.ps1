@@ -1,21 +1,16 @@
-# Construit les deux exécutables Windows livrés, en CRT statique :
-#     dist\Anonymiseur.exe       édition complète (IA de noms, ONNX Runtime lié statiquement)
-#     dist\Anonymiseur-Lite.exe  édition Lite (--no-default-features)
-# Affiche taille, SHA-256 et DLL importées de chacun ; échoue si une DLL hors système apparaît
+# Construit l'exécutable Windows livré, en CRT statique :
+#     dist\Anonymiseur.exe       IA de noms et visages, ONNX Runtime lié statiquement
+# Affiche sa taille, son SHA-256 et ses DLL importées ; échoue si une DLL hors système apparaît
 # (CRT Visual C++, DirectML, ONNX Runtime…). Écrit dist\SHA256SUMS.
 #
 # Usage, depuis la racine du dépôt :
 #     .\tools\build-release.ps1
-#     .\tools\build-release.ps1 -Edition Lite          # Lite seule (pas besoin d'ONNX Runtime ni des modèles)
 #     .\tools\build-release.ps1 -CheckOnly             # vérifie les exécutables déjà dans dist\
 #
-# Prérequis : ceux de crates/anon-pdf/BUILD.md (libclang dans tools\.venv), et pour l'édition
-# complète les modèles dans assets\ner\ (voir assets\ner\LISEZMOI.md) et ONNX Runtime compilé
+# Prérequis : ceux de crates/anon-pdf/BUILD.md (libclang dans tools\.venv), les modèles dans assets\ner\ (voir assets\ner\LISEZMOI.md) et ONNX Runtime compilé
 # par tools\build-ort.ps1 (lancé ici s'il manque ; ORT_LIB_PATH déjà posée est respectée).
 
 param(
-    [ValidateSet("Toutes", "Complete", "Lite")]
-    [string]$Edition = "Toutes",
     [string]$TargetDir,
     [string]$DistDir,
     [switch]$CheckOnly
@@ -28,9 +23,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $TargetDir) { $TargetDir = Join-Path $root "target-dist" }
 if (-not $DistDir) { $DistDir = Join-Path $root "dist" }
 
-$artefacts = [ordered]@{}
-if ($Edition -in @("Toutes", "Complete")) { $artefacts["Anonymiseur.exe"] = "Complete" }
-if ($Edition -in @("Toutes", "Lite")) { $artefacts["Anonymiseur-Lite.exe"] = "Lite" }
+$artefacts = @("Anonymiseur.exe")
 
 function Invoke-Checked {
     param([string]$Exe, [string[]]$Arguments)
@@ -116,21 +109,17 @@ if (-not $CheckOnly) {
     New-Item -ItemType Directory -Force $DistDir | Out-Null
     $exeCargo = Join-Path $TargetDir "release\anonymiseur.exe"
 
-    foreach ($nom in $artefacts.Keys) {
-        if ($artefacts[$nom] -eq "Complete") {
-            Test-Models
-            if (-not $env:ORT_LIB_PATH) {
-                & (Join-Path $PSScriptRoot "build-ort.ps1")
-                if (-not $?) { throw "tools\build-ort.ps1 a échoué." }
-                $env:ORT_LIB_PATH = Join-Path $root "target-ort\lib"
-                # build-ort.ps1 retire _CL_ et RUSTFLAGS pour son propre build : on les remet.
-                . (Join-Path $PSScriptRoot "dev-env.ps1") -StaticCrt
-            }
-            Write-Host "ORT_LIB_PATH=$env:ORT_LIB_PATH"
-            Invoke-Checked cargo $commun
-        } else {
-            Invoke-Checked cargo ($commun + @("--no-default-features"))
-        }
+    Test-Models
+    if (-not $env:ORT_LIB_PATH) {
+        & (Join-Path $PSScriptRoot "build-ort.ps1")
+        if (-not $?) { throw "tools\build-ort.ps1 a échoué." }
+        $env:ORT_LIB_PATH = Join-Path $root "target-ort\lib"
+        # build-ort.ps1 retire _CL_ et RUSTFLAGS pour son propre build : on les remet.
+        . (Join-Path $PSScriptRoot "dev-env.ps1") -StaticCrt
+    }
+    Write-Host "ORT_LIB_PATH=$env:ORT_LIB_PATH"
+    Invoke-Checked cargo $commun
+    foreach ($nom in $artefacts) {
         Copy-Item $exeCargo (Join-Path $DistDir $nom) -Force
     }
 }
@@ -139,7 +128,7 @@ if (-not $CheckOnly) {
 $dumpbin = Find-Dumpbin
 $echec = $false
 $empreintes = @()
-foreach ($nom in $artefacts.Keys) {
+foreach ($nom in $artefacts) {
     $exe = Join-Path $DistDir $nom
     if (-not (Test-Path $exe)) { throw "$exe absent." }
     $taille = (Get-Item $exe).Length
@@ -160,9 +149,7 @@ foreach ($nom in $artefacts.Keys) {
     }
 }
 
-if ($Edition -eq "Toutes") {
-    [IO.File]::WriteAllText((Join-Path $DistDir "SHA256SUMS"), (($empreintes -join "`n") + "`n"))
-}
+[IO.File]::WriteAllText((Join-Path $DistDir "SHA256SUMS"), (($empreintes -join "`n") + "`n"))
 
 if ($echec) { throw "Au moins un exécutable dépend d'une DLL hors système : il ne serait pas autonome." }
 Write-Host ""

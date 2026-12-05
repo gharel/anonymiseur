@@ -1,9 +1,9 @@
 name: Release
 
 # Une étiquette v* (ex. v0.2.0) construit et publie :
-#   Windows x64     : Anonymiseur.exe (complet) et Anonymiseur-Lite.exe, CRT statique, autonomes
-#   macOS arm64     : Anonymiseur (complet), paquet .app zippé
-#   macOS Intel     : Anonymiseur Lite (pas de binaires ONNX Runtime précompilés pour x86_64-apple-darwin)
+#   Windows x64     : Anonymiseur.exe, CRT statique, autonome
+#   macOS arm64     : Anonymiseur, paquet .app zippé
+# Pas de Mac Intel : ONNX Runtime n'y a pas de binaires précompilés (x86_64-apple-darwin).
 # Les modèles .onnx viennent de la release « modeles-v1 » du dépôt et sont vérifiés contre
 # assets/ner/SHA256SUMS.
 # ONNX Runtime statique (/MT) vient de la release « ort-1.31.0 » du dépôt, vérifié contre
@@ -42,7 +42,7 @@ env:
 
 jobs:
   windows:
-    name: Windows x64 (complet + Lite)
+    name: Windows x64
     # Visual Studio 2022 requis par tools/build-ort.ps1 ; windows-latest n'a que Visual Studio 2026.
     runs-on: windows-2022
     timeout-minutes: 300
@@ -108,7 +108,7 @@ jobs:
           key: release-crt-static
           workspaces: ". -> target-dist"
 
-      - name: Construire les deux éditions
+      - name: Construire
         shell: pwsh
         run: |
           $env:ORT_LIB_PATH = "$PWD\target-ort\lib"
@@ -141,7 +141,7 @@ jobs:
             $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
               Sort-Object FullName -Descending | Select-Object -First 1
             if (-not $signtool) { throw "signtool.exe introuvable." }
-            foreach ($exe in @("dist\Anonymiseur.exe", "dist\Anonymiseur-Lite.exe")) {
+            foreach ($exe in @("dist\Anonymiseur.exe")) {
               & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD `
                 /tr $env:TIMESTAMP_URL /td SHA256 /d "Anonymiseur" /du "https://gharel.github.io/anonymiseur/" $exe | Out-Null
               if ($LASTEXITCODE -ne 0) { throw "Échec de la signature de $exe" }
@@ -160,11 +160,10 @@ jobs:
           name: windows-x64
           path: |
             dist/Anonymiseur.exe
-            dist/Anonymiseur-Lite.exe
           if-no-files-found: error
 
   macos-arm64:
-    name: macOS arm64 (complet)
+    name: macOS arm64
     runs-on: macos-15
     timeout-minutes: 120
     env:
@@ -264,98 +263,9 @@ jobs:
           path: dist/Anonymiseur-macos-arm64.zip
           if-no-files-found: error
 
-  macos-intel:
-    name: macOS Intel (Lite)
-    runs-on: macos-15-intel
-    timeout-minutes: 120
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "13.4"
-      SIGNER_MACOS: ${{ secrets.APPLE_CERT_P12 != '' && secrets.APPLE_CERT_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Installer la chaîne d'outils
-        run: rustup show active-toolchain || rustup toolchain install
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-lite
-
-      - name: Construire
-        run: cargo build -p anonymiseur --release --locked --no-default-features
-
-      # Certificat Developer ID dans un trousseau temporaire : bundle.sh signe alors avec
-      # cette identité (CODESIGN_IDENTITY) au lieu de la signature ad hoc.
-      - name: Certificat Developer ID
-        if: env.SIGNER_MACOS == 'true'
-        env:
-          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-        run: |
-          trousseau="$RUNNER_TEMP/signature.keychain-db"
-          mdp_trousseau="$(openssl rand -hex 24)"
-          echo "::add-mask::$mdp_trousseau"
-          p12="$RUNNER_TEMP/signature.p12"
-          printf '%s' "$APPLE_CERT_P12" | base64 --decode > "$p12"
-          security create-keychain -p "$mdp_trousseau" "$trousseau"
-          security set-keychain-settings -lut 21600 "$trousseau"
-          security unlock-keychain -p "$mdp_trousseau" "$trousseau"
-          security import "$p12" -k "$trousseau" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign > /dev/null
-          rm -f "$p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$mdp_trousseau" "$trousseau" > /dev/null
-          security list-keychains -d user -s "$trousseau" $(security list-keychains -d user | tr -d '"')
-          identite="$(security find-identity -v -p codesigning "$trousseau" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
-          if [ -z "$identite" ]; then
-            echo "::error::Aucune identité « Developer ID Application » dans le certificat."
-            exit 1
-          fi
-          echo "CODESIGN_IDENTITY=$identite" >> "$GITHUB_ENV"
-          echo "SIGNATURE_KEYCHAIN=$trousseau" >> "$GITHUB_ENV"
-
-      - name: Paquet .app
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
-          packaging/macos/bundle.sh target/release/anonymiseur dist Anonymiseur-Lite-macos-x64 Lite
-
-      # Notarisation de l'archive, ticket agrafé au paquet, archive refaite avec le ticket.
-      - name: Notariser
-        if: env.SIGNER_MACOS == 'true'
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          app="dist/Anonymiseur Lite.app"
-          archive="dist/Anonymiseur-Lite-macos-x64.zip"
-          resultat="$(xcrun notarytool submit "$archive" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
-          echo "$resultat" | jq '{id, status}'
-          if ! echo "$resultat" | jq -e '.status == "Accepted"' > /dev/null; then
-            echo "::error::Notarisation refusée : voir xcrun notarytool log avec l'identifiant ci-dessus."
-            exit 1
-          fi
-          xcrun stapler staple "$app"
-          xcrun stapler validate "$app"
-          spctl --assess --type execute --verbose "$app"
-          rm -f "$archive"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
-
-      - name: Retirer le trousseau temporaire
-        if: always() && env.SIGNER_MACOS == 'true'
-        run: |
-          if [ -n "${SIGNATURE_KEYCHAIN:-}" ]; then security delete-keychain "$SIGNATURE_KEYCHAIN" || true; fi
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-x64
-          path: dist/Anonymiseur-Lite-macos-x64.zip
-          if-no-files-found: error
-
   publier:
     name: Publier la release
-    needs: [windows, macos-arm64, macos-intel]
+    needs: [windows, macos-arm64]
     # Seulement sur une étiquette : lancé à la main, le workflow ne publie rien.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest

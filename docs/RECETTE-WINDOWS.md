@@ -6,7 +6,7 @@ Recopiez cette liste dans le ticket de la version et cochez au fur et à mesure.
 
 ## Préparation
 
-- [ ] Version : ____  Édition : complète (`Anonymiseur.exe`) / Lite (`Anonymiseur-Lite.exe`)
+- [ ] Version : ____  (`Anonymiseur.exe`)
 - [ ] Poste : Windows ____, mise à l'échelle de l'écran ____ %, NVDA version ____
 - [ ] Empreinte vérifiée : `Get-FileHash .\Anonymiseur.exe -Algorithm SHA256`, identique à `SHA256SUMS` de la publication
 - [ ] Préférences d'une version précédente effacées pour un premier lancement réel : `%APPDATA%\Anonymiseur\`
@@ -16,7 +16,7 @@ Recopiez cette liste dans le ticket de la version et cochez au fur et à mesure.
 - [ ] **Non signé** : SmartScreen avertit ; « Informations complémentaires », puis « Exécuter quand même » l'ouvre, comme l'écrit le README. Si Smart App Control bloque, Propriétés, « Débloquer » permet l'ouverture.
 - [ ] **Signé** (secrets présents, voir [SIGNATURE.md](SIGNATURE.md)) : Propriétés, onglet « Signatures numériques » : signataire Skazy Formation (ou le service choisi), horodatage présent ; `Get-AuthenticodeSignature .\Anonymiseur.exe` répond « Valid ». Noter si SmartScreen avertit encore (réputation en cours d'acquisition).
 - [ ] L'exécutable démarre sans installer quoi que ce soit, depuis le dossier Téléchargements comme depuis une clé USB.
-- [ ] L'en-tête montre l'édition attendue (pastille « Lite » pour l'édition Lite) ; le pied de page dit si la reconnaissance des noms est active.
+- [ ] Pas de pastille « Lite » dans l'en-tête ; le pied de page dit que la reconnaissance des noms est active.
 - [ ] Aucune connexion réseau : Moniteur de ressources, onglet Réseau, aucun échange d'Anonymiseur pendant toute la recette.
 
 ## Glisser-déposer

@@ -94,7 +94,7 @@ Le Mac App Store n'est pas visé : son bac à sable interdirait les raccourcis g
 
 ## Ce que fait la publication
 
-- **Windows** : `signtool sign /fd SHA256 /tr <horodatage> /td SHA256` sur `Anonymiseur.exe` et `Anonymiseur-Lite.exe`, puis `signtool verify /pa /tw`. Le `.pfx` n'est écrit sur le disque de l'exécuteur que le temps de l'étape, et effacé même en cas d'échec. `tools/build-release.ps1 -CheckOnly` revérifie ensuite les DLL et recalcule `dist\SHA256SUMS`.
+- **Windows** : `signtool sign /fd SHA256 /tr <horodatage> /td SHA256` sur `Anonymiseur.exe`, puis `signtool verify /pa /tw`. Le `.pfx` n'est écrit sur le disque de l'exécuteur que le temps de l'étape, et effacé même en cas d'échec. `tools/build-release.ps1 -CheckOnly` revérifie ensuite les DLL et recalcule `dist\SHA256SUMS`.
 - **macOS** : le `.p12` est importé dans un trousseau temporaire au mot de passe tiré au hasard ; `packaging/macos/bundle.sh` signe avec `codesign --options runtime --timestamp` (variable `CODESIGN_IDENTITY`) ; l'archive est notarisée (`notarytool submit --wait`), le ticket est agrafé, l'archive est refaite. Le trousseau est supprimé à la fin, même en cas d'échec.
 - **Secrets** : chaque secret n'est donné qu'à l'étape qui l'utilise. Les conditions `if:` lisent seulement des variables de tâche (`SIGNER_WINDOWS`, `SIGNER_MACOS`) qui valent `true` ou `false`, jamais la valeur d'un secret. Aucune commande n'affiche un secret ; GitHub masque en plus leurs valeurs dans les journaux.
 - **Notes de version** : elles disent, pour chaque système, si les exécutables sont signés ou s'il faut suivre la section « Premier lancement » du README.

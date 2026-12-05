@@ -3,8 +3,7 @@
 # l'extérieur du processus, pic de l'ensemble de travail). Résultats : docs/PERFORMANCE.md.
 #
 # Usage, depuis la racine du dépôt, après . .\tools\dev-env.ps1 :
-#     .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf           # édition complète
-#     .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf -Lite     # édition Lite
+#     .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf
 #     .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf -SansGenerer
 #     .\tools\perf.ps1 -Dossier $env:TEMP\anonymiseur-perf -SansClasseur -Lignes 2500,5000
 #
@@ -15,7 +14,6 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$Dossier,
-    [switch]$Lite,
     [switch]$SansGenerer,
     # Sans la mesure du classeur de 100 000 lignes : environ 2 minutes et 1 Go de mémoire
     # (PERFORMANCE.md).
@@ -29,14 +27,10 @@ Set-StrictMode -Version Latest
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
-# Tableau explicite : un « if » qui rend un seul élément le déroulerait en chaîne, que
-# l'éclatement (@features) passerait alors caractère par caractère.
-[string[]]$features = @()
-if ($Lite) { $features += "--no-default-features" }
 
 Push-Location $root
 try {
-    & cargo build -p anonymiseur --release --example perf @features
+    & cargo build -p anonymiseur --release --example perf
     if ($LASTEXITCODE -ne 0) { throw "Échec de la compilation du banc d'essai." }
 } finally {
     Pop-Location

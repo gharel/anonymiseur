@@ -76,7 +76,7 @@
       <h1 class="titre-app"><img src="img/icon-256.png" width="64" height="64" alt="">Anonymiseur</h1>
       <p class="lead">Masquez les noms, adresses, numéros et indices d'un document avant de l'envoyer à une IA, vérifiez que personne n'y reste reconnaissable, puis remettez les vraies valeurs dans sa réponse. Tout se passe sur votre ordinateur.</p>
       <p><a class="btn" href="#telechargement"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a></p>
-      <p class="sub" id="hero-os">Pour Windows et macOS. Aucune installation, aucune connexion à Internet.</p>
+      <p class="sub" id="hero-os">Pour Windows 10 et 11 (64 bits) et pour Mac Apple Silicon (macOS 13.4 ou plus récent). Aucune installation, aucune connexion à Internet.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -216,7 +216,18 @@
 <section class="alt" id="telechargement" aria-labelledby="t-dl">
   <div class="wrap">
     <h2 id="t-dl">Téléchargements</h2>
-    <p class="intro"><strong>Complète</strong> : règles, dictionnaires, IA de noms et détection des visages (modèles embarqués) ; <strong>Lite</strong> : règles et dictionnaires seulement, plus petite, sans IA de noms ni détection des visages. Les liens pointent toujours vers la dernière version publiée.</p>
+    <p class="intro">Règles, dictionnaires, IA de noms et détection des visages, tout est inclus dans un seul fichier. Les liens pointent toujours vers la dernière version publiée.</p>
+
+    <div class="card config" aria-labelledby="t-config">
+      <h3 id="t-config">Configuration minimale</h3>
+      <ul>
+        <li><strong>Windows</strong> : Windows 10 ou 11, 64 bits, processeur Intel ou AMD.</li>
+        <li><strong>macOS</strong> : macOS 13.4 (Ventura) ou plus récent, sur un Mac Apple Silicon (M1 et suivants).</li>
+        <li><strong>Mémoire</strong> : 4 Go ; 8 Go conseillés pour les classeurs de plus de 10 000 lignes.</li>
+        <li><strong>Disque</strong> : 300 Mo libres, en plus de la place des fichiers produits.</li>
+        <li>Ni installation, ni droits d'administrateur, ni connexion à Internet.</li>
+      </ul>
+    </div>
 
     <div class="dl">
       <div class="card" data-os="windows">
@@ -224,8 +235,7 @@
         <h3>Windows (64 bits)</h3>
 
         <div data-file="Anonymiseur.exe">
-          <p><strong>Édition complète</strong></p>
-          <p><a class="btn" href="https://github.com/gharel/anonymiseur/releases/latest/download/Anonymiseur.exe"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a></p>
+                    <p><a class="btn" href="https://github.com/gharel/anonymiseur/releases/latest/download/Anonymiseur.exe"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a></p>
           <p class="fname">Anonymiseur.exe</p>
           <details class="verif"><summary>Vérifier le fichier</summary>
             <p class="empty">Empreintes disponibles à la publication de la première version. <a href="https://github.com/gharel/anonymiseur/releases">Page des versions</a></p>
@@ -238,20 +248,6 @@
           </details>
         </div>
 
-        <div data-file="Anonymiseur-Lite.exe">
-          <p><strong>Édition Lite</strong></p>
-          <p><a class="btn sec" href="https://github.com/gharel/anonymiseur/releases/latest/download/Anonymiseur-Lite.exe"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger la Lite</a></p>
-          <p class="fname">Anonymiseur-Lite.exe</p>
-          <details class="verif"><summary>Vérifier le fichier</summary>
-            <p class="empty">Empreintes disponibles à la publication de la première version. <a href="https://github.com/gharel/anonymiseur/releases">Page des versions</a></p>
-            <div class="hash" hidden><code class="hash-val" id="h-lite"></code><button type="button" class="btn sec small copy" data-target="h-lite"><svg class="i sm" aria-hidden="true"><use href="#i-clipboard-paste"/></svg><span class="t">Copier</span></button></div>
-            <p><a class="vt" hidden rel="noopener" href="#">Analyser avec VirusTotal</a></p>
-            <p>Pour recalculer l'empreinte (PowerShell) :</p>
-            <code class="cmd">Get-FileHash .\Anonymiseur-Lite.exe -Algorithm SHA256</code>
-            <p>ou, dans l'invite de commandes :</p>
-            <code class="cmd">certutil -hashfile Anonymiseur-Lite.exe SHA256</code>
-          </details>
-        </div>
       </div>
 
       <div class="card" data-os="mac">
@@ -259,7 +255,7 @@
         <h3>macOS</h3>
 
         <div data-file="Anonymiseur-macos-arm64.zip">
-          <p><strong>Apple Silicon (M1 et suivants), édition complète</strong></p>
+          <p><strong>Apple Silicon (M1 et suivants)</strong></p>
           <p><a class="btn" href="https://github.com/gharel/anonymiseur/releases/latest/download/Anonymiseur-macos-arm64.zip"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a></p>
           <p class="fname">Anonymiseur-macos-arm64.zip</p>
           <details class="verif"><summary>Vérifier le fichier</summary>
@@ -271,18 +267,6 @@
           </details>
         </div>
 
-        <div data-file="Anonymiseur-Lite-macos-x64.zip">
-          <p><strong>Mac Intel, édition Lite</strong> (seule édition prévue pour Intel)</p>
-          <p><a class="btn sec" href="https://github.com/gharel/anonymiseur/releases/latest/download/Anonymiseur-Lite-macos-x64.zip"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger la Lite</a></p>
-          <p class="fname">Anonymiseur-Lite-macos-x64.zip</p>
-          <details class="verif"><summary>Vérifier le fichier</summary>
-            <p class="empty">Empreintes disponibles à la publication de la première version. <a href="https://github.com/gharel/anonymiseur/releases">Page des versions</a></p>
-            <div class="hash" hidden><code class="hash-val" id="h-x64"></code><button type="button" class="btn sec small copy" data-target="h-x64"><svg class="i sm" aria-hidden="true"><use href="#i-clipboard-paste"/></svg><span class="t">Copier</span></button></div>
-            <p><a class="vt" hidden rel="noopener" href="#">Analyser avec VirusTotal</a></p>
-            <p>Pour recalculer l'empreinte (Terminal) :</p>
-            <code class="cmd">shasum -a 256 Anonymiseur-Lite-macos-x64.zip</code>
-          </details>
-        </div>
       </div>
     </div>
 

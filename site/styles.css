@@ -124,3 +124,9 @@ footer p{margin:0 0 .6em}
 .titre-app { display: flex; align-items: center; gap: 16px; }
 .titre-app img { width: 64px; height: 64px; flex: none; border-radius: 14px; }
 @media (max-width: 480px) { .titre-app img { width: 48px; height: 48px; border-radius: 11px; } }
+
+/* Configuration minimale, au-dessus des téléchargements. */
+.card.config { margin: 0 0 24px; }
+.card.config h3 { margin-top: 0; }
+.card.config ul { margin: 0; padding-left: 20px; }
+.card.config li + li { margin-top: 6px; }

@@ -19,8 +19,8 @@
     var label = document.getElementById("hero-os");
     if (label) {
       label.textContent = os === "windows"
-        ? "Détecté : Windows. L'édition complète est recommandée."
-        : "Détecté : macOS. Version Apple Silicon (M1 et suivants), ou Lite pour un Mac Intel.";
+        ? "Détecté : Windows (10 ou 11, 64 bits)."
+        : "Détecté : macOS. Pour Mac Apple Silicon (M1 et suivants), macOS 13.4 ou plus récent.";
     }
   }
 

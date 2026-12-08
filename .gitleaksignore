@@ -1,0 +1,7 @@
+# Faux positifs de gitleaks relus le 8 décembre 2026 : données fictives de l’anonymiseur.
+# Une ligne par trouvaille : commit:fichier:règle:ligne.
+46a90e6cad4bacc494334d5607b2cbfd5dd38879:app/src/ui/state/anonymize.rs:generic-api-key:1476
+6c794fd52e493aadfc5755712912fc609f43516e:app/src/ui/state/anonymize.rs:generic-api-key:815
+8a67eed8fee57f0d6048888be315e82909c21291:app/tests/snapshots.rs:generic-api-key:104
+8a67eed8fee57f0d6048888be315e82909c21291:app/src/ui/state/anonymize.rs:generic-api-key:538
+8a67eed8fee57f0d6048888be315e82909c21291:app/src/ui/state/anonymize.rs:generic-api-key:592

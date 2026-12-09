@@ -838,7 +838,7 @@ fn table_card(
         if visible.is_empty() {
             let filtered = !st.search.trim().is_empty()
                 || !st.family_filter.is_empty()
-                || st.state_filter != StateFilter::All
+                || st.state_filter.any()
                 || st.column_filter.is_some();
             if filtered {
                 if empty_state(
@@ -905,9 +905,11 @@ fn table_card(
 }
 
 /// Seconde rangée de filtres : « Toutes », « À décider », « Masquées »,
-/// « Visibles », chacune avec son nombre. Elle se combine avec les familles ;
-/// les nombres portent sur tout le dossier, comme ceux des familles, pour
-/// qu'ils ne bougent pas quand on change l'autre filtre ou la recherche.
+/// « Visibles », chacune avec son nombre. « À décider » s'allume avec
+/// « Masquées » ou « Visibles » ; la rangée se combine avec les familles. Les
+/// nombres portent sur tout le dossier, comme ceux des familles, pour qu'ils ne
+/// bougent pas avec la famille ou la recherche ; « Masquées » et « Visibles »
+/// comptent parmi les valeurs à décider quand « À décider » est allumée.
 fn state_filters(ui: &mut Ui, st: &mut AnonymizeState) {
     let p = palette();
     let counts = st.state_counts();
@@ -920,12 +922,12 @@ fn state_filters(ui: &mut Ui, st: &mut AnonymizeState) {
                 StateFilter::Masked => p.masked,
                 StateFilter::Kept => p.neutral,
             };
-            let on = st.state_filter == f;
+            let on = st.state_filter.is_on(f);
             if filter_chip(ui, f.label(), Some(counts.of(f)), on, tint)
                 .on_hover_text(f.hint())
                 .clicked()
             {
-                st.set_state_filter(f);
+                st.toggle_state_filter(f);
             }
         }
         // « Voir le détail » de « Décider par colonne » : la colonne affichée,

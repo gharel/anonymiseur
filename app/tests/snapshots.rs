@@ -475,7 +475,7 @@ fn vue_tableau_filtres_par_etat() {
         });
         h.run();
         let n = h.state().anonymize.state_counts();
-        assert_eq!(n.pending + n.masked + n.kept, n.all);
+        assert_eq!(n.masked + n.kept, n.all);
         assert!(n.pending > 0 && n.masked > 0, "{n:?}");
         // Les quatre puces, avec leur nombre, tiennent dans la fenêtre.
         for f in StateFilter::CHOICES {
@@ -489,8 +489,21 @@ fn vue_tableau_filtres_par_etat() {
         h.get_by_label(&format!("À décider ({})", n.pending))
             .click();
         h.run();
-        assert_eq!(h.state().anonymize.state_filter, StateFilter::Pending);
+        assert!(h.state().anonymize.state_filter.is_on(StateFilter::Pending));
         assert_eq!(h.state().anonymize.visible().len(), n.pending);
+        // « Masquées » et « Visibles » comptent alors parmi les valeurs à décider.
+        let n = h.state().anonymize.state_counts();
+        assert_eq!(n.masked + n.kept, n.pending);
+        // « Masquées » s'allume avec « À décider » : l'intersection.
+        if n.masked > 0 {
+            h.get_by_label(&format!("Masquées ({})", n.masked)).click();
+            h.run();
+            let st = &h.state().anonymize;
+            assert!(st.state_filter.pending && st.state_filter.masked);
+            assert_eq!(st.visible().len(), n.masked);
+            h.get_by_label(&format!("Masquées ({})", n.masked)).click();
+            h.run();
+        }
         // Combinée à une famille : l'intersection ; les nombres ne bougent pas.
         let fam = h
             .state()
@@ -509,7 +522,7 @@ fn vue_tableau_filtres_par_etat() {
         // « Toutes » : plus de filtre d'état.
         h.get_by_label(&format!("Toutes ({})", n.all)).click();
         h.run();
-        assert_eq!(h.state().anonymize.state_filter, StateFilter::All);
+        assert!(!h.state().anonymize.state_filter.any());
     }
 }
 

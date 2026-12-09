@@ -592,7 +592,7 @@ pub struct AnonymizeState {
     /// Familles affichées ; vide = toutes.
     pub family_filter: Vec<Family>,
     /// État affiché dans la vue tableau, en plus des familles.
-    pub state_filter: StateFilter,
+    pub state_filter: StateFilters,
     /// Colonne et type affichés dans la vue tableau (« Voir le détail » de
     /// « Décider par colonne ») ; `None` : toutes.
     pub column_filter: Option<ColumnKey>,
@@ -715,21 +715,69 @@ impl StateFilter {
             StateFilter::Kept => "Valeurs laissées en clair : elles partiront telles quelles",
         }
     }
+}
 
-    /// Vrai si une valeur dans cet état passe le filtre.
-    pub fn admits(self, state: RowState) -> bool {
-        matches!(
-            (self, state),
-            (StateFilter::All, _)
-                | (StateFilter::Pending, RowState::Pending)
-                | (StateFilter::Masked, RowState::Masked)
-                | (StateFilter::Kept, RowState::Kept)
-        )
+/// Filtres d'état actifs : « À décider » se combine avec « Masquées » ou
+/// « Visibles » (intersection) ; ces deux-là s'excluent. Aucun : « Toutes ».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StateFilters {
+    pub pending: bool,
+    pub masked: bool,
+    pub kept: bool,
+}
+
+impl StateFilters {
+    /// Seulement le filtre `f` (« Toutes » : aucun).
+    pub fn only(f: StateFilter) -> Self {
+        let mut s = Self::default();
+        s.toggle(f);
+        s
+    }
+
+    /// Vrai si un filtre d'état est actif.
+    pub fn any(self) -> bool {
+        self.pending || self.masked || self.kept
+    }
+
+    /// Vrai si la puce `f` est allumée.
+    pub fn is_on(self, f: StateFilter) -> bool {
+        match f {
+            StateFilter::All => !self.any(),
+            StateFilter::Pending => self.pending,
+            StateFilter::Masked => self.masked,
+            StateFilter::Kept => self.kept,
+        }
+    }
+
+    /// Clic sur la puce `f` : « Toutes » éteint tout ; « À décider » s'allume
+    /// ou s'éteint sans toucher aux autres ; « Masquées » et « Visibles »
+    /// s'allument l'une à la place de l'autre, ou s'éteignent.
+    pub fn toggle(&mut self, f: StateFilter) {
+        match f {
+            StateFilter::All => *self = Self::default(),
+            StateFilter::Pending => self.pending = !self.pending,
+            StateFilter::Masked => {
+                self.masked = !self.masked;
+                self.kept = false;
+            }
+            StateFilter::Kept => {
+                self.kept = !self.kept;
+                self.masked = false;
+            }
+        }
+    }
+
+    /// Vrai si une valeur à décider ou non (`pending`), sélectionnée pour le
+    /// remplacement ou non (`selected`), passe les filtres.
+    pub fn admits(self, pending: bool, selected: bool) -> bool {
+        (!self.pending || pending) && (!self.masked || selected) && (!self.kept || !selected)
     }
 }
 
-/// Nombre de valeurs de chaque état (tout le dossier, sans filtre de famille
-/// ni recherche, comme les nombres des familles).
+/// Nombre de valeurs de chaque puce d'état (tout le dossier, sans filtre de
+/// famille ni recherche, comme les nombres des familles). « Masquées » et
+/// « Visibles » se partagent « Toutes », ou « À décider » si cette puce est
+/// allumée : chaque nombre est celui des lignes que la puce montrerait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StateCounts {
     pub all: usize,
@@ -774,7 +822,7 @@ impl Default for AnonymizeState {
             inputs: Vec::new(),
             analysis: None,
             family_filter: Vec::new(),
-            state_filter: StateFilter::All,
+            state_filter: StateFilters::default(),
             column_filter: None,
             column_groups_open: false,
             manual_term: String::new(),
@@ -1221,7 +1269,7 @@ impl AnonymizeState {
     /// même notion que la file « À décider » du document, voir
     /// `is_undecided`), sinon masquée ou laissée visible.
     pub fn row_state(&self, c: &Candidate) -> RowState {
-        if !self.decided.contains(&c.id) && needs_confirmation(c) {
+        if self.is_pending_row(c) {
             RowState::Pending
         } else if c.selected {
             RowState::Masked
@@ -1230,17 +1278,35 @@ impl AnonymizeState {
         }
     }
 
-    /// Nombre de valeurs de chaque état, sur tout le dossier : ces nombres ne
-    /// dépendent ni du filtre de famille ni de la recherche, comme ceux des
-    /// familles. La somme des trois états est « Toutes ».
+    /// Vrai si la valeur `c` attend une décision (voir `row_state`).
+    fn is_pending_row(&self, c: &Candidate) -> bool {
+        !self.decided.contains(&c.id) && needs_confirmation(c)
+    }
+
+    /// Vrai si la valeur `c` passe les filtres d'état.
+    pub fn state_admits(&self, c: &Candidate) -> bool {
+        self.state_filter.admits(self.is_pending_row(c), c.selected)
+    }
+
+    /// Nombre de valeurs de chaque puce d'état, sur tout le dossier : ces
+    /// nombres ne dépendent ni du filtre de famille ni de la recherche, comme
+    /// ceux des familles. « Masquées » et « Visibles » comptent parmi les
+    /// valeurs à décider si « À décider » est allumée, parmi toutes sinon.
     pub fn state_counts(&self) -> StateCounts {
         let mut n = StateCounts::default();
         for c in self.candidates() {
             n.all += 1;
-            match self.row_state(c) {
-                RowState::Pending => n.pending += 1,
-                RowState::Masked => n.masked += 1,
-                RowState::Kept => n.kept += 1,
+            let pending = self.is_pending_row(c);
+            if pending {
+                n.pending += 1;
+            }
+            if self.state_filter.pending && !pending {
+                continue;
+            }
+            if c.selected {
+                n.masked += 1;
+            } else {
+                n.kept += 1;
             }
         }
         n
@@ -1261,7 +1327,7 @@ impl AnonymizeState {
             .filter(|c| {
                 self.family_filter.is_empty() || self.family_filter.contains(&c.kind.family())
             })
-            .filter(|c| !by_state || self.state_filter.admits(self.row_state(c)))
+            .filter(|c| !by_state || self.state_admits(c))
             .filter(|c| {
                 self.column_filter
                     .as_ref()
@@ -1470,11 +1536,22 @@ impl AnonymizeState {
         self.family_filter.clear();
     }
 
-    /// Choisit l'état affiché (« Toutes » : aucun filtre d'état). La ligne mise
+    /// Ne garde que le filtre d'état `f` (« Toutes » : aucun). La ligne mise
     /// en avant n'a plus de sens dans la nouvelle liste.
     pub fn set_state_filter(&mut self, f: StateFilter) {
-        if self.state_filter != f {
-            self.state_filter = f;
+        self.set_state_filters(StateFilters::only(f));
+    }
+
+    /// Clic sur la puce d'état `f` ([`StateFilters::toggle`]).
+    pub fn toggle_state_filter(&mut self, f: StateFilter) {
+        let mut next = self.state_filter;
+        next.toggle(f);
+        self.set_state_filters(next);
+    }
+
+    fn set_state_filters(&mut self, next: StateFilters) {
+        if self.state_filter != next {
+            self.state_filter = next;
             self.focus_value = None;
         }
     }
@@ -1482,7 +1559,7 @@ impl AnonymizeState {
     /// Plus aucun filtre : ni famille, ni état, ni colonne.
     pub fn clear_all_filters(&mut self) {
         self.family_filter.clear();
-        self.state_filter = StateFilter::All;
+        self.state_filter = StateFilters::default();
         self.column_filter = None;
         self.focus_value = None;
     }
@@ -1953,9 +2030,9 @@ impl AnonymizeState {
             // La valeur ajoutée est masquée : elle doit se voir dans la liste.
             let shown = id
                 .and_then(|i| self.candidate(i))
-                .is_none_or(|c| self.state_filter.admits(self.row_state(c)));
+                .is_none_or(|c| self.state_admits(c));
             if !shown {
-                self.state_filter = StateFilter::All;
+                self.state_filter = StateFilters::default();
             }
             // Une valeur ajoutée à la main n'a pas de colonne.
             self.column_filter = None;
@@ -2727,7 +2804,8 @@ pub(super) mod tests {
         assert_eq!(of(kept), Some(RowState::Kept));
         let n = s.state_counts();
         assert_eq!(n.all, s.candidates().len());
-        assert_eq!(n.pending + n.masked + n.kept, n.all);
+        // « Masquées » et « Visibles » se partagent « Toutes ».
+        assert_eq!(n.masked + n.kept, n.all);
         assert!(n.pending >= 1 && n.masked >= 1 && n.kept >= 1, "{n:?}");
         // La même notion que la file « À décider » du document.
         assert_eq!(n.pending, s.undecided_count());
@@ -2742,19 +2820,24 @@ pub(super) mod tests {
     #[test]
     fn the_state_filter_lists_only_its_rows() {
         let (mut s, session, [pending, masked, kept]) = in_three_states();
-        assert_eq!(s.state_filter, StateFilter::All);
+        assert!(!s.state_filter.any());
         let all = s.visible();
+        let selected = |s: &AnonymizeState, id: usize| s.candidate(id).is_some_and(|c| c.selected);
         s.set_state_filter(StateFilter::Pending);
         let v = s.visible();
         assert!(v.contains(&pending) && !v.contains(&masked) && !v.contains(&kept));
+        // « Masquées » et « Visibles » comptent aussi les valeurs à décider,
+        // selon leur choix par défaut.
         s.set_state_filter(StateFilter::Masked);
         let v = s.visible();
-        assert!(v.contains(&masked) && !v.contains(&pending) && !v.contains(&kept));
+        assert!(v.contains(&masked) && !v.contains(&kept));
+        assert_eq!(v.contains(&pending), selected(&s, pending));
         s.set_state_filter(StateFilter::Kept);
         let v = s.visible();
-        assert!(v.contains(&kept) && !v.contains(&pending) && !v.contains(&masked));
-        // Les trois listes recouvrent le tableau sans se chevaucher.
-        let mut union: Vec<usize> = StateFilter::CHOICES[1..]
+        assert!(v.contains(&kept) && !v.contains(&masked));
+        assert_eq!(v.contains(&pending), !selected(&s, pending));
+        // « Masquées » et « Visibles » recouvrent le tableau sans se chevaucher.
+        let mut union: Vec<usize> = [StateFilter::Masked, StateFilter::Kept]
             .iter()
             .flat_map(|f| {
                 s.set_state_filter(*f);
@@ -2775,6 +2858,31 @@ pub(super) mod tests {
         assert_eq!(s.visible().len(), all.len());
     }
 
+    /// « À décider » s'allume avec « Masquées » ou « Visibles » : seules les
+    /// valeurs à décider de ce choix restent, et les nombres suivent.
+    #[test]
+    fn pending_combines_with_masked_or_kept() {
+        let (mut s, _, [a, b, c]) = three_pending();
+        // a et c masquées par défaut, b laissée visible ; toutes à décider.
+        s.toggle_state_filter(StateFilter::Pending);
+        s.toggle_state_filter(StateFilter::Masked);
+        assert!(s.state_filter.pending && s.state_filter.masked);
+        assert_eq!(s.visible(), vec![a, c]);
+        let n = s.state_counts();
+        assert_eq!((n.pending, n.masked, n.kept), (3, 2, 1));
+        // « Visibles » prend la place de « Masquées », « À décider » reste.
+        s.toggle_state_filter(StateFilter::Kept);
+        assert!(s.state_filter.pending && s.state_filter.kept && !s.state_filter.masked);
+        assert_eq!(s.visible(), vec![b]);
+        // Un second clic éteint la puce ; « Toutes » éteint tout.
+        s.toggle_state_filter(StateFilter::Pending);
+        assert!(!s.state_filter.pending && s.state_filter.kept);
+        assert!(s.visible().contains(&b) && !s.visible().contains(&a));
+        s.toggle_state_filter(StateFilter::All);
+        assert!(!s.state_filter.any());
+        assert!(s.state_filter.is_on(StateFilter::All));
+    }
+
     #[test]
     fn the_state_filter_combines_with_the_family_filter() {
         let (mut s, _, _) = in_three_states();
@@ -2783,27 +2891,28 @@ pub(super) mod tests {
         let Some(fam) = fam else {
             panic!("aucune valeur");
         };
-        let before = s.state_counts();
         for state in [StateFilter::Pending, StateFilter::Masked, StateFilter::Kept] {
-            s.family_filter = vec![fam];
+            s.family_filter = vec![];
             s.set_state_filter(state);
+            let before = s.state_counts();
+            s.family_filter = vec![fam];
             let v = s.visible();
             assert!(v.iter().all(|id| fam_of(&s, *id) == Some(fam)));
-            assert!(v.iter().all(|id| {
-                s.candidate(*id)
-                    .is_some_and(|c| state.admits(s.row_state(c)))
-            }));
+            assert!(
+                v.iter()
+                    .all(|id| s.candidate(*id).is_some_and(|c| s.state_admits(c)))
+            );
             let expected = s
                 .candidates()
                 .iter()
-                .filter(|c| c.kind.family() == fam && state.admits(s.row_state(c)))
+                .filter(|c| c.kind.family() == fam && s.state_admits(c))
                 .count();
             assert_eq!(v.len(), expected, "{state:?}");
-            // Les nombres ne dépendent pas des filtres.
+            // Les nombres ne dépendent pas du filtre de famille.
             assert_eq!(s.state_counts(), before);
         }
         assert_eq!(s.count_by_family(fam), {
-            s.state_filter = StateFilter::Kept;
+            s.set_state_filter(StateFilter::Kept);
             s.count_by_family(fam)
         });
     }
@@ -2829,7 +2938,7 @@ pub(super) mod tests {
             panic!("terme refusé");
         };
         assert!(s.visible().contains(&id));
-        assert_eq!(s.state_filter, StateFilter::All);
+        assert!(!s.state_filter.any());
     }
 
     #[test]

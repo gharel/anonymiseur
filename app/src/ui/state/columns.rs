@@ -4,7 +4,7 @@
 //! est remplacée partout dans le dossier, pas seulement dans sa colonne. Chaque
 //! décision groupée est une seule décision annulable. Sans egui.
 
-use super::anonymize::{AnonymizeState, StateFilter, needs_confirmation};
+use super::anonymize::{AnonymizeState, StateFilter, StateFilters, needs_confirmation};
 use super::history::Action;
 use super::review::VerifyMode;
 use super::toasts::count_label;
@@ -167,7 +167,7 @@ impl AnonymizeState {
     pub fn show_column(&mut self, key: &ColumnKey) {
         self.search.clear();
         self.family_filter.clear();
-        self.state_filter = StateFilter::Pending;
+        self.state_filter = StateFilters::only(StateFilter::Pending);
         self.column_filter = Some(key.clone());
         self.focus_value = None;
         if self.review.mode != VerifyMode::Table {

@@ -1634,8 +1634,9 @@ mod tests {
         ]);
         s.review.mode = VerifyMode::Table;
         // Une recherche et un filtre cachent « Rose » : ils sont levés.
+        // (« Rose », à décider, est masquée par défaut : « Visibles » la cache.)
         s.search = "Garnier".to_owned();
-        s.set_state_filter(StateFilter::Masked);
+        s.set_state_filter(StateFilter::Kept);
         assert!(s.review_first_undecided(&session));
         assert_eq!(s.review.mode, VerifyMode::Table, "la vue choisie reste");
         let rose = id(&s, "Rose");
@@ -1643,7 +1644,7 @@ mod tests {
         assert_eq!(s.focus_value, Some(rose), "sa ligne est mise en avant");
         assert!(s.jump, "le tableau y défile");
         assert!(s.search.is_empty());
-        assert_eq!(s.state_filter, StateFilter::All);
+        assert!(!s.state_filter.any());
         assert!(s.visible().contains(&rose));
         // Plus rien à décider : rien ne change.
         s.decide(rose, true, &session);

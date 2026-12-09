@@ -8929,3 +8929,139 @@ fn zoom_150_accueil_et_verifier_utilisables() {
     }
     results.unwrap();
 }
+
+// --- Décider par colonne ------------------------------------------------------
+
+use anonymiseur::ui::screens::columns::{detail_label, keep_label, mask_label};
+use anonymiseur::ui::screens::verify::column_filter_label;
+use anonymiseur::ui::state::columns::{ColumnGroup, column_notice};
+
+/// Classeur fictif de ventes : 36 montants et 20 âges courts, chacun dans sa
+/// colonne (valeurs à décider), des clients et des emails sûrs. Écrit
+/// dans un dossier temporaire, puis analysé (vue de la première ouverture).
+fn analyze_sales(app: &mut AnonApp) {
+    let dir = out_dir("decider-par-colonne");
+    let mut csv = String::from("Client;Email;Âge;Montant\n");
+    let first = [
+        "Hélène", "Maxime", "Noémie", "Patrice", "Sylvie", "Thibault", "Vanessa", "Armand",
+    ];
+    let last = ["Kaloï", "Garnier", "Wamytan", "Tavernier", "Lefèvre"];
+    for i in 0..36 {
+        let (f, l) = (first[i % first.len()], last[i % last.len()]);
+        csv.push_str(&format!(
+            "{f} {l};{}.{}{i}@example.com;{};{}\n",
+            f.to_lowercase(),
+            l.to_lowercase(),
+            21 + i % 20,
+            105 + i * 23
+        ));
+    }
+    let path = dir.join("ventes.csv");
+    std::fs::write(&path, csv).unwrap();
+    let engine = app.engine.clone().unwrap();
+    app.anonymize
+        .add_files([file_entry(path)], &engine.supported_extensions());
+    let job = app.anonymize.begin_analysis().unwrap();
+    let (inputs, rejected) = read_documents(&job);
+    let analysis = engine.analyze(
+        &inputs,
+        &app.anonymize.analyze_options(),
+        &app.session,
+        &NoProgress,
+    );
+    assert!(
+        app.anonymize
+            .analysis_done(inputs, rejected, analysis, &app.session)
+    );
+    app.workspace.enter(Step::Verify);
+}
+
+/// Groupe des montants de la colonne « Montant ».
+fn amounts_group(st: &AnonymizeState) -> ColumnGroup {
+    st.column_groups()
+        .into_iter()
+        .find(|g| g.key.kind == EntityKind::Montant && &*g.key.column == "Montant")
+        .unwrap_or_else(|| panic!("{:?}", st.column_groups()))
+}
+
+#[test]
+fn verifier_decider_par_colonne() {
+    let _rendu = rendu();
+    // Vue tableau : les groupes en tête, au-dessus du tableau.
+    snap("dossier_1m_decider_par_colonne", analyze_sales);
+}
+
+#[test]
+fn verifier_decider_par_colonne_document() {
+    let _rendu = rendu();
+    // Vue document : au-dessus du document et de la file.
+    snap("dossier_1n_decider_par_colonne_document", |app| {
+        analyze_sales(app);
+        app.anonymize.review.mode = VerifyMode::Document;
+    });
+}
+
+#[test]
+fn decider_par_colonne_tranche_le_groupe_en_une_decision_annulable() {
+    let _rendu = rendu();
+    let mut h = app(1280.0, 800.0, analyze_sales);
+    h.run();
+    let st = &h.state().anonymize;
+    let groups = st.column_groups();
+    assert_eq!(groups.len(), 2, "montants et âges : {groups:?}");
+    let g = amounts_group(st);
+    assert_eq!(g.ids.len(), 36);
+    let pending = st.undecided_count();
+    let selected = |h: &Harness<'_, AnonApp>| -> Vec<bool> {
+        g.ids
+            .iter()
+            .map(|id| {
+                h.state()
+                    .anonymize
+                    .candidate(*id)
+                    .is_some_and(|c| c.selected)
+            })
+            .collect()
+    };
+    let before = selected(&h);
+    // « Masquer toute la colonne » : tout le groupe masqué et tranché.
+    h.get_by_label(&mask_label(&g)).click();
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), pending - g.ids.len());
+    assert!(selected(&h).iter().all(|s| *s));
+    assert!(h.query_by_label(&mask_label(&g)).is_none(), "groupe décidé");
+    // Une seule annulation, depuis la notification, rétablit le groupe.
+    let notice = column_notice(g.ids.len(), "Montant", true);
+    h.get_by_label(&format!("Annuler : {notice}")).click();
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), pending);
+    assert_eq!(selected(&h), before);
+    // « Laisser visible », puis Ctrl+Z.
+    h.get_by_label(&keep_label(&g)).click();
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), pending - g.ids.len());
+    assert!(selected(&h).iter().all(|s| !*s));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(h.state().anonymize.undecided_count(), pending);
+    assert_eq!(selected(&h), before);
+    // « Voir le détail » : le tableau ne montre que ce groupe, avec sa puce.
+    h.get_by_label(&detail_label(&g)).click();
+    h.run();
+    let mut shown = h.state().anonymize.visible();
+    shown.sort_unstable();
+    let mut want = g.ids.clone();
+    want.sort_unstable();
+    assert_eq!(shown, want);
+    h.get_by_label(&column_filter_label("Montant")).click();
+    h.run();
+    assert!(h.state().anonymize.column_filter.is_none());
+    assert!(h.query_by_label(&column_filter_label("Montant")).is_none());
+    // Depuis la vue document, « Voir le détail » ouvre le tableau filtré.
+    h.state_mut().anonymize.review.mode = VerifyMode::Document;
+    h.run();
+    h.get_by_label(&detail_label(&g)).click();
+    h.run();
+    assert_eq!(h.state().anonymize.review.mode, VerifyMode::Table);
+    assert!(h.state().anonymize.column_filter.is_some());
+}

@@ -763,7 +763,7 @@ impl Engine {
                     let mut interrupted = false;
                     // Détections du fichier, agrégées seulement s'il va au
                     // bout : un fichier annulé n'apporte aucune valeur.
-                    let mut found: Vec<(&str, Detection)> = Vec::new();
+                    let mut found: Vec<(&TextBlock, Detection)> = Vec::new();
                     let key_of = |block: &TextBlock| -> BlockKey {
                         (
                             block.text.clone(),
@@ -833,7 +833,7 @@ impl Engine {
                             let dets = cache
                                 .entry(key.clone())
                                 .or_insert_with(|| self.detect_block(block, &opts.detect, &list));
-                            found.extend(dets.iter().map(|d| (block.text.as_str(), d.clone())));
+                            found.extend(dets.iter().map(|d| (block, d.clone())));
                             if clues_wanted {
                                 let clues = clue_cache
                                     .entry(key)
@@ -842,7 +842,7 @@ impl Engine {
                                     if dets.iter().any(|d| d.start < c.end && c.start < d.end) {
                                         continue;
                                     }
-                                    found.push((block.text.as_str(), c.clone()));
+                                    found.push((block, c.clone()));
                                 }
                             }
                         }
@@ -863,8 +863,17 @@ impl Engine {
                         store.push(FileData::empty(&name));
                         continue;
                     }
-                    for (text, d) in &found {
-                        agg.add(d.kind, text, d.start, d.end, d.source, d.confidence, i);
+                    for (block, d) in &found {
+                        agg.add(
+                            d.kind,
+                            &block.text,
+                            d.start,
+                            d.end,
+                            d.source,
+                            d.confidence,
+                            i,
+                            Aggregator::column_of(block),
+                        );
                     }
                     files.push(FileAnalysis {
                         name,

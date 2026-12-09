@@ -9,6 +9,7 @@
 //! laisse visible ; Ctrl+F ouvre la recherche dans le document. Dans le texte :
 //! flèches, Espace, Maj+flèches (sélection), Échap.
 
+use super::columns::{GROUPS_SHOWN_DOCUMENT, column_groups_card};
 use super::document::{self, DocInput, Look, ValueInfo};
 use super::images::document_images;
 use super::verify::{kind_menu, rejected_banner};
@@ -410,6 +411,9 @@ fn center_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, layout
         if rejected_banner(ui, &st.rejected) {
             st.dismiss_rejected();
         }
+        // Valeurs à décider par colonne de tableur : en tête, au-dessus du
+        // document et de la file.
+        column_groups_card(ui, st, session, GROUPS_SHOWN_DOCUMENT);
         if layout != Layout3::Wide {
             queue_panel(ui, st, session);
         }

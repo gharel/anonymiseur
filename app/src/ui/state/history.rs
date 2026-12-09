@@ -35,6 +35,11 @@ pub enum Action {
     /// Lignes affichées à décider, confirmées telles quelles (« Confirmer les
     /// choix affichés » de la vue tableau).
     ConfirmAll,
+    /// Valeurs à décider d'une colonne, toutes masquées (« Masquer toute la
+    /// colonne » de « Décider par colonne »).
+    MaskColumn,
+    /// Valeurs à décider d'une colonne, toutes laissées visibles.
+    KeepColumn,
 }
 
 impl Action {
@@ -58,6 +63,8 @@ impl Action {
             Action::Fix => "correction appliquée",
             Action::FixAll => "corrections appliquées",
             Action::ConfirmAll => "choix confirmés",
+            Action::MaskColumn => "colonne masquée",
+            Action::KeepColumn => "colonne laissée visible",
         }
     }
 }

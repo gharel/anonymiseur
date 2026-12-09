@@ -6,8 +6,8 @@ use crate::error::EngineError;
 use crate::media::{LOW_OCR_CONFIDENCE, regions_for};
 use crate::mentions::ValueFinder;
 use anon_core::{
-    DetectOptions, Entity, EntityKind, Goal, OcrPage, PixelRect, Profile, Session, Source,
-    TableData, Tag, TextBlock, Treatment, Warning,
+    BlockRole, DetectOptions, Entity, EntityKind, Goal, OcrPage, PixelRect, Profile, Session,
+    Source, TableData, Tag, TextBlock, Treatment, Warning,
 };
 use anon_replace::session_ext::match_key;
 use anon_replace::{CASE_SENSITIVE_MAX_CHARS, Interner, Replacer, SessionExt, SessionLookup, key};
@@ -87,6 +87,11 @@ pub struct Candidate {
     /// Balise déjà attribuée dans la session.
     pub existing_tag: Option<Tag>,
     pub treatment: Treatment,
+    /// En-tête de la colonne de tableur où la valeur a été détectée (voir
+    /// [`dominant_column`]) ; `None` si elle n'a été détectée hors d'aucune
+    /// cellule à en-tête. Sert à décider d'un coup des valeurs d'une même
+    /// colonne. Contenu utilisateur : affichage seulement, absent de `Debug`.
+    pub column: Option<Arc<str>>,
     /// Nombre de détections agrégées (sert à départager les formes).
     pub(crate) hits: usize,
     file_ids: BTreeSet<usize>,
@@ -309,6 +314,8 @@ pub(crate) struct Aggregator {
     never: HashSet<String>,
     index: HashMap<(EntityKind, String), usize>,
     groups: Vec<Group>,
+    /// En-têtes de colonne partagés entre les valeurs (une copie par en-tête).
+    headers: HashSet<Arc<str>>,
 }
 
 struct Group {
@@ -318,6 +325,22 @@ struct Group {
     confidence: f32,
     files: BTreeSet<usize>,
     context: String,
+    /// Détections par en-tête de colonne, dans l'ordre de première rencontre.
+    columns: Vec<(Arc<str>, usize)>,
+}
+
+/// Colonne retenue pour une valeur détectée dans plusieurs colonnes : celle où
+/// elle a été détectée le plus souvent ; à égalité, la première rencontrée.
+/// Les détections hors cellule ne comptent pas : une valeur détectée au moins
+/// une fois dans une cellule à en-tête a une colonne.
+pub(crate) fn dominant_column(columns: &[(Arc<str>, usize)]) -> Option<Arc<str>> {
+    let mut best: Option<&(Arc<str>, usize)> = None;
+    for c in columns {
+        if best.is_none_or(|b| c.1 > b.1) {
+            best = Some(c);
+        }
+    }
+    best.map(|(h, _)| Arc::clone(h))
 }
 
 impl Aggregator {
@@ -330,9 +353,20 @@ impl Aggregator {
                 .collect(),
             index: HashMap::new(),
             groups: Vec::new(),
+            headers: HashSet::new(),
         }
     }
 
+    /// En-tête de colonne d'un bloc, s'il s'agit d'une cellule de tableur.
+    pub fn column_of(block: &TextBlock) -> Option<&str> {
+        match block.ctx.role {
+            BlockRole::Cell => block.ctx.column_header.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Ajoute une détection. `column` : en-tête de la colonne si la
+    /// détection vient d'une cellule de tableur.
     #[allow(clippy::too_many_arguments)]
     pub fn add(
         &mut self,
@@ -343,6 +377,7 @@ impl Aggregator {
         source: Source,
         confidence: f32,
         file: usize,
+        column: Option<&str>,
     ) {
         let Some(surface) = text.get(start..end) else {
             return;
@@ -363,6 +398,7 @@ impl Aggregator {
                     confidence,
                     files: BTreeSet::new(),
                     context: excerpt(text, start, end),
+                    columns: Vec::new(),
                 });
                 let gi = self.groups.len().saturating_sub(1);
                 self.index.insert((kind, mk), gi);
@@ -381,6 +417,22 @@ impl Aggregator {
             g.source = source;
         }
         g.files.insert(file);
+        if let Some(h) = column.map(str::trim).filter(|h| !h.is_empty()) {
+            match g.columns.iter_mut().find(|(c, _)| &**c == h) {
+                Some((_, n)) => *n = n.saturating_add(1),
+                None => {
+                    let shared = match self.headers.get(h) {
+                        Some(a) => Arc::clone(a),
+                        None => {
+                            let a: Arc<str> = Arc::from(h);
+                            self.headers.insert(Arc::clone(&a));
+                            a
+                        }
+                    };
+                    g.columns.push((shared, 1));
+                }
+            }
+        }
     }
 }
 
@@ -437,6 +489,7 @@ impl Analysis {
                 .collect();
             let hits = g.forms.iter().map(|(_, n)| n).sum();
             let kind = g.kind;
+            let column = dominant_column(&g.columns);
             let existing = lookup.tag_for(kind, &value).and_then(|t| lookup.entity(t));
             a.push_candidate(
                 kind,
@@ -449,6 +502,9 @@ impl Analysis {
                 hits,
                 existing,
             );
+            if let Some(c) = a.candidates.last_mut() {
+                c.column = column;
+            }
             // Indice trouvé pour l'évaluation hors du profil choisi : décoché,
             // sauf s'il était déjà dans la clé.
             if !profile_wants(profile, kind)
@@ -468,8 +524,15 @@ impl Analysis {
     }
 
     /// Valeur d'une cellule de tableau évalué, ajoutée décochée (source
-    /// `Column`), sans recompter. Le contexte est la cellule elle-même.
-    pub(crate) fn push_table_value(&mut self, kind: EntityKind, value: &str, file: usize) -> usize {
+    /// `Column`), sans recompter. Le contexte est la cellule elle-même ;
+    /// `column`, l'en-tête de sa colonne.
+    pub(crate) fn push_table_value(
+        &mut self,
+        kind: EntityKind,
+        value: &str,
+        file: usize,
+        column: Option<&str>,
+    ) -> usize {
         let value = value.trim().to_string();
         let id = self.push_candidate(
             kind,
@@ -484,6 +547,10 @@ impl Analysis {
         );
         if let Some(c) = self.candidates.last_mut() {
             c.selected = false;
+            c.column = column
+                .map(str::trim)
+                .filter(|h| !h.is_empty())
+                .map(Arc::from);
         }
         self.table_values.insert(id);
         id
@@ -528,6 +595,7 @@ impl Analysis {
             ambiguous,
             existing_tag: existing.map(|e| e.tag),
             treatment,
+            column: None,
             hits,
             file_ids,
         });
@@ -632,6 +700,9 @@ impl Analysis {
             dst.file_ids.extend(src.file_ids.iter().copied());
             if dst.existing_tag.is_none() {
                 dst.existing_tag = src.existing_tag;
+            }
+            if dst.column.is_none() {
+                dst.column = src.column;
             }
         }
     }
@@ -1758,5 +1829,82 @@ Marie Durand;directrice financière
         assert!(roles(&mask).iter().any(|(_, src)| *src == Source::Column));
         let anonymize = analyze(Goal::Anonymize);
         assert!(roles(&anonymize).iter().all(|(sel, _)| *sel));
+    }
+
+    #[test]
+    fn spreadsheet_values_carry_their_column() {
+        let mut csv = String::from("Client;Email;Montant réglé\n");
+        for (i, name) in [
+            "Garnier",
+            "Kaloï",
+            "Wamytan",
+            "Lefèvre",
+            "Tavernier",
+            "Ounei",
+        ]
+        .iter()
+        .enumerate()
+        {
+            csv.push_str(&format!("{name};contact{i}@example.com;{}\n", 12 + i * 7));
+        }
+        let files = [
+            crate::InputFile::new("ventes.csv", csv.into_bytes()),
+            crate::InputFile::new(
+                "note.txt",
+                "Écrire à suivi.dossier@example.com pour toute question."
+                    .as_bytes()
+                    .to_vec(),
+            ),
+        ];
+        let mut opts = AnalyzeOptions::default();
+        opts.detect.profile = Profile::Renforce;
+        let a =
+            crate::Engine::standard().analyze(&files, &opts, &Session::new(), &crate::NoProgress);
+        let amounts: Vec<&Candidate> = a
+            .candidates
+            .iter()
+            .filter(|c| c.kind == EntityKind::Montant)
+            .collect();
+        assert_eq!(amounts.len(), 6, "{:?}", a.candidates);
+        for c in &amounts {
+            assert_eq!(c.column.as_deref(), Some("Montant réglé"), "{}", c.value);
+            assert!(c.ambiguous, "montant court : à décider ({})", c.value);
+        }
+        // Une seule copie de l'en-tête pour toute la colonne.
+        assert!(
+            amounts
+                .windows(2)
+                .all(|w| matches!(w, [x, y] if Arc::ptr_eq(
+                    x.column.as_ref().unwrap(),
+                    y.column.as_ref().unwrap()
+                )))
+        );
+        let email = |v: &str| a.candidates.iter().find(|c| c.value == v).cloned();
+        assert_eq!(
+            email("contact0@example.com")
+                .and_then(|c| c.column)
+                .as_deref(),
+            Some("Email")
+        );
+        // Hors tableau : pas de colonne.
+        let outside = email("suivi.dossier@example.com");
+        assert!(outside.is_some(), "{:?}", a.candidates);
+        assert_eq!(outside.and_then(|c| c.column), None);
+        // L'en-tête (contenu utilisateur) n'apparaît pas dans `Debug`.
+        assert!(!format!("{a:?}").contains("réglé"));
+    }
+
+    #[test]
+    fn the_dominant_column_is_the_most_frequent_then_the_first() {
+        let h = |s: &str| -> Arc<str> { Arc::from(s) };
+        assert_eq!(dominant_column(&[]), None);
+        assert_eq!(
+            dominant_column(&[(h("Montant"), 3), (h("Adresse"), 5)]).as_deref(),
+            Some("Adresse")
+        );
+        assert_eq!(
+            dominant_column(&[(h("Montant"), 2), (h("Adresse"), 2)]).as_deref(),
+            Some("Montant")
+        );
     }
 }

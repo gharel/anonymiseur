@@ -175,6 +175,8 @@ pub enum Effect {
     /// Message d'avertissement (action impossible).
     Notice(&'static str),
     Cancel,
+    /// Longue analyse : lire les cellules restantes sans l'IA de noms.
+    SkipNerInCells,
     /// Vérifier : aller à la première valeur qui attend une décision, dans son
     /// document (« Vérifier les 4 restantes », « Les vérifier »).
     ReviewRemaining,
@@ -1736,6 +1738,7 @@ impl AnonApp {
             }
             Effect::Notice(msg) => self.toast(ToastKind::Warning, msg),
             Effect::Cancel => self.runner.shared.request_cancel(),
+            Effect::SkipNerInCells => self.runner.shared.request_skip_ner(),
             Effect::AskCloseDossier => {
                 if self.is_busy() {
                     self.toast(ToastKind::Warning, workspace::BUSY);

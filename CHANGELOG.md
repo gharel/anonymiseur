@@ -4,6 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+### Ajouté
+- **Durée d'une longue analyse, et « Continuer sans l'IA de noms »** : quand l'analyse d'un fichier doit durer encore plus de 2 minutes (`LONG_DETECTION`, au débit mesuré sur ses 5 premières secondes), la carte d'avancement l'annonce (« Analyse : environ 14 minutes restantes ») et la met à jour. Pour un tableur, où l'IA de noms lit chaque cellule de texte et prend l'essentiel du temps sur un ordinateur peu puissant (environ 77 s pour 2 500 lignes avec une colonne de commentaires sur 4 cœurs), le bouton « Continuer sans l'IA de noms » fait lire les cellules restantes par les dictionnaires et les règles seulement ; l'IA lit toujours le texte des autres fichiers. L'étape Vérifier le rappelle (« Analyse abrégée », nombre de cellules lues sans l'IA). Moteur : `Progress::detection_estimate`, `Progress::skip_ner_in_cells`, `DetectionEstimate`, `FileAnalysis::ner_skipped_cells`, `Analysis::ner_skipped_cells`.
+
 ### Modifié
 - **Analyse des classeurs à texte libre plus rapide** : l'IA de noms lisait les cellules une à une, une passe du modèle par cellule. Les cellules passent maintenant ensemble, par paquets de 512 (`DETECT_CHECK_EVERY`), et leurs fenêtres par lots bornés (`MAX_BATCH_TOKENS`, `MAX_BATCH_ROWS`) : sur un classeur fictif de 2 500 lignes avec une colonne de commentaires, l'analyse passe de 55 s à 33 s (trois essais alternés, mêmes valeurs trouvées). Nouvelle méthode `Detector::detect_many` (par défaut bloc par bloc), redéfinie par l'IA de noms (`NerDetector::find_many`) ; test `batched_detection_matches_one_by_one` (mêmes entités que texte par texte). Banc d'essai `cargo run -p anon-ner --release --example lot`.
 

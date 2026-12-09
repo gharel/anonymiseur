@@ -110,6 +110,15 @@ Sans l'IA, un classeur ne s'analyse pas plus vite : l'IA de noms n'y est pas le 
   Les deux emplacements sont maintenant crédités comme les identifiants structurels (`crates/anon-engine/src/structure.rs`, tests `rang_de_chaine_partagee_n_est_pas_une_fuite` et `code_de_langue_n_est_pas_une_fuite`) ; une valeur restée dans le contenu bloque toujours le fichier. Après correction, toutes les mesures ci-dessus enregistrent sans échec.
 - **OCR** : non mesuré ici (le PDF est un PDF texte). L'analyse annonce désormais la durée d'une lecture de plus de 20 pages scannées, mesurée sur les 3 premières, et Échap l'interrompt entre deux pages.
 
+## Classeurs à texte libre (décembre 2026)
+
+Un classeur de 27 000 lignes (7 Mo) laissait la barre d'avancement à zéro plus de 7 minutes. Mesures du 9 décembre 2026 sur des classeurs fictifs de 10 colonnes, dont une de commentaires d'environ 200 caractères (deux personnes, une date, une ville par ligne), avec `perf mesurer` :
+
+- l'analyse croît comme le nombre de lignes, et l'IA de noms en prend l'essentiel (30 s sur 35 s pour 2 500 lignes ; colonnes 3 s, règles 0,6 s, quasi-identifiants 0,4 s, dictionnaires 0,1 s) : environ 2 800 textes de 225 octets en moyenne lus par le modèle français, environ 11 ms chacun sur 16 cœurs, ce qui est proche du calcul que le modèle demande ;
+- l'IA de noms lit maintenant les cellules par lots (`Detector::detect_many`, `NerDetector::find_many`) : 55 s à 33 s pour 2 500 lignes, trois essais alternés dans le même exécutable, mêmes valeurs ; sur le banc `anon-ner --example lot`, 21 ms à 9,6 ms par cellule, résultats identiques ;
+- ONNX Runtime répartit déjà chaque passe sur tous les cœurs : un fil, 83 ms par cellule ; tous, 21 ms. Limitée à 4 cœurs logiques, l'analyse de 2 500 lignes prend 77 s, soit environ 14 minutes pour 27 000 lignes, davantage sur un processeur plus modeste. Les deux modèles ont des débits voisins (1 065 et 1 713 mots par seconde sur `--example debit`) ;
+- d'où l'annonce de la durée restante et le bouton « Continuer sans l'IA de noms » pour les cellules (voir `CHANGELOG.md`). La barre avance aussi pendant la détection d'un fichier, et Échap l'interrompt (tous les 512 blocs).
+
 ## Lecture des fichiers en parallèle
 
 Le plan prévoyait de lire les fichiers d'un dossier sur plusieurs fils (`std::thread::scope`, au plus `min(4, cœurs)`), seulement si les mesures montraient un gain. La lecture parallèle a été écrite et mesurée : les fichiers étaient lus (et leurs images lues par OCR) sur quatre fils, la détection restait sur le fil appelant, fichier après fichier, pour que l'ordre des valeurs et des balises ne dépende pas du nombre de fils (un test comparait les deux). **Elle n'a pas été gardée** : le gain est faible, et il n'existe que là où l'attente est déjà courte.

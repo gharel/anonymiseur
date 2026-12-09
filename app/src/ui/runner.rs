@@ -7,7 +7,7 @@
 use crate::moteur::IaStatus;
 use crate::ui::service::{BatchReport, FolderAssessment, Rejected, RestoreOutcome};
 use anon_core::{AssessSettings, Session};
-use anon_engine::{Analysis, Engine, FixUndo, InputFile, Progress};
+use anon_engine::{Analysis, DetectionEstimate, Engine, FixUndo, InputFile, Progress};
 use anon_vault::VaultError;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -54,6 +54,11 @@ pub struct Shared {
     /// Durée annoncée d'une longue lecture par OCR (« Lecture des pages
     /// scannées : environ 3 minutes »).
     estimate: Mutex<Option<String>>,
+    /// Durée restante d'une longue analyse, et si l'IA de noms peut sauter les
+    /// cellules du fichier.
+    detection: Mutex<Option<DetectionEstimate>>,
+    /// « Continuer sans l'IA » : cellules restantes lues sans l'IA de noms.
+    skip_ner: AtomicBool,
 }
 
 impl Shared {
@@ -112,6 +117,19 @@ impl Shared {
         self.estimate.lock().ok().and_then(|e| e.clone())
     }
 
+    /// Durée restante d'une longue analyse, s'il y en a une.
+    pub fn detection_estimate(&self) -> Option<DetectionEstimate> {
+        self.detection.lock().ok().and_then(|e| *e)
+    }
+
+    pub fn request_skip_ner(&self) {
+        self.skip_ner.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_skip_ner_requested(&self) -> bool {
+        self.skip_ner.load(Ordering::Relaxed)
+    }
+
     /// Secondes écoulées depuis le début du traitement (0 s'il n'a pas démarré).
     pub fn elapsed_secs(&self) -> u64 {
         self.started
@@ -138,6 +156,10 @@ impl Shared {
         if let Ok(mut e) = self.estimate.lock() {
             *e = None;
         }
+        if let Ok(mut e) = self.detection.lock() {
+            *e = None;
+        }
+        self.skip_ner.store(false, Ordering::Relaxed);
     }
 }
 
@@ -173,6 +195,16 @@ impl Progress for Shared {
         if let Ok(mut e) = self.estimate.lock() {
             *e = Some(anon_engine::ocr_estimate_label(remaining));
         }
+    }
+
+    fn detection_estimate(&self, estimate: Option<DetectionEstimate>) {
+        if let Ok(mut e) = self.detection.lock() {
+            *e = estimate;
+        }
+    }
+
+    fn skip_ner_in_cells(&self) -> bool {
+        self.is_skip_ner_requested()
     }
 }
 
@@ -370,6 +402,26 @@ mod tests {
         );
         s.reset();
         assert_eq!(s.estimate_label(), None);
+    }
+
+    /// Longue analyse : la durée annoncée et le choix « sans l'IA » sont
+    /// oubliés au traitement suivant.
+    #[test]
+    fn detection_estimate_and_skip_reset() {
+        let s = Shared::default();
+        assert_eq!(s.detection_estimate(), None);
+        assert!(!s.skip_ner_in_cells());
+        let e = DetectionEstimate {
+            remaining: std::time::Duration::from_secs(600),
+            cells: true,
+        };
+        Progress::detection_estimate(&s, Some(e));
+        assert_eq!(s.detection_estimate(), Some(e));
+        s.request_skip_ner();
+        assert!(s.skip_ner_in_cells());
+        s.reset();
+        assert_eq!(s.detection_estimate(), None);
+        assert!(!s.skip_ner_in_cells());
     }
 
     #[test]

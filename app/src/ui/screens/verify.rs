@@ -181,6 +181,7 @@ pub fn show(
     if rejected_banner(ui, &st.rejected) {
         st.dismiss_rejected();
     }
+    ner_skipped_banner(ui, st);
     table_card(ui, st, session, view_h, fx);
     images_card(ui, st);
     always_card(ui, st, fx);
@@ -287,6 +288,28 @@ pub fn rejected_banner(ui: &mut Ui, rejected: &[Rejected]) -> bool {
         ui.add(PillButton::ghost("Masquer ce message").small())
             .clicked()
     })
+}
+
+/// Message de l'étape Vérifier après « Continuer sans l'IA de noms ».
+pub fn ner_skipped_text(cells: usize) -> String {
+    let what = count_label(
+        cells,
+        "cellule a été lue sans l'IA de noms",
+        "cellules ont été lues sans l'IA de noms",
+    );
+    format!(
+        "{what} : les prénoms et les noms y ont été cherchés par les dictionnaires et les règles seulement. Parcourez les colonnes de texte libre pour repérer un nom rare."
+    )
+}
+
+/// Cellules lues sans l'IA de noms, à la demande de l'utilisateur.
+fn ner_skipped_banner(ui: &mut Ui, st: &AnonymizeState) {
+    let cells = st.analysis.as_ref().map_or(0, |a| a.ner_skipped_cells());
+    if cells > 0 {
+        Banner::warning(&ner_skipped_text(cells))
+            .title("Analyse abrégée")
+            .show(ui);
+    }
 }
 
 /// Texte de la carte « Masquées dans tous les dossiers » : les termes durent
@@ -1072,6 +1095,12 @@ const SEARCH_MAX_W: f32 = 380.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ner_skipped_message() {
+        assert!(ner_skipped_text(1).starts_with("1 cellule a été lue sans"));
+        assert!(ner_skipped_text(21_512).contains("cellules ont été lues sans"));
+    }
 
     #[test]
     fn the_table_fills_the_screen_within_bounds() {

@@ -28,6 +28,13 @@ const STATUS_ROW_H: f32 = 32.0;
 /// Hauteur maximale de la liste d'avancement avant défilement.
 const STATUS_LIST_MAX_H: f32 = 288.0;
 
+/// Bouton d'une longue analyse de tableur.
+pub const SKIP_NER: &str = "Continuer sans l'IA de noms";
+const SKIP_NER_HINT: &str =
+    "L'IA de noms lit chaque cellule de texte : c'est le plus long sur un ordinateur peu puissant.";
+const SKIP_NER_TIP: &str = "Les cellules restantes seront lues par les dictionnaires de prénoms et de noms et par les règles : des noms rares peuvent échapper. Vous les vérifierez à l'étape suivante.";
+const SKIPPING_NER: &str = "Cellules restantes lues sans l'IA de noms (dictionnaires et règles).";
+
 /// Carte d'avancement : barre, fichier courant, liste des fichiers avec leur
 /// état, temps écoulé, bouton Annuler (Échap).
 pub fn busy_card(
@@ -50,6 +57,22 @@ pub fn busy_card(
         // Longue lecture par OCR : sa durée, mesurée sur les premières pages.
         if let Some(estimate) = progress.estimate_label() {
             muted(ui, &estimate);
+        }
+        // Longue analyse : sa durée et, pour un tableur, de quoi l'abréger.
+        if let Some(e) = progress.detection_estimate() {
+            muted(ui, &anon_engine::detection_estimate_label(e.remaining));
+            if e.cells && progress.is_skip_ner_requested() {
+                muted(ui, SKIPPING_NER);
+            } else if e.cells {
+                muted(ui, SKIP_NER_HINT);
+                if ui
+                    .add(PillButton::secondary(SKIP_NER).small())
+                    .on_hover_text(SKIP_NER_TIP)
+                    .clicked()
+                {
+                    fx.push(Effect::SkipNerInCells);
+                }
+            }
         }
         if !names.is_empty() {
             let list_h = (names.len() as f32 * STATUS_ROW_H).min(STATUS_LIST_MAX_H);

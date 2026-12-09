@@ -53,6 +53,10 @@ pub struct FileAnalysis {
     pub images: Vec<String>,
     pub warnings: Vec<Warning>,
     pub error: Option<EngineError>,
+    /// Cellules de tableur lues sans l'IA de noms, à la demande de
+    /// l'utilisateur (longue analyse) : noms cherchés par les dictionnaires et
+    /// les règles seulement.
+    pub ner_skipped_cells: usize,
 }
 
 /// Une ligne de l'écran de validation : une valeur, agrégée sur tous les
@@ -242,6 +246,13 @@ pub struct Analysis {
     pub(crate) explicit: BTreeSet<usize>,
     next_id: usize,
     next_mask: usize,
+}
+
+impl Analysis {
+    /// Cellules de tableur lues sans l'IA de noms, tous fichiers confondus.
+    pub fn ner_skipped_cells(&self) -> usize {
+        self.files.iter().map(|f| f.ner_skipped_cells).sum()
+    }
 }
 
 impl fmt::Debug for Analysis {

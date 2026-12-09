@@ -422,6 +422,32 @@ fn verify_busy() {
     });
 }
 
+/// Longue analyse d'un classeur : avancement dans le fichier, durée restante
+/// et bouton « Continuer sans l'IA de noms ».
+#[test]
+fn verify_busy_long_sheet() {
+    let _rendu = rendu();
+    snap("dossier_0b_analyse_longue", |app| {
+        let supported = app.engine.as_ref().unwrap().supported_extensions();
+        app.anonymize.add_files(
+            std::iter::once(file_entry(exemple("fichier-clients.xlsx"))),
+            &supported,
+        );
+        app.anonymize.busy = Some(Busy::Analyzing);
+        app.workspace.enter(Step::Verify);
+        let p = app.progress();
+        p.step(0, 1, "fichier-clients.xlsx");
+        anon_engine::Progress::within(&*p, 0.12);
+        anon_engine::Progress::detection_estimate(
+            &*p,
+            Some(anon_engine::DetectionEstimate {
+                remaining: std::time::Duration::from_secs(13 * 60 + 20),
+                cells: true,
+            }),
+        );
+    });
+}
+
 #[test]
 fn verify() {
     let _rendu = rendu();

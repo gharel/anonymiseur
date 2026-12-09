@@ -69,6 +69,54 @@ pub trait Progress: Sync {
     fn within(&self, part: f32) {
         let _ = part;
     }
+    /// Longue détection (plus de [`LONG_DETECTION`] restantes, mesurées sur le
+    /// début du fichier) : durée restante, mise à jour à chaque paquet de blocs,
+    /// et `cells` vrai si le fichier a des cellules de tableur, que l'IA de noms
+    /// peut cesser de lire ([`Progress::skip_ner_in_cells`]). `None` : la
+    /// détection n'est plus longue (fin proche, ou fichier suivant).
+    fn detection_estimate(&self, estimate: Option<DetectionEstimate>) {
+        let _ = estimate;
+    }
+    /// Vrai si l'utilisateur a choisi de lire les cellules restantes sans l'IA
+    /// de noms (règles et dictionnaires seulement) : vérifié à chaque paquet.
+    fn skip_ner_in_cells(&self) -> bool {
+        false
+    }
+}
+
+/// Durée restante d'une longue détection ([`Progress::detection_estimate`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetectionEstimate {
+    pub remaining: Duration,
+    /// Le fichier a des cellules de tableur : l'IA de noms peut les sauter.
+    pub cells: bool,
+}
+
+/// Au-delà de cette durée restante estimée, la détection est annoncée longue.
+pub const LONG_DETECTION: Duration = Duration::from_secs(120);
+/// Détection mesurée au moins ce temps avant d'estimer la durée restante.
+const DETECTION_SAMPLE: Duration = Duration::from_secs(5);
+
+/// Durée restante de la détection d'un fichier, au débit mesuré sur ce qui
+/// est fait (`done` octets de texte sur `total`, en `elapsed`). `None` tant que
+/// la mesure est trop courte ([`DETECTION_SAMPLE`]) ou que rien n'est fait.
+fn remaining_detection(elapsed: Duration, done: usize, total: usize) -> Option<Duration> {
+    if elapsed < DETECTION_SAMPLE || done == 0 {
+        return None;
+    }
+    let left = total.saturating_sub(done) as f64;
+    Some(elapsed.mul_f64(left / done as f64))
+}
+
+/// « Analyse : environ 14 minutes restantes » (une minute au moins, arrondi
+/// au-dessus).
+pub fn detection_estimate_label(remaining: Duration) -> String {
+    let minutes = remaining.as_secs().div_ceil(60).max(1);
+    if minutes == 1 {
+        "Analyse : environ 1 minute restante".to_owned()
+    } else {
+        format!("Analyse : environ {minutes} minutes restantes")
+    }
 }
 
 /// Avancement dans un fichier et annulation vérifiés tous les
@@ -585,7 +633,7 @@ impl Engine {
         opts: &DetectOptions,
         list: &ListDetector,
     ) -> Vec<Detection> {
-        self.detect_blocks(&[block], opts, list)
+        self.detect_blocks(&[block], opts, list, true)
             .pop()
             .unwrap_or_default()
     }
@@ -598,6 +646,7 @@ impl Engine {
         blocks: &[&TextBlock],
         opts: &DetectOptions,
         list: &ListDetector,
+        ner_in_cells: bool,
     ) -> Vec<Vec<Detection>> {
         let mut all: Vec<Vec<Detection>> = vec![Vec::new(); blocks.len()];
         let extra: Option<&dyn Detector> = (!list.is_empty()).then_some(list as &dyn Detector);
@@ -607,6 +656,22 @@ impl Engine {
             .map(|d| d.as_ref() as &dyn Detector)
             .chain(extra)
         {
+            if d.name() == NER_DETECTOR && !ner_in_cells {
+                // Cellules lues sans l'IA de noms, à la demande de
+                // l'utilisateur : elle ne lit que les autres blocs.
+                let (read, read_blocks): (Vec<usize>, Vec<&TextBlock>) = blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, b)| b.ctx.role != BlockRole::Cell)
+                    .map(|(k, b)| (k, *b))
+                    .unzip();
+                for (k, dets) in read.into_iter().zip(d.detect_many(&read_blocks, opts)) {
+                    if let Some(out) = all.get_mut(k) {
+                        out.extend(dets);
+                    }
+                }
+                continue;
+            }
             for (out, dets) in all.iter_mut().zip(d.detect_many(blocks, opts)) {
                 out.extend(dets);
             }
@@ -685,6 +750,7 @@ impl Engine {
                     images: Vec::new(),
                     warnings: Vec::new(),
                     error: Some(EngineError::Cancelled),
+                    ner_skipped_cells: 0,
                 });
                 store.push(FileData::empty(&name));
                 continue;
@@ -705,6 +771,13 @@ impl Engine {
                             block.ctx.column_header.clone(),
                         )
                     };
+                    let has_cells = loaded
+                        .detect_blocks
+                        .iter()
+                        .any(|b| b.ctx.role == BlockRole::Cell);
+                    let started = Instant::now();
+                    let mut estimated = false;
+                    let mut skipped_cells = 0usize;
                     for (c, chunk) in loaded.detect_blocks.chunks(DETECT_CHECK_EVERY).enumerate() {
                         // Gros fichier (classeur de milliers de lignes) :
                         // l'avancement suit la détection, et Échap
@@ -715,7 +788,24 @@ impl Engine {
                                 break;
                             }
                             progress.within(done_len as f32 / total_len.max(1) as f32);
+                            // Durée restante, au débit mesuré sur le début du
+                            // fichier : annoncée si elle est longue.
+                            if let Some(remaining) =
+                                remaining_detection(started.elapsed(), done_len, total_len)
+                            {
+                                if remaining > LONG_DETECTION {
+                                    estimated = true;
+                                    progress.detection_estimate(Some(DetectionEstimate {
+                                        remaining,
+                                        cells: has_cells,
+                                    }));
+                                } else if estimated {
+                                    estimated = false;
+                                    progress.detection_estimate(None);
+                                }
+                            }
                         }
+                        let ner_in_cells = !progress.skip_ner_in_cells();
                         // Blocs du paquet pas encore détectés (un texte
                         // répété ne l'est qu'une fois), détectés ensemble.
                         let mut fresh: Vec<&TextBlock> = Vec::new();
@@ -726,7 +816,14 @@ impl Engine {
                                 fresh.push(block);
                             }
                         }
-                        let detected = self.detect_blocks(&fresh, &opts.detect, &list);
+                        if !ner_in_cells {
+                            skipped_cells += fresh
+                                .iter()
+                                .filter(|b| b.ctx.role == BlockRole::Cell)
+                                .count();
+                        }
+                        let detected =
+                            self.detect_blocks(&fresh, &opts.detect, &list, ner_in_cells);
                         for (block, dets) in fresh.iter().zip(detected) {
                             cache.insert(key_of(block), dets);
                         }
@@ -750,6 +847,9 @@ impl Engine {
                             }
                         }
                     }
+                    if estimated {
+                        progress.detection_estimate(None);
+                    }
                     if interrupted {
                         cancelled = true;
                         files.push(FileAnalysis {
@@ -758,6 +858,7 @@ impl Engine {
                             images: Vec::new(),
                             warnings: Vec::new(),
                             error: Some(EngineError::Cancelled),
+                            ner_skipped_cells: 0,
                         });
                         store.push(FileData::empty(&name));
                         continue;
@@ -771,6 +872,7 @@ impl Engine {
                         images: loaded.data.images.iter().map(|m| m.name.clone()).collect(),
                         warnings: loaded.warnings,
                         error: None,
+                        ner_skipped_cells: skipped_cells,
                     });
                     store.push(loaded.data);
                 }
@@ -784,6 +886,7 @@ impl Engine {
                         images: Vec::new(),
                         warnings: Vec::new(),
                         error: Some(e),
+                        ner_skipped_cells: 0,
                     });
                     store.push(FileData::empty(&name));
                 }
@@ -1342,6 +1445,24 @@ fn text_leaks(deep: &[TextBlock], replacer: &Replacer, bytes: &[u8]) -> Vec<Leak
 mod tests {
     use super::*;
     use anon_core::Treatment;
+
+    /// Durée restante au débit mesuré, seulement après assez de mesure.
+    #[test]
+    fn remaining_detection_estimate() {
+        let s = Duration::from_secs;
+        assert_eq!(remaining_detection(s(4), 100, 1_000), None);
+        assert_eq!(remaining_detection(s(10), 0, 1_000), None);
+        assert_eq!(remaining_detection(s(10), 100, 1_000), Some(s(90)));
+        assert_eq!(remaining_detection(s(10), 1_000, 1_000), Some(s(0)));
+        assert_eq!(
+            detection_estimate_label(s(13 * 60 + 5)),
+            "Analyse : environ 14 minutes restantes"
+        );
+        assert_eq!(
+            detection_estimate_label(s(20)),
+            "Analyse : environ 1 minute restante"
+        );
+    }
 
     #[test]
     fn names() {

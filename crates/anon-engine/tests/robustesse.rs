@@ -218,6 +218,90 @@ fn annulation_pendant_un_gros_fichier() {
     assert_eq!(progress.parts.lock().unwrap().len(), 1);
 }
 
+/// IA de noms factice : relève le rôle des blocs qu'elle reçoit.
+struct FakeNer {
+    roles: Mutex<Vec<anon_core::BlockRole>>,
+}
+
+impl anon_core::Detector for FakeNer {
+    fn name(&self) -> &'static str {
+        "ner"
+    }
+    fn detect(
+        &self,
+        block: &anon_core::TextBlock,
+        _opts: &anon_core::DetectOptions,
+    ) -> Vec<anon_core::Detection> {
+        self.roles.lock().unwrap().push(block.ctx.role);
+        Vec::new()
+    }
+}
+
+/// Demande l'arrêt de l'IA de noms dans les cellules dès le départ.
+struct SkipNer;
+
+impl Progress for SkipNer {
+    fn step(&self, _done: usize, _total: usize, _label: &str) {}
+    fn skip_ner_in_cells(&self) -> bool {
+        true
+    }
+}
+
+/// « Continuer sans l'IA » pendant une longue analyse : l'IA de noms ne lit
+/// plus les cellules de tableur, mais toujours le texte des autres fichiers,
+/// et l'analyse compte les cellules lues sans elle.
+#[test]
+fn cellules_lues_sans_ia_a_la_demande() {
+    let ner = std::sync::Arc::new(FakeNer {
+        roles: Mutex::new(Vec::new()),
+    });
+    struct Shared(std::sync::Arc<FakeNer>);
+    impl anon_core::Detector for Shared {
+        fn name(&self) -> &'static str {
+            self.0.name()
+        }
+        fn detect(
+            &self,
+            block: &anon_core::TextBlock,
+            opts: &anon_core::DetectOptions,
+        ) -> Vec<anon_core::Detection> {
+            self.0.detect(block, opts)
+        }
+    }
+    let engine = Engine::standard_builder()
+        .detector(Box::new(Shared(std::sync::Arc::clone(&ner))))
+        .build();
+    let files = [long_csv(50), input("notes.txt")];
+
+    let analysis = engine.analyze(&files, &opts(Profile::Standard), &Session::new(), &SkipNer);
+    let roles = ner.roles.lock().unwrap().clone();
+    assert!(!roles.is_empty(), "le texte hors tableur reste lu");
+    assert!(roles.iter().all(|r| *r != anon_core::BlockRole::Cell));
+    assert!(analysis.files[0].ner_skipped_cells > 50);
+    assert_eq!(analysis.files[1].ner_skipped_cells, 0);
+    assert_eq!(
+        analysis.ner_skipped_cells(),
+        analysis.files[0].ner_skipped_cells
+    );
+    // Les règles et les dictionnaires lisent toujours les cellules.
+    assert!(!analysis.candidates.is_empty());
+
+    ner.roles.lock().unwrap().clear();
+    let analysis = engine.analyze(
+        &files,
+        &opts(Profile::Standard),
+        &Session::new(),
+        &anon_engine::NoProgress,
+    );
+    assert!(
+        ner.roles
+            .lock()
+            .unwrap()
+            .contains(&anon_core::BlockRole::Cell)
+    );
+    assert_eq!(analysis.ner_skipped_cells(), 0);
+}
+
 #[test]
 fn extensions_gerees() {
     let engine = Engine::standard();

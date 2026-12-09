@@ -34,11 +34,16 @@ impl FileStatus {
     }
 }
 
+/// Échelle de [`Shared::part`] (millièmes).
+const PART_SCALE: usize = 1000;
+
 /// Avancement partagé entre le fil de travail et l'interface.
 #[derive(Debug, Default)]
 pub struct Shared {
     done: AtomicUsize,
     total: AtomicUsize,
+    /// Avancement dans le fichier en cours, en millièmes.
+    part: AtomicUsize,
     cancel: AtomicBool,
     /// Nom du fichier en cours (affichage seulement, jamais journalisé).
     label: Mutex<String>,
@@ -57,7 +62,13 @@ impl Shared {
         if total == 0 {
             return 0.0;
         }
-        self.done.load(Ordering::Relaxed) as f32 / total as f32
+        let done = self.done.load(Ordering::Relaxed);
+        let part = if done < total {
+            self.part.load(Ordering::Relaxed).min(PART_SCALE) as f32 / PART_SCALE as f32
+        } else {
+            0.0
+        };
+        ((done as f32 + part) / total as f32).min(1.0)
     }
 
     pub fn label(&self) -> String {
@@ -112,6 +123,7 @@ impl Shared {
 
     fn reset(&self) {
         self.done.store(0, Ordering::Relaxed);
+        self.part.store(0, Ordering::Relaxed);
         self.total.store(0, Ordering::Relaxed);
         self.cancel.store(false, Ordering::Relaxed);
         if let Ok(mut l) = self.label.lock() {
@@ -141,6 +153,7 @@ pub fn duration_label(secs: u64) -> String {
 impl Progress for Shared {
     fn step(&self, done: usize, total: usize, label: &str) {
         self.done.store(done, Ordering::Relaxed);
+        self.part.store(0, Ordering::Relaxed);
         self.total.store(total, Ordering::Relaxed);
         if let Ok(mut l) = self.label.lock() {
             label.clone_into(&mut l);
@@ -149,6 +162,11 @@ impl Progress for Shared {
 
     fn cancelled(&self) -> bool {
         self.is_cancel_requested()
+    }
+
+    fn within(&self, part: f32) {
+        let scaled = (part.clamp(0.0, 1.0) * PART_SCALE as f32) as usize;
+        self.part.store(scaled, Ordering::Relaxed);
     }
 
     fn estimate(&self, remaining: std::time::Duration) {
@@ -316,6 +334,27 @@ mod tests {
         assert!(s.cancelled());
         s.reset();
         assert!(!s.cancelled());
+    }
+
+    /// Un seul gros fichier : la barre avance pendant sa détection, puis le
+    /// fichier suivant repart de sa propre part.
+    #[test]
+    fn progress_within_file() {
+        let s = Shared::default();
+        s.step(0, 1, "classeur.xlsx");
+        assert_eq!(s.fraction(), 0.0);
+        s.within(0.5);
+        assert_eq!(s.fraction(), 0.5);
+        s.within(3.0);
+        assert_eq!(s.fraction(), 1.0);
+        s.step(1, 2, "b.txt");
+        assert_eq!(s.fraction(), 0.5);
+        s.within(0.5);
+        assert_eq!(s.fraction(), 0.75);
+        s.step(2, 2, "");
+        assert_eq!(s.fraction(), 1.0);
+        s.reset();
+        assert_eq!(s.fraction(), 0.0);
     }
 
     /// Longue lecture par OCR : la durée annoncée par le moteur est affichée,

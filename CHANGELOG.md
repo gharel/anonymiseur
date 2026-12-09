@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+### Corrigé
+- **La barre d'avancement bouge pendant l'analyse d'un gros fichier** : elle n'avançait que d'un fichier à l'autre, si bien qu'un seul gros classeur (des dizaines de milliers de lignes) la laissait à zéro jusqu'à la fin de son analyse, de longues minutes, sans signe de vie. Elle suit maintenant la détection dans le fichier, pondérée par la longueur du texte, et Échap interrompt l'analyse sans attendre la fin du fichier (vérifié tous les 64 blocs, `DETECT_CHECK_EVERY`) ; un fichier interrompu n'apporte aucune valeur. Nouvelle méthode `Progress::within` (par défaut sans effet). Le banc d'essai `perf mesurer` affiche le temps écoulé à chaque dixième de la détection.
+- **Classeur refusé à tort par le contrôle de fuite** : un montant validé comme « 2006 » ou « 2026 » était trouvé dans l'adresse du type de chaque relation d'un paquet OOXML (`http://schemas.openxmlformats.org/officeDocument/2006/relationships/...`, dans `_rels/.rels`) ou dans l'horodatage du fichier (`docProps/core.xml`), et le fichier n'était pas enregistré. Ces emplacements sont crédités comme les identifiants structurels (`crates/anon-engine/src/structure.rs`) ; une date validée trouvée dans l'horodatage, la cible d'une relation (lien saisi) et tout contenu restent comptés.
+
 ### Retiré
 - **Éditions Lite** : ni `Anonymiseur-Lite.exe` ni paquet pour Mac Intel ne sont plus construits ni publiés. Seule l'édition complète est livrée, pour Windows 10 ou 11 (64 bits) et Mac Apple Silicon (macOS 13.4 ou plus récent) ; le site l'annonce avec sa configuration minimale. Retirés : tâches « macOS Intel (Lite) » de la publication et « Test édition Lite » de la CI, option `-Edition` de `tools/build-release.ps1`, `-Lite` de `tools/perf.ps1`, argument `Lite` de `packaging/macos/bundle.sh`. La fonctionnalité Rust `ia` reste désactivable pour compiler sans les modèles en développement.
 

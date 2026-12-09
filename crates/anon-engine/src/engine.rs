@@ -63,7 +63,17 @@ pub trait Progress: Sync {
     fn estimate(&self, remaining: Duration) {
         let _ = remaining;
     }
+    /// Avancement dans le fichier en cours, de 0 à 1 (détection bloc par bloc,
+    /// pondérée par la longueur du texte) : un seul gros fichier ne laisse pas
+    /// la barre immobile. Remis à zéro par le `step` suivant.
+    fn within(&self, part: f32) {
+        let _ = part;
+    }
 }
+
+/// Avancement dans un fichier et annulation vérifiés tous les
+/// `DETECT_CHECK_EVERY` blocs détectés (une cellule, un paragraphe).
+pub const DETECT_CHECK_EVERY: usize = 64;
 
 /// Au-delà de ce nombre d'images à lire par OCR dans un fichier (pages
 /// scannées d'un PDF, le plus souvent), l'analyse annonce sa durée.
@@ -655,7 +665,24 @@ impl Engine {
             progress.step(i, total, &name);
             match load(i) {
                 Ok(loaded) => {
-                    for block in &loaded.detect_blocks {
+                    let total_len: usize = loaded.detect_blocks.iter().map(|b| b.text.len()).sum();
+                    let mut done_len = 0usize;
+                    let mut interrupted = false;
+                    // Détections du fichier, agrégées seulement s'il va au
+                    // bout : un fichier annulé n'apporte aucune valeur.
+                    let mut found: Vec<(&str, Detection)> = Vec::new();
+                    for (k, block) in loaded.detect_blocks.iter().enumerate() {
+                        // Gros fichier (classeur de milliers de lignes) :
+                        // l'avancement suit la détection, et Échap
+                        // l'interrompt sans attendre la fin du fichier.
+                        if k % DETECT_CHECK_EVERY == 0 && k > 0 {
+                            if progress.cancelled() {
+                                interrupted = true;
+                                break;
+                            }
+                            progress.within(done_len as f32 / total_len.max(1) as f32);
+                        }
+                        done_len += block.text.len();
                         let key: BlockKey = (
                             block.text.clone(),
                             block.ctx.role,
@@ -664,17 +691,7 @@ impl Engine {
                         let dets = cache
                             .entry(key.clone())
                             .or_insert_with(|| self.detect_block(block, &opts.detect, &list));
-                        for d in dets.iter() {
-                            agg.add(
-                                d.kind,
-                                &block.text,
-                                d.start,
-                                d.end,
-                                d.source,
-                                d.confidence,
-                                i,
-                            );
-                        }
+                        found.extend(dets.iter().map(|d| (block.text.as_str(), d.clone())));
                         if clues_wanted {
                             let clues = clue_cache
                                 .entry(key)
@@ -683,17 +700,24 @@ impl Engine {
                                 if dets.iter().any(|d| d.start < c.end && c.start < d.end) {
                                     continue;
                                 }
-                                agg.add(
-                                    c.kind,
-                                    &block.text,
-                                    c.start,
-                                    c.end,
-                                    c.source,
-                                    c.confidence,
-                                    i,
-                                );
+                                found.push((block.text.as_str(), c.clone()));
                             }
                         }
+                    }
+                    if interrupted {
+                        cancelled = true;
+                        files.push(FileAnalysis {
+                            name: name.clone(),
+                            blocks: 0,
+                            images: Vec::new(),
+                            warnings: Vec::new(),
+                            error: Some(EngineError::Cancelled),
+                        });
+                        store.push(FileData::empty(&name));
+                        continue;
+                    }
+                    for (text, d) in &found {
+                        agg.add(d.kind, text, d.start, d.end, d.source, d.confidence, i);
                     }
                     files.push(FileAnalysis {
                         name,
@@ -732,8 +756,9 @@ impl Engine {
     }
 
     /// Analyse un lot de fichiers. Un fichier illisible n'interrompt pas les
-    /// autres ; l'annulation est vérifiée avant chaque fichier et avant chaque
-    /// image lue par OCR. Les fichiers sont lus l'un après l'autre : une
+    /// autres ; l'annulation est vérifiée avant chaque fichier, avant chaque
+    /// image lue par OCR et tous les [`DETECT_CHECK_EVERY`] blocs détectés,
+    /// comme l'avancement dans le fichier ([`Progress::within`]). Les fichiers sont lus l'un après l'autre : une
     /// lecture sur plusieurs fils a été mesurée sans gain suffisant
     /// (docs/PERFORMANCE.md).
     pub fn analyze(

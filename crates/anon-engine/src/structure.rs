@@ -27,8 +27,16 @@
 //! (`<c t="s"><v>12</v></c>`, tous ceux d'Excel) n'est que le rang de sa
 //! chaîne dans `xl/sharedStrings.xml` : un âge validé « 12 » y était trouvé.
 //! Elle est créditée ; celle d'une cellule numérique reste comptée.
+//!
+//! Le type d'une relation (`<Relationship Type="http://schemas.openxmlformats.org/
+//! officeDocument/2006/relationships/worksheet">`) est une adresse fixée par la
+//! norme, et l'horodatage du fichier (`<dcterms:created>2026-12-09T03:37:35Z`)
+//! est écrit par le logiciel : un montant validé « 2006 » ou « 2026 » y était
+//! trouvé et bloquait tout classeur. Ils sont crédités, sauf une date validée
+//! trouvée dans l'horodatage. La cible d'une relation (`Target`, qui peut être
+//! un lien saisi) reste comptée.
 
-use anon_core::Tag;
+use anon_core::{EntityKind, Tag};
 use anon_office::{MAX_ENTRIES, MAX_ENTRY_UNCOMPRESSED, MAX_TOTAL_UNCOMPRESSED};
 use anon_replace::Replacer;
 use quick_xml::events::{BytesStart, Event};
@@ -309,6 +317,20 @@ const SHARED_STRING_CELL: &str = "c[t=s]";
 /// Élément de la valeur d'une cellule de tableur.
 const CELL_VALUE_ELEMENT: &str = "v";
 
+/// Élément et attribut du type d'une relation (parties `.rels`).
+const RELATIONSHIP_ELEMENT: &str = "Relationship";
+const RELATIONSHIP_TYPE_ATTRIBUTE: &str = "Type";
+/// Débuts des adresses de type de relation fixées par les normes OOXML
+/// (transitionnelle, stricte) et par Microsoft.
+const RELATIONSHIP_TYPE_PREFIXES: &[&str] = &[
+    "http://schemas.openxmlformats.org/",
+    "http://purl.oclc.org/ooxml/",
+    "http://schemas.microsoft.com/",
+];
+/// Éléments (nom local) dont le texte est l'horodatage du fichier, écrit par le
+/// logiciel (`docProps/core.xml`).
+const TIMESTAMP_TEXT_ELEMENTS: &[&str] = &["created", "modified", "lastPrinted"];
+
 /// Longueur maximale d'un code de langue (BCP 47 : langue, écriture, pays).
 const MAX_LANGUAGE_TAG_CHARS: usize = 16;
 /// Longueur maximale de la sous-étiquette de langue (`x`, `fr`, `haw`).
@@ -419,6 +441,31 @@ fn credit_language(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, text: 
     }
 }
 
+/// Type de relation fixé par une norme : adresse connue, sans espace.
+fn relationship_type(s: &str) -> bool {
+    RELATIONSHIP_TYPE_PREFIXES.iter().any(|p| s.starts_with(p))
+        && s.len() <= MAX_RELATIONSHIP_TYPE_CHARS
+        && !s.chars().any(char::is_whitespace)
+}
+
+/// Longueur maximale d'un type de relation.
+const MAX_RELATIONSHIP_TYPE_CHARS: usize = 160;
+
+/// Occurrences d'un horodatage, ajoutées au compte de la partie : une date
+/// validée qui s'y trouve reste comptée.
+fn credit_timestamp(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, text: &str) {
+    if !structural_value(text) {
+        return;
+    }
+    for m in replacer.matches(text) {
+        if matches!(m.tag.kind, EntityKind::Date | EntityKind::DateNaiss) {
+            continue;
+        }
+        let n = counts.entry(m.tag).or_insert(0);
+        *n = n.saturating_add(1);
+    }
+}
+
 fn credit_matches(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, text: &str) {
     for m in replacer.matches(text) {
         let n = counts.entry(m.tag).or_insert(0);
@@ -430,6 +477,14 @@ fn credit_attributes(counts: &mut HashMap<Tag, usize>, replacer: &Replacer, e: &
     let element = local_name(e.name().as_ref()).to_string();
     for attr in e.attributes().with_checks(false).flatten() {
         let key = local_name(attr.key.as_ref());
+        if element == RELATIONSHIP_ELEMENT && key == RELATIONSHIP_TYPE_ATTRIBUTE {
+            if let Ok(value) = attr.normalized_value(XmlVersion::Explicit1_0)
+                && relationship_type(&value)
+            {
+                credit_matches(counts, replacer, &value);
+            }
+            continue;
+        }
         let structural = STRUCTURAL_ATTRIBUTES.contains(&key)
             || (key == "val" && STRUCTURAL_VAL_ELEMENTS.contains(&element.as_str()));
         let language = LANGUAGE_ATTRIBUTES.contains(&key)
@@ -463,6 +518,8 @@ impl PendingText {
         let shared_index = top == CELL_VALUE_ELEMENT && parent == Some(SHARED_STRING_CELL);
         if self.pure && (STRUCTURAL_TEXT_ELEMENTS.contains(&top) || shared_index) {
             credit(counts, replacer, &self.text);
+        } else if self.pure && TIMESTAMP_TEXT_ELEMENTS.contains(&top) {
+            credit_timestamp(counts, replacer, &self.text);
         } else if self.pure && LANGUAGE_TEXT_ELEMENTS.contains(&top) {
             credit_language(counts, replacer, &self.text);
         }
@@ -563,7 +620,7 @@ pub(crate) fn structural_counts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anon_core::{EntityKind, Session, Source};
+    use anon_core::{Session, Source};
     use anon_replace::SessionExt;
 
     fn replacer(values: &[(EntityKind, &str)]) -> (Replacer, Vec<Tag>) {
@@ -670,6 +727,37 @@ mod tests {
             <c:pt idx="0"><c:v>12</c:v></c:pt></worksheet>"#;
         let counts = part_counts(xml, &r).unwrap();
         assert_eq!(counts.get(&tag), Some(&1));
+    }
+
+    /// Un montant « 2006 » était trouvé dans l'adresse du type de chaque
+    /// relation d'un paquet OOXML, et « 2026 » dans l'horodatage du fichier :
+    /// tout classeur était refusé. La cible d'une relation reste comptée.
+    #[test]
+    fn counts_relationship_types_not_targets() {
+        let (r, tags) = replacer(&[(EntityKind::Montant, "2006")]);
+        let tag = tags[0];
+        let xml = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+            <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+            <Relationship Id="rId2" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/2006"/>
+            <Relationship Id="rId3" Type="http://example.com/2006" Target="https://example.com/2006" TargetMode="External"/>
+            </Relationships>"#;
+        let counts = part_counts(xml, &r).unwrap();
+        assert_eq!(counts.get(&tag), Some(&2));
+    }
+
+    #[test]
+    fn counts_timestamps_but_not_dates() {
+        let xml = r#"<cp:coreProperties>
+            <dc:title>2026</dc:title>
+            <dcterms:created xsi:type="dcterms:W3CDTF">2026-12-09T03:37:35Z</dcterms:created>
+            <dcterms:modified xsi:type="dcterms:W3CDTF">2026-12-09T03:37:36Z</dcterms:modified>
+            </cp:coreProperties>"#;
+        // L'horodatage seulement, pas le titre.
+        let (r, tags) = replacer(&[(EntityKind::Montant, "2026")]);
+        assert_eq!(part_counts(xml, &r).unwrap().get(&tags[0]), Some(&2));
+        // Jamais une date validée.
+        let (r, tags) = replacer(&[(EntityKind::Date, "2026-12-09")]);
+        assert_eq!(part_counts(xml, &r).unwrap().get(&tags[0]), None);
     }
 
     #[test]

@@ -19,7 +19,7 @@
 #![allow(clippy::print_stdout)]
 
 use anon_core::{AssessSettings, Session};
-use anon_engine::{AnalyzeOptions, AnonymizeOptions, InputFile, NoProgress};
+use anon_engine::{AnalyzeOptions, AnonymizeOptions, InputFile, Progress};
 use anonymiseur::moteur::{self, IaStatus};
 use std::collections::HashMap;
 use std::error::Error;
@@ -456,6 +456,35 @@ fn inputs(paths: &[String]) -> Res<Vec<InputFile>> {
     Ok(out)
 }
 
+/// Affiche le temps écoulé à chaque fichier commencé et à chaque dixième de la
+/// détection d'un fichier : où part le temps d'une longue analyse (lecture,
+/// détection, agrégation finale).
+struct Watch {
+    started: Instant,
+    tenth: std::sync::atomic::AtomicUsize,
+}
+
+impl Progress for Watch {
+    fn step(&self, done: usize, total: usize, _label: &str) {
+        self.tenth.store(0, std::sync::atomic::Ordering::Relaxed);
+        println!(
+            "  {:.1} s : fichier {done} sur {total}",
+            self.started.elapsed().as_secs_f64()
+        );
+    }
+
+    fn within(&self, part: f32) {
+        let tenth = (part * 10.0) as usize;
+        if tenth > self.tenth.swap(tenth, std::sync::atomic::Ordering::Relaxed) {
+            println!(
+                "  {:.1} s : détection à {} %",
+                self.started.elapsed().as_secs_f64(),
+                tenth * 10
+            );
+        }
+    }
+}
+
 fn measure(args: &[String]) -> Res<()> {
     let paths: Vec<String> = args.to_vec();
     let t = Instant::now();
@@ -481,7 +510,11 @@ fn measure(args: &[String]) -> Res<()> {
     let session = Session::new();
 
     let t = Instant::now();
-    let analysis = engine.analyze(&files, &opts, &session, &NoProgress);
+    let watch = Watch {
+        started: t,
+        tenth: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let analysis = engine.analyze(&files, &opts, &session, &watch);
     let analyze_s = t.elapsed().as_secs_f64();
     let errors = analysis.files.iter().filter(|f| f.error.is_some()).count();
     println!(

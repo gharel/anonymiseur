@@ -136,6 +136,88 @@ fn annulation_entre_deux_fichiers() {
     assert_eq!(progress.steps.lock().unwrap()[0], (0, 3));
 }
 
+/// Fichier de `lines` lignes, chacune avec un courriel fictif différent.
+fn long_csv(lines: usize) -> InputFile {
+    let mut text = String::from(
+        "Nom;Courriel
+",
+    );
+    for k in 0..lines {
+        text.push_str(&format!(
+            "Fictif{k};personne{k}@example.com
+"
+        ));
+    }
+    InputFile::new("long.csv", text.into_bytes())
+}
+
+/// Relève l'avancement dans le fichier ; annule au premier relevé si demandé.
+struct WatchWithin {
+    parts: Mutex<Vec<f32>>,
+    cancel_on_first: bool,
+}
+
+impl Progress for WatchWithin {
+    fn step(&self, _done: usize, _total: usize, _label: &str) {}
+    fn cancelled(&self) -> bool {
+        self.cancel_on_first && !self.parts.lock().unwrap().is_empty()
+    }
+    fn within(&self, part: f32) {
+        self.parts.lock().unwrap().push(part);
+    }
+}
+
+/// Un seul gros fichier : l'avancement progresse pendant sa détection, au
+/// lieu de rester à zéro jusqu'à la fin.
+#[test]
+fn avancement_dans_un_gros_fichier() {
+    let engine = Engine::standard();
+    let progress = WatchWithin {
+        parts: Mutex::new(Vec::new()),
+        cancel_on_first: false,
+    };
+    let analysis = engine.analyze(
+        &[long_csv(2_000)],
+        &opts(Profile::Standard),
+        &Session::new(),
+        &progress,
+    );
+    assert!(!analysis.cancelled);
+    let parts = progress.parts.lock().unwrap();
+    assert!(parts.len() >= 10, "{} relevés", parts.len());
+    assert!(parts.windows(2).all(|w| w[0] <= w[1]));
+    assert!(parts.iter().all(|p| (0.0..=1.0).contains(p)));
+    assert!(*parts.last().unwrap() > 0.9);
+}
+
+/// Échap pendant la détection d'un gros fichier : arrêt sans attendre la fin
+/// du fichier, et aucune valeur de ce fichier dans l'analyse.
+#[test]
+fn annulation_pendant_un_gros_fichier() {
+    let engine = Engine::standard();
+    let progress = WatchWithin {
+        parts: Mutex::new(Vec::new()),
+        cancel_on_first: true,
+    };
+    let analysis = engine.analyze(
+        &[long_csv(2_000), input("notes.txt")],
+        &opts(Profile::Standard),
+        &Session::new(),
+        &progress,
+    );
+    assert!(analysis.cancelled);
+    assert!(matches!(
+        analysis.files[0].error,
+        Some(EngineError::Cancelled)
+    ));
+    assert!(matches!(
+        analysis.files[1].error,
+        Some(EngineError::Cancelled)
+    ));
+    assert!(analysis.candidates.is_empty());
+    assert_eq!(progress.parts.lock().unwrap().len(), 1);
+}
+
 #[test]
 fn extensions_gerees() {
     let engine = Engine::standard();

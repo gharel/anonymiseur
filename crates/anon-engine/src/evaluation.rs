@@ -282,7 +282,7 @@ pub(crate) fn register_table_values(a: &mut Analysis) {
     let index = value_index(a);
     let never: HashSet<String> = a.never.iter().map(|n| key(n)).collect();
     let mut seen: HashSet<(EntityKind, String)> = HashSet::new();
-    let mut to_add: Vec<(EntityKind, String, usize)> = Vec::new();
+    let mut to_add: Vec<(EntityKind, String, usize, Option<String>)> = Vec::new();
     for (fi, fd) in a.store.iter().enumerate() {
         for t in &fd.tables {
             let roles = roles(t, a, &all, &index);
@@ -299,7 +299,8 @@ pub(crate) fn register_table_values(a: &mut Analysis) {
                         continue;
                     }
                     if seen.insert((kind, match_key(kind, trimmed))) {
-                        to_add.push((kind, trimmed.to_string(), fi));
+                        let header = t.headers.get(col).cloned();
+                        to_add.push((kind, trimmed.to_string(), fi, header));
                     }
                 }
             }
@@ -308,8 +309,8 @@ pub(crate) fn register_table_values(a: &mut Analysis) {
     if to_add.is_empty() {
         return;
     }
-    for (kind, value, file) in to_add {
-        a.push_table_value(kind, &value, file);
+    for (kind, value, file, header) in to_add {
+        a.push_table_value(kind, &value, file, header.as_deref());
     }
     a.recount();
 }

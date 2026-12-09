@@ -5,6 +5,8 @@
 //! - `anonymize` : documents, décisions de vérification, envoi ;
 //! - `history` : annuler, rétablir les décisions ;
 //! - `review` : vérification dans le document, file « À décider » ;
+//! - `columns` : « Décider par colonne », les valeurs à décider d'une même
+//!   colonne de tableur tranchées d'un coup ;
 //! - `bilan` : bilan avant envoi : évaluation des trois critères en phrases,
 //!   corrections, contexte du destinataire, champs de la fiche ;
 //! - `deanonymize` : clé de restauration et réponse de l'IA ;
@@ -16,6 +18,7 @@
 
 pub mod anonymize;
 pub mod bilan;
+pub mod columns;
 pub mod deanonymize;
 pub mod express;
 pub mod files;

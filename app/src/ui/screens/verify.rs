@@ -5,6 +5,7 @@
 //! dans le document est dans `review`. Chaque décision passe par l'état, qui
 //! la rend annulable (Ctrl+Z).
 
+use super::columns::{GROUPS_SHOWN, column_groups_card};
 use super::images::images_card;
 use super::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, THREE_COLUMNS_MIN_W};
 use super::{busy_card, card_title, control_row, empty_state, truncated_text};
@@ -181,6 +182,9 @@ pub fn show(
     if rejected_banner(ui, &st.rejected) {
         st.dismiss_rejected();
     }
+    // Beaucoup de valeurs à décider dans des colonnes de tableur : on les
+    // décide d'abord par colonne, au-dessus du tableau.
+    column_groups_card(ui, st, session, GROUPS_SHOWN);
     table_card(ui, st, session, view_h, fx);
     images_card(ui, st);
     always_card(ui, st, fx);
@@ -811,7 +815,8 @@ fn table_card(
         if visible.is_empty() {
             let filtered = !st.search.trim().is_empty()
                 || !st.family_filter.is_empty()
-                || st.state_filter != StateFilter::All;
+                || st.state_filter != StateFilter::All
+                || st.column_filter.is_some();
             if filtered {
                 if empty_state(
                     ui,
@@ -900,7 +905,24 @@ fn state_filters(ui: &mut Ui, st: &mut AnonymizeState) {
                 st.set_state_filter(f);
             }
         }
+        // « Voir le détail » de « Décider par colonne » : la colonne affichée,
+        // levée d'un clic.
+        if let Some(label) = st
+            .column_filter
+            .as_ref()
+            .map(|k| column_filter_label(&k.column))
+            && filter_chip(ui, &label, None, true, p.pending)
+                .on_hover_text("Ne plus filtrer sur cette colonne")
+                .clicked()
+        {
+            st.clear_column_filter();
+        }
     });
+}
+
+/// Filtre de colonne de la vue tableau : « Colonne « Montant » ».
+pub fn column_filter_label(column: &str) -> String {
+    format!("Colonne « {column} »")
 }
 
 /// Ce que la barre d'outils du tableau a fait à cette image.

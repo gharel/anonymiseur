@@ -6,6 +6,7 @@
 //! reçoit leurs résultats par les méthodes `*_done`.
 
 use super::bilan::{Assessed, BilanState};
+use super::columns::ColumnKey;
 use super::files::{FileEntry, default_output_dir, is_tool_output};
 use super::generalize::{generalize, is_generalizable};
 use super::history::{Action, History};
@@ -592,6 +593,12 @@ pub struct AnonymizeState {
     pub family_filter: Vec<Family>,
     /// État affiché dans la vue tableau, en plus des familles.
     pub state_filter: StateFilter,
+    /// Colonne et type affichés dans la vue tableau (« Voir le détail » de
+    /// « Décider par colonne ») ; `None` : toutes.
+    pub column_filter: Option<ColumnKey>,
+    /// « Décider par colonne » : toutes les colonnes affichées, pas seulement
+    /// les premières.
+    pub column_groups_open: bool,
     pub manual_term: String,
     pub manual_kind: EntityKind,
     pub manual_error: Option<ManualTermError>,
@@ -768,6 +775,8 @@ impl Default for AnonymizeState {
             analysis: None,
             family_filter: Vec::new(),
             state_filter: StateFilter::All,
+            column_filter: None,
+            column_groups_open: false,
             manual_term: String::new(),
             manual_kind: EntityKind::Autre,
             manual_error: None,
@@ -1254,6 +1263,11 @@ impl AnonymizeState {
             })
             .filter(|c| !by_state || self.state_filter.admits(self.row_state(c)))
             .filter(|c| {
+                self.column_filter
+                    .as_ref()
+                    .is_none_or(|k| c.kind == k.kind && c.column.as_deref() == Some(&*k.column))
+            })
+            .filter(|c| {
                 needle.is_empty()
                     || fold(&c.value).contains(&needle)
                     || fold(&c.context).contains(&needle)
@@ -1465,10 +1479,11 @@ impl AnonymizeState {
         }
     }
 
-    /// Plus aucun filtre : ni famille ni état.
+    /// Plus aucun filtre : ni famille, ni état, ni colonne.
     pub fn clear_all_filters(&mut self) {
         self.family_filter.clear();
         self.state_filter = StateFilter::All;
+        self.column_filter = None;
         self.focus_value = None;
     }
 
@@ -1942,6 +1957,8 @@ impl AnonymizeState {
             if !shown {
                 self.state_filter = StateFilter::All;
             }
+            // Une valeur ajoutée à la main n'a pas de colonne.
+            self.column_filter = None;
         }
         self.manual_error = r.err();
         r

@@ -4,6 +4,7 @@
 //! de bord sont renvoyés à `AnonApp` sous forme d'`Effect`.
 
 pub mod bilan;
+pub mod columns;
 pub mod document;
 pub mod express;
 pub mod home;

@@ -1,7 +1,7 @@
 //! Session ONNX Runtime et tokeniseur d'un modèle (fonctionnalité `ia`).
 
 use crate::NerError;
-use crate::aggregate::{ProbAccumulator, Span, aggregate, windows};
+use crate::aggregate::{ProbAccumulator, Span, WINDOW_TOKENS, aggregate, windows};
 use crate::labels::{Label, labels_from_config};
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
@@ -13,6 +13,12 @@ use tokenizers::Tokenizer;
 /// Nombre maximal de fenêtres passées ensemble au modèle. La mémoire d'une passe croît avec
 /// le nombre de fenêtres, et ONNX Runtime conserve le pic atteint.
 pub(crate) const MAX_BATCH_WINDOWS: usize = 8;
+/// Budget d'un lot en jetons (lignes × plus longue fenêtre) : celui de
+/// [`MAX_BATCH_WINDOWS`] fenêtres pleines, que de courtes fenêtres (cellules d'un
+/// classeur) partagent à plusieurs dizaines.
+pub(crate) const MAX_BATCH_TOKENS: usize = MAX_BATCH_WINDOWS * (WINDOW_TOKENS + 2);
+/// Nombre maximal de fenêtres d'un lot, si courtes soient-elles.
+pub(crate) const MAX_BATCH_ROWS: usize = 64;
 
 /// Environnement ONNX Runtime partagé, créé une seule fois, télémétrie coupée.
 static ENVIRONMENT: OnceLock<Result<ort::environment::Environment, NerError>> = OnceLock::new();
@@ -123,54 +129,101 @@ impl Model {
 
     /// Entités du texte, offsets en octets.
     pub(crate) fn predict(&self, text: &str) -> Result<Vec<Span>, NerError> {
-        if text.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-        let enc = self
-            .tokenizer
-            .encode(text, false)
-            .map_err(|_| NerError::Tokenize)?;
-        let ids = enc.get_ids();
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
+        self.predict_many(&[text])?
+            .pop()
+            .ok_or(NerError::Runtime("aucun résultat".into()))
+    }
+
+    /// Entités de plusieurs textes, offsets en octets, un résultat par texte dans
+    /// l'ordre. Les fenêtres de tous les textes passent ensemble au modèle, par lots
+    /// bornés ([`MAX_BATCH_TOKENS`], [`MAX_BATCH_ROWS`]) : une passe par cellule d'un
+    /// classeur coûtait l'essentiel du temps de son analyse. Le masque d'attention
+    /// isole chaque fenêtre : le résultat d'un texte ne dépend pas de ses voisins.
+    pub(crate) fn predict_many(&self, texts: &[&str]) -> Result<Vec<Vec<Span>>, NerError> {
         let n_labels = self.labels.len();
-        let mut acc = ProbAccumulator::new(ids.len(), n_labels);
-        let ranges = windows(ids.len());
-        let mut batch: Vec<Vec<i64>> = Vec::with_capacity(ranges.len());
-        for range in &ranges {
-            let content = ids.get(range.clone()).ok_or(NerError::Tokenize)?;
-            let mut win: Vec<i64> = Vec::with_capacity(content.len() + 2);
-            win.push(i64::from(self.cls));
-            win.extend(content.iter().map(|&i| i64::from(i)));
-            win.push(i64::from(self.sep));
-            batch.push(win);
+        let mut encodings = Vec::with_capacity(texts.len());
+        // Fenêtres de tous les textes : (texte, plage de jetons, identifiants).
+        let mut wins: Vec<(usize, std::ops::Range<usize>, Vec<i64>)> = Vec::new();
+        for (t, text) in texts.iter().enumerate() {
+            if text.trim().is_empty() {
+                encodings.push(None);
+                continue;
+            }
+            let enc = self
+                .tokenizer
+                .encode(*text, false)
+                .map_err(|_| NerError::Tokenize)?;
+            let ids = enc.get_ids();
+            for range in windows(ids.len()) {
+                let content = ids.get(range.clone()).ok_or(NerError::Tokenize)?;
+                let mut win: Vec<i64> = Vec::with_capacity(content.len() + 2);
+                win.push(i64::from(self.cls));
+                win.extend(content.iter().map(|&i| i64::from(i)));
+                win.push(i64::from(self.sep));
+                wins.push((t, range, win));
+            }
+            encodings.push(Some(enc));
         }
-        // Les fenêtres d'un bloc passent par lots de MAX_BATCH_WINDOWS : un lot unique pour un
-        // long bloc gonfle la réserve mémoire d'ONNX Runtime, qui la garde ensuite.
-        let mut logits = Vec::with_capacity(batch.len());
-        for chunk in batch.chunks(MAX_BATCH_WINDOWS) {
-            logits.extend(self.run_batch(chunk)?);
+        // Fenêtres de longueurs voisines ensemble : moins de remplissage.
+        let mut order: Vec<usize> = (0..wins.len()).collect();
+        order.sort_by_key(|&w| wins.get(w).map_or(0, |x| x.2.len()));
+        let mut accs: Vec<Option<ProbAccumulator>> = encodings
+            .iter()
+            .map(|e| e.as_ref().map(|e| ProbAccumulator::new(e.len(), n_labels)))
+            .collect();
+        let mut start = 0;
+        while start < order.len() {
+            // Le lot grandit tant que lignes × plus longue fenêtre tient dans le budget.
+            let mut end = start;
+            let mut width = 0;
+            while end < order.len() && end - start < MAX_BATCH_ROWS {
+                let len = order
+                    .get(end)
+                    .and_then(|&w| wins.get(w))
+                    .map_or(0, |x| x.2.len());
+                let w = width.max(len);
+                if end > start && w * (end - start + 1) > MAX_BATCH_TOKENS {
+                    break;
+                }
+                width = w;
+                end += 1;
+            }
+            let chunk = order.get(start..end).unwrap_or_default();
+            let batch: Vec<&[i64]> = chunk
+                .iter()
+                .filter_map(|&w| wins.get(w).map(|x| x.2.as_slice()))
+                .collect();
+            let logits = self.run_batch(&batch)?;
+            for (&w, out) in chunk.iter().zip(&logits) {
+                let Some((t, range, win)) = wins.get(w) else {
+                    continue;
+                };
+                let inner = out
+                    .get(n_labels..(win.len().saturating_sub(1)) * n_labels)
+                    .ok_or(NerError::Runtime("sortie du modèle trop courte".into()))?;
+                if let Some(Some(acc)) = accs.get_mut(*t) {
+                    acc.add_window(range.clone(), inner);
+                }
+            }
+            start = end;
         }
-        for (range, (win, out)) in ranges.into_iter().zip(batch.iter().zip(&logits)) {
-            let inner = out
-                .get(n_labels..(win.len().saturating_sub(1)) * n_labels)
-                .ok_or(NerError::Runtime("sortie du modèle trop courte".into()))?;
-            acc.add_window(range, inner);
-        }
-        Ok(aggregate(
-            text,
-            enc.get_offsets(),
-            &self.labels,
-            &acc.argmax(),
-        ))
+        Ok(texts
+            .iter()
+            .zip(encodings.iter().zip(&accs))
+            .map(|(text, pair)| match pair {
+                (Some(enc), Some(acc)) if !enc.get_ids().is_empty() => {
+                    aggregate(text, enc.get_offsets(), &self.labels, &acc.argmax())
+                }
+                _ => Vec::new(),
+            })
+            .collect())
     }
 
     /// Passe un lot de fenêtres, complétées à droite par `pad` (masque d'attention à 0).
     /// Renvoie, par fenêtre, les logits de toutes ses positions (`len × n_labels`).
-    fn run_batch(&self, batch: &[Vec<i64>]) -> Result<Vec<Vec<f32>>, NerError> {
+    fn run_batch(&self, batch: &[&[i64]]) -> Result<Vec<Vec<f32>>, NerError> {
         let rows = batch.len();
-        let width = batch.iter().map(Vec::len).max().unwrap_or(0);
+        let width = batch.iter().map(|w| w.len()).max().unwrap_or(0);
         if rows == 0 || width == 0 {
             return Ok(Vec::new());
         }

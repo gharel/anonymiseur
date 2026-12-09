@@ -72,8 +72,9 @@ pub trait Progress: Sync {
 }
 
 /// Avancement dans un fichier et annulation vérifiés tous les
-/// `DETECT_CHECK_EVERY` blocs détectés (une cellule, un paragraphe).
-pub const DETECT_CHECK_EVERY: usize = 64;
+/// `DETECT_CHECK_EVERY` blocs détectés (une cellule, un paragraphe) ; les blocs
+/// d'un même paquet passent ensemble aux détecteurs (l'IA de noms par lots).
+pub const DETECT_CHECK_EVERY: usize = 512;
 
 /// Au-delà de ce nombre d'images à lire par OCR dans un fichier (pages
 /// scannées d'un PDF, le plus souvent), l'analyse annonce sa durée.
@@ -584,23 +585,49 @@ impl Engine {
         opts: &DetectOptions,
         list: &ListDetector,
     ) -> Vec<Detection> {
-        let text = block.text.as_str();
+        self.detect_blocks(&[block], opts, list)
+            .pop()
+            .unwrap_or_default()
+    }
+
+    /// Comme [`Engine::detect_block`] pour plusieurs blocs : chaque détecteur les
+    /// reçoit ensemble ([`Detector::detect_many`], l'IA de noms par lots), et le
+    /// résultat de chaque bloc est le même que bloc par bloc.
+    fn detect_blocks(
+        &self,
+        blocks: &[&TextBlock],
+        opts: &DetectOptions,
+        list: &ListDetector,
+    ) -> Vec<Vec<Detection>> {
+        let mut all: Vec<Vec<Detection>> = vec![Vec::new(); blocks.len()];
         let extra: Option<&dyn Detector> = (!list.is_empty()).then_some(list as &dyn Detector);
-        let all: Vec<Detection> = self
+        for d in self
             .detectors
             .iter()
             .map(|d| d.as_ref() as &dyn Detector)
             .chain(extra)
-            .flat_map(|d| d.detect(block, opts))
-            .filter(|d| {
-                opts.wants(d.kind)
-                    && d.start < d.end
-                    && d.end <= text.len()
-                    && text.is_char_boundary(d.start)
-                    && text.is_char_boundary(d.end)
+        {
+            for (out, dets) in all.iter_mut().zip(d.detect_many(blocks, opts)) {
+                out.extend(dets);
+            }
+        }
+        all.into_iter()
+            .zip(blocks)
+            .map(|(dets, block)| {
+                let text = block.text.as_str();
+                merge(
+                    dets.into_iter()
+                        .filter(|d| {
+                            opts.wants(d.kind)
+                                && d.start < d.end
+                                && d.end <= text.len()
+                                && text.is_char_boundary(d.start)
+                                && text.is_char_boundary(d.end)
+                        })
+                        .collect(),
+                )
             })
-            .collect();
-        merge(all)
+            .collect()
     }
 
     /// Indices (dates, âges, lieux, fonctions, montants, matricules, événements)
@@ -671,36 +698,55 @@ impl Engine {
                     // Détections du fichier, agrégées seulement s'il va au
                     // bout : un fichier annulé n'apporte aucune valeur.
                     let mut found: Vec<(&str, Detection)> = Vec::new();
-                    for (k, block) in loaded.detect_blocks.iter().enumerate() {
+                    let key_of = |block: &TextBlock| -> BlockKey {
+                        (
+                            block.text.clone(),
+                            block.ctx.role,
+                            block.ctx.column_header.clone(),
+                        )
+                    };
+                    for (c, chunk) in loaded.detect_blocks.chunks(DETECT_CHECK_EVERY).enumerate() {
                         // Gros fichier (classeur de milliers de lignes) :
                         // l'avancement suit la détection, et Échap
                         // l'interrompt sans attendre la fin du fichier.
-                        if k % DETECT_CHECK_EVERY == 0 && k > 0 {
+                        if c > 0 {
                             if progress.cancelled() {
                                 interrupted = true;
                                 break;
                             }
                             progress.within(done_len as f32 / total_len.max(1) as f32);
                         }
-                        done_len += block.text.len();
-                        let key: BlockKey = (
-                            block.text.clone(),
-                            block.ctx.role,
-                            block.ctx.column_header.clone(),
-                        );
-                        let dets = cache
-                            .entry(key.clone())
-                            .or_insert_with(|| self.detect_block(block, &opts.detect, &list));
-                        found.extend(dets.iter().map(|d| (block.text.as_str(), d.clone())));
-                        if clues_wanted {
-                            let clues = clue_cache
-                                .entry(key)
-                                .or_insert_with(|| self.detect_clues(block, &opts.detect));
-                            for c in clues.iter() {
-                                if dets.iter().any(|d| d.start < c.end && c.start < d.end) {
-                                    continue;
+                        // Blocs du paquet pas encore détectés (un texte
+                        // répété ne l'est qu'une fois), détectés ensemble.
+                        let mut fresh: Vec<&TextBlock> = Vec::new();
+                        let mut fresh_keys: HashSet<BlockKey> = HashSet::new();
+                        for block in chunk {
+                            let key = key_of(block);
+                            if !cache.contains_key(&key) && fresh_keys.insert(key) {
+                                fresh.push(block);
+                            }
+                        }
+                        let detected = self.detect_blocks(&fresh, &opts.detect, &list);
+                        for (block, dets) in fresh.iter().zip(detected) {
+                            cache.insert(key_of(block), dets);
+                        }
+                        for block in chunk {
+                            done_len += block.text.len();
+                            let key = key_of(block);
+                            let dets = cache
+                                .entry(key.clone())
+                                .or_insert_with(|| self.detect_block(block, &opts.detect, &list));
+                            found.extend(dets.iter().map(|d| (block.text.as_str(), d.clone())));
+                            if clues_wanted {
+                                let clues = clue_cache
+                                    .entry(key)
+                                    .or_insert_with(|| self.detect_clues(block, &opts.detect));
+                                for c in clues.iter() {
+                                    if dets.iter().any(|d| d.start < c.end && c.start < d.end) {
+                                        continue;
+                                    }
+                                    found.push((block.text.as_str(), c.clone()));
                                 }
-                                found.push((block.text.as_str(), c.clone()));
                             }
                         }
                     }

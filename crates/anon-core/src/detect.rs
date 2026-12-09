@@ -53,6 +53,13 @@ pub trait Detector: Sync {
     fn name(&self) -> &'static str;
 
     fn detect(&self, block: &TextBlock, opts: &DetectOptions) -> Vec<Detection>;
+
+    /// Plusieurs blocs d'un coup, un résultat par bloc dans l'ordre, égal à celui
+    /// de [`Detector::detect`] bloc par bloc. Un détecteur coûteux par appel (IA de
+    /// noms) le redéfinit pour traiter les blocs par lots.
+    fn detect_many(&self, blocks: &[&TextBlock], opts: &DetectOptions) -> Vec<Vec<Detection>> {
+        blocks.iter().map(|b| self.detect(b, opts)).collect()
+    }
 }
 
 #[cfg(test)]

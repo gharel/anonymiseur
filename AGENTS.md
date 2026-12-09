@@ -72,7 +72,7 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 - `entities` : `EntityKind` (le préfixe de balise est figé), `Family`, `Tag`, `Detection`, `Source`.
 - `text` : `TextBlock`, `BlockContext`, `Replacement`, trait `TextTransform` (`apply`, `apply_uri` pour une cible de lien, `apply_bare` pour un nom de feuille).
 - `format` : trait `Handler` (`extract`, `deep_scan`, `transform`, `tables`), `TableData`, `MediaTransform`, `ImageProcessor`, `Warning`.
-- `detect` : trait `Detector`, `DetectOptions`, `Profile`.
+- `detect` : trait `Detector` (`detect`, et `detect_many` pour traiter des blocs par lots, redéfini par l'IA de noms), `DetectOptions`, `Profile`.
 - `session` : `Session` (dont objectif, destinataire, dates de la clé), `Entity` — sérialisés dans `.anonmap`.
 - `assess` : `Goal`, `Recipient`, `AssessSettings`, `AssessInput` (textes, tableaux, images), `Criterion`, `Assessment`, `Verdict`, `Failure`, `Fix`, seuils `K_MIN_*`.
 

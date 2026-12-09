@@ -177,7 +177,7 @@ fn avancement_dans_un_gros_fichier() {
         cancel_on_first: false,
     };
     let analysis = engine.analyze(
-        &[long_csv(2_000)],
+        &[long_csv(6_000)],
         &opts(Profile::Standard),
         &Session::new(),
         &progress,
@@ -200,7 +200,7 @@ fn annulation_pendant_un_gros_fichier() {
         cancel_on_first: true,
     };
     let analysis = engine.analyze(
-        &[long_csv(2_000), input("notes.txt")],
+        &[long_csv(6_000), input("notes.txt")],
         &opts(Profile::Standard),
         &Session::new(),
         &progress,

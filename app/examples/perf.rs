@@ -522,6 +522,31 @@ fn measure(args: &[String]) -> Res<()> {
         analysis.candidates.len()
     );
 
+    // Valeurs « à décider » de l'écran de vérification (même règle que
+    // `needs_confirmation` de l'application), par type, source et raison.
+    let mut pending: std::collections::BTreeMap<String, usize> = Default::default();
+    for c in &analysis.candidates {
+        let low = c.confidence < anon_engine::SELECT_MIN_CONFIDENCE;
+        if c.left_visible || !(c.ambiguous || low) {
+            continue;
+        }
+        let why = match (c.ambiguous, low) {
+            (true, true) => "ambiguë et incertaine",
+            (true, false) => "ambiguë",
+            _ => "incertaine",
+        };
+        *pending
+            .entry(format!("{:?} / {:?} / {why}", c.kind, c.source))
+            .or_default() += 1;
+    }
+    println!(
+        "À décider : {} (type / source / raison)",
+        pending.values().sum::<usize>()
+    );
+    for (k, n) in &pending {
+        println!("  {n:>6}  {k}");
+    }
+
     let t = Instant::now();
     let assessment = engine.assess(&analysis, &AssessSettings::default());
     println!(

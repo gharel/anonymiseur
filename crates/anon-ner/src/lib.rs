@@ -256,31 +256,72 @@ impl NerDetector {
     /// (`filter` : fragments, emails, communes, titres, libellés ; confiance calibrée),
     /// sans filtrage par les réglages.
     pub fn find(&self, text: &str) -> Result<Vec<Span>, NerError> {
+        self.find_many(&[text])?
+            .pop()
+            .ok_or(NerError::Runtime("aucun résultat".into()))
+    }
+
+    /// Comme [`NerDetector::find`] pour plusieurs textes, un résultat par texte dans
+    /// l'ordre : les textes de chaque modèle passent ensemble, par lots
+    /// (cellules d'un classeur), avec le même résultat texte par texte.
+    pub fn find_many(&self, texts: &[&str]) -> Result<Vec<Vec<Span>>, NerError> {
         #[cfg(feature = "ia")]
         {
-            if !worth_reading(text) {
-                return Ok(Vec::new());
-            }
-            let wanted: Vec<Bundle> = match route(text) {
-                Route::Only(b) if self.has(b) => vec![b],
-                _ => Bundle::ALL.into_iter().filter(|&b| self.has(b)).collect(),
-            };
-            let mut out: Vec<Span> = Vec::new();
-            for b in wanted {
-                for s in self.find_with(b, text)? {
-                    if !out.contains(&s) {
-                        out.push(s);
+            let mut found: Vec<Vec<Span>> = vec![Vec::new(); texts.len()];
+            // Textes à lire par chaque modèle, dans l'ordre de `Bundle::ALL`, comme
+            // le faisait la lecture texte par texte.
+            let mut per_bundle: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+            for (t, text) in texts.iter().enumerate() {
+                if !worth_reading(text) {
+                    continue;
+                }
+                let route = route(text);
+                for b in Bundle::ALL {
+                    let wanted = match route {
+                        Route::Only(only) if self.has(only) => b == only,
+                        _ => self.has(b),
+                    };
+                    if let (true, Some(list)) = (wanted, per_bundle.get_mut(b.index())) {
+                        list.push(t);
                     }
                 }
             }
-            let mut out = filter::refine(text, out);
-            out.sort_by_key(|s| (s.start, s.end));
-            out.dedup_by(|a, b| a.kind == b.kind && a.start == b.start && a.end == b.end);
-            Ok(out)
+            for b in Bundle::ALL {
+                let Some(list) = per_bundle.get(b.index()) else {
+                    continue;
+                };
+                if list.is_empty() {
+                    continue;
+                }
+                let batch: Vec<&str> = list.iter().filter_map(|&t| texts.get(t).copied()).collect();
+                for (&t, spans) in list.iter().zip(self.model(b)?.predict_many(&batch)?) {
+                    let Some(out) = found.get_mut(t) else {
+                        continue;
+                    };
+                    for s in spans {
+                        if !out.contains(&s) {
+                            out.push(s);
+                        }
+                    }
+                }
+            }
+            Ok(texts
+                .iter()
+                .zip(found)
+                .map(|(text, spans)| {
+                    if spans.is_empty() {
+                        return spans;
+                    }
+                    let mut out = filter::refine(text, spans);
+                    out.sort_by_key(|s| (s.start, s.end));
+                    out.dedup_by(|a, b| a.kind == b.kind && a.start == b.start && a.end == b.end);
+                    out
+                })
+                .collect())
         }
         #[cfg(not(feature = "ia"))]
         {
-            let _ = text;
+            let _ = texts;
             Err(NerError::Unavailable)
         }
     }
@@ -293,24 +334,31 @@ impl NerDetector {
             if !self.has(bundle) {
                 return Err(NerError::MissingBundle(bundle));
             }
-            let slot = self
-                .slots
-                .get(bundle.index())
-                .ok_or(NerError::MissingBundle(bundle))?;
-            let model = slot
-                .get_or_init(|| {
-                    let [m, t, c] = self.read_files(bundle)?;
-                    model::Model::load(&m, &t, &c)
-                })
-                .as_ref()
-                .map_err(Clone::clone)?;
-            model.predict(text)
+            self.model(bundle)?.predict(text)
         }
         #[cfg(not(feature = "ia"))]
         {
             let _ = (bundle, text);
             Err(NerError::Unavailable)
         }
+    }
+
+    /// Modèle chargé (au premier appel).
+    #[cfg(feature = "ia")]
+    fn model(&self, bundle: Bundle) -> Result<&model::Model, NerError> {
+        if !self.has(bundle) {
+            return Err(NerError::MissingBundle(bundle));
+        }
+        let slot = self
+            .slots
+            .get(bundle.index())
+            .ok_or(NerError::MissingBundle(bundle))?;
+        slot.get_or_init(|| {
+            let [m, t, c] = self.read_files(bundle)?;
+            model::Model::load(&m, &t, &c)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
     }
 
     #[cfg(feature = "ia")]
@@ -342,6 +390,21 @@ impl NerDetector {
     }
 }
 
+/// Détections des réglages `opts`, tirées des entités trouvées.
+fn detections(spans: Vec<Span>, opts: &DetectOptions) -> Vec<Detection> {
+    spans
+        .into_iter()
+        .filter(|s| opts.wants(s.kind))
+        .map(|s| Detection {
+            kind: s.kind,
+            start: s.start,
+            end: s.end,
+            source: Source::Ner,
+            confidence: s.confidence,
+        })
+        .collect()
+}
+
 impl Detector for NerDetector {
     fn name(&self) -> &'static str {
         "ner"
@@ -353,17 +416,16 @@ impl Detector for NerDetector {
         let Ok(spans) = self.find(&block.text) else {
             return Vec::new();
         };
-        spans
-            .into_iter()
-            .filter(|s| opts.wants(s.kind))
-            .map(|s| Detection {
-                kind: s.kind,
-                start: s.start,
-                end: s.end,
-                source: Source::Ner,
-                confidence: s.confidence,
-            })
-            .collect()
+        detections(spans, opts)
+    }
+
+    /// Les blocs passent ensemble au modèle ([`NerDetector::find_many`]).
+    fn detect_many(&self, blocks: &[&TextBlock], opts: &DetectOptions) -> Vec<Vec<Detection>> {
+        let texts: Vec<&str> = blocks.iter().map(|b| b.text.as_str()).collect();
+        match self.find_many(&texts) {
+            Ok(all) => all.into_iter().map(|s| detections(s, opts)).collect(),
+            Err(_) => vec![Vec::new(); blocks.len()],
+        }
     }
 }
 

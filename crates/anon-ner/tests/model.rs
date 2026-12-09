@@ -194,6 +194,54 @@ fn parallel_detection_matches_sequential() {
     }
 }
 
+/// Lecture par lots (cellules d'un classeur) : mêmes entités, aux mêmes
+/// places, que texte par texte, quels que soient les voisins du lot (textes
+/// vides, cellules courtes, autres langues, texte long en plusieurs fenêtres).
+#[test]
+fn batched_detection_matches_one_by_one() {
+    let d = detector();
+    let mut texts: Vec<String> = load_jsonl("tools/model/controle/controle.jsonl")
+        .into_iter()
+        .chain(load_jsonl("tools/model/controle/exemples_blocs.jsonl"))
+        .map(|v| v["text"].as_str().unwrap_or_default().to_string())
+        .collect();
+    texts.extend(
+        [
+            "",
+            "   ",
+            "Nouméa",
+            "Camille Fictif",
+            "12",
+            "Service 12",
+            "x",
+        ]
+        .map(String::from),
+    );
+    let filler = "Le comité a examiné le budget annuel et le calendrier des travaux. ";
+    texts.push(format!(
+        "Jean Dupont ouvre la séance. {}Marie Lefèvre clôt.",
+        filler.repeat(60)
+    ));
+    let one: Vec<Vec<Span>> = texts.iter().map(|t| d.find(t).unwrap()).collect();
+    for size in [7, 64] {
+        let mut many: Vec<Vec<Span>> = Vec::new();
+        for chunk in texts.chunks(size) {
+            let refs: Vec<&str> = chunk.iter().map(String::as_str).collect();
+            many.extend(d.find_many(&refs).unwrap());
+        }
+        assert_eq!(many.len(), one.len());
+        for (i, (a, b)) in one.iter().zip(&many).enumerate() {
+            let places = |v: &[Span]| -> Vec<(EntityKind, usize, usize)> {
+                v.iter().map(|s| (s.kind, s.start, s.end)).collect()
+            };
+            assert_eq!(places(a), places(b), "texte {i}, lots de {size}");
+            for (x, y) in a.iter().zip(b) {
+                assert!((x.confidence - y.confidence).abs() < 1e-4, "texte {i}");
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- mesures
 
 fn load_jsonl(rel: &str) -> Vec<Value> {

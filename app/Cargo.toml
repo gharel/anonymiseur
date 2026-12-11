@@ -33,7 +33,7 @@ arboard = { version = "3.7", default-features = false }
 dirs = "7.0.0"
 eframe = { version = "0.37", features = ["glow"] }
 egui = "0.37"
-egui_extras = { version = "0.37", features = ["image", "svg"] }
+egui_extras = { version = "0.38", features = ["image", "svg"] }
 # Raccourcis globaux du presse-papiers (Ctrl+Alt+M, Ctrl+Alt+R) : RegisterHotKey
 # sous Windows, Carbon sous macOS. tauri-apps, MIT ou Apache-2.0, aucun réseau.
 global-hotkey = "0.10"

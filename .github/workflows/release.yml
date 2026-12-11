@@ -57,7 +57,7 @@ jobs:
         shell: bash
         run: rustup show active-toolchain || rustup toolchain install
 
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # Même libclang que sur le poste de développement (tools/dev-env.ps1).
       - name: libclang pour bindgen

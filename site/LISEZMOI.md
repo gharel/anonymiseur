@@ -1,6 +1,6 @@
 # Site de présentation (GitHub Pages)
 
-Page unique, HTML et CSS écrits à la main, sans framework. Elle ne charge aucune ressource extérieure (ni CDN, ni police distante, ni traceur). Servie à `https://gharel.github.io/anonymiseur/`.
+Page unique, HTML et CSS écrits à la main, sans framework. Elle ne charge aucune ressource extérieure (ni CDN, ni police distante, ni traceur). Une politique de sécurité (balise `Content-Security-Policy`) l'impose : ni attribut `style`, ni script dans la page (vérifié par `app/tests/site.rs`). Servie à `https://gharel.github.io/anonymiseur/`.
 
 Déploiement : `.github/workflows/pages.yml` (push sur `main` touchant `site/**`, publication d'une release, ou lancement manuel). Réglage à faire une fois : Settings, Pages, Source « GitHub Actions ».
 

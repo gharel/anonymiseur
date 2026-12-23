@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Anonymiseur : protégez vos données avant d'utiliser une IA</title>
 <meta name="description" content="Anonymiseur remplace les données sensibles d'un document par des balises, vérifie que personne n'y reste reconnaissable, puis remet les vraies valeurs dans la réponse de l'IA. Application libre de Skazy Formation, 100 % locale, pour Windows et macOS.">
@@ -12,7 +13,7 @@
 <script src="script.js" defer></script>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
 <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
   <path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
 <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
@@ -111,7 +112,7 @@
       </div>
     </div>
 
-    <h3 style="margin-top:40px">Un exemple</h3>
+    <h3 class="mt-40">Un exemple</h3>
     <div class="ba">
       <div class="card">
         <span class="lab">Votre texte</span>
@@ -123,11 +124,11 @@
         <p><span class="tag">[PERSONNE_1]</span> (<span class="tag">[EMAIL_1]</span>) a signé le contrat avec <span class="tag">[SOCIETE_1]</span>.</p>
       </div>
     </div>
-    <p class="note" style="margin-top:12px">L'IA répond en réutilisant les balises ; Anonymiseur les remplace par les vraies valeurs. Les noms de cet exemple sont fictifs.</p>
-    <p style="margin-top:16px"><strong>Presse-papiers express.</strong> Copiez un texte, pressez Ctrl+Alt+M (Cmd+Option+M sur Mac) : il est masqué avec les balises du dossier ouvert, prêt à coller dans l'IA. Copiez sa réponse, pressez Ctrl+Alt+R : les vraies valeurs reviennent. Les deux raccourcis marchent même quand l'application est en arrière-plan.</p>
-    <p style="margin-top:12px"><strong>Confort de lecture.</strong> Ctrl+plus et Ctrl+moins (ou Ctrl+molette) agrandissent l'interface de 80 % à 200 % ; l'application retient votre choix.</p>
+    <p class="note mt-12">L'IA répond en réutilisant les balises ; Anonymiseur les remplace par les vraies valeurs. Les noms de cet exemple sont fictifs.</p>
+    <p class="mt-16"><strong>Presse-papiers express.</strong> Copiez un texte, pressez Ctrl+Alt+M (Cmd+Option+M sur Mac) : il est masqué avec les balises du dossier ouvert, prêt à coller dans l'IA. Copiez sa réponse, pressez Ctrl+Alt+R : les vraies valeurs reviennent. Les deux raccourcis marchent même quand l'application est en arrière-plan.</p>
+    <p class="mt-12"><strong>Confort de lecture.</strong> Ctrl+plus et Ctrl+moins (ou Ctrl+molette) agrandissent l'interface de 80 % à 200 % ; l'application retient votre choix.</p>
 
-    <figure class="shot" style="margin-top:32px">
+    <figure class="shot mt-32">
       <picture>
         <source srcset="captures/dossier_4b_reponse_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
         <img src="captures/dossier_4b_reponse_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Réponse : à gauche la réponse de l'IA avec ses balises, à droite la même réponse avec les vraies valeurs surlignées, et une balise inconnue signalée.">
@@ -150,8 +151,8 @@
       <div class="card">
         <h3>Indices et bilan</h3>
         <p>Une date, un âge, une fonction, une petite commune : pris ensemble, ces indices peuvent suffire à reconnaître quelqu'un. L'outil les repère et estime, d'après les chiffres de population de l'Insee et de l'ISEE (France et Nouvelle-Calédonie), combien de personnes les partagent.</p>
-        <p style="margin-top:12px">Avec « Masquer pour l'IA », un poste (gérant, comptable) reste visible par défaut : seul, il identifie rarement quelqu'un, et le masquer priverait l'IA d'un contexte utile. Le bilan signale les combinaisons qui désignent une seule personne, comme un poste et sa société, ou « maire de Païta ».</p>
-        <p style="margin-top:12px">Si ce groupe est trop petit (moins de 5 personnes, seuil réglable), le bilan propose de rendre un indice moins précis : une commune devient un département, un âge une tranche de dix ans.</p>
+        <p class="mt-12">Avec « Masquer pour l'IA », un poste (gérant, comptable) reste visible par défaut : seul, il identifie rarement quelqu'un, et le masquer priverait l'IA d'un contexte utile. Le bilan signale les combinaisons qui désignent une seule personne, comme un poste et sa société, ou « maire de Païta ».</p>
+        <p class="mt-12">Si ce groupe est trop petit (moins de 5 personnes, seuil réglable), le bilan propose de rendre un indice moins précis : une commune devient un département, un âge une tranche de dix ans.</p>
       </div>
       <div class="card">
         <h3>Formats pris en charge</h3>
@@ -189,7 +190,7 @@
           <li>Une fiche d'évaluation (Markdown ou PDF) garde la trace de ce qui a été fait, sans aucune valeur : seuil retenu, empreinte SHA-256 de chaque fichier produit. Un rappel de réévaluation s'ajoute à votre agenda, et un registre des traitements peut être tenu sur votre ordinateur.</li>
           <li>Une organisation peut fixer certains réglages (dossier des clés, seuil, bibliothèque de termes commune) par un fichier posé à côté de l'application ; ils s'affichent comme tels.</li>
         </ul>
-        <p style="margin-top:12px"><a href="https://github.com/gharel/anonymiseur/blob/main/CONFIDENTIALITE.md">Lire le détail de la confidentialité</a></p>
+        <p class="mt-12"><a href="https://github.com/gharel/anonymiseur/blob/main/CONFIDENTIALITE.md">Lire le détail de la confidentialité</a></p>
       </div>
       <div class="card">
         <h3><svg class="i lg" aria-hidden="true"><use href="#i-triangle-alert"/></svg>Ce que l'outil ne garantit pas</h3>
@@ -203,7 +204,7 @@
         </ul>
       </div>
     </div>
-    <figure class="shot" style="margin-top:32px">
+    <figure class="shot mt-32">
       <picture>
         <source srcset="captures/dossier_2_bilan_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
         <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois vérifications (reconnaître quelqu'un, relier à d'autres fichiers, deviner une information), puis les points à corriger et le bouton Tout corriger.">
@@ -274,7 +275,7 @@
       <a href="https://github.com/gharel/anonymiseur/releases">Toutes les versions</a>
       <a href="https://github.com/gharel/anonymiseur/releases/latest/download/SHA256SUMS">Empreintes SHA-256 (SHA256SUMS)</a>
     </div>
-    <p class="note" style="margin-top:12px">Comparez l'empreinte de votre fichier à celle affichée ici : si elles diffèrent, ne l'ouvrez pas. Le lien VirusTotal ouvre le rapport d'analyse de ce fichier sur le site de VirusTotal.</p>
+    <p class="note mt-12">Comparez l'empreinte de votre fichier à celle affichée ici : si elles diffèrent, ne l'ouvrez pas. Le lien VirusTotal ouvre le rapport d'analyse de ce fichier sur le site de VirusTotal.</p>
   </div>
 </section>
 

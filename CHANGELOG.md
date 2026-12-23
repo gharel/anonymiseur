@@ -4,6 +4,25 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+## [2.6.0] - 2026-12-24
+
+### Ajouté
+- **Notes de version** : une fenêtre liste les nouveautés des dix dernières versions, écrites pour l'utilisateur (`app/src/ui/notes_version.rs`), depuis « À propos d'Anonymiseur » (à côté du numéro de version) et la palette. Un test compare la première entrée à la version de l'application et les dates à ce fichier.
+- **« Nom de ce dossier »** : à l'étape Envoyer, un champ facultatif donne à la clé un nom reconnaissable dans « Mes clés » (« Contrats du printemps-16-11-2026-14h05.anonmap » au lieu de « dossier-… »), avec un conseil : pas de nom de personne. Les caractères qu'un nom de fichier refuse deviennent des tirets, 40 caractères au plus.
+- **Bilan, les lignes en cause se retrouvent** : « Voir les N lignes concernées » montre une ligne par ligne du fichier, avec son numéro et ses vraies valeurs (commune, âge, sexe), à l'écran seulement, au lieu de compter les lignes par combinaison d'indices lisibles. Contrats : `TableData::row_numbers`, `TableInput::row_numbers` et `SubjectReport::rows`.
+
+### Modifié
+- **Tableau de Vérifier, l'extrait se lit** : la colonne « Respecter la casse » passe dans le menu « … » de chaque ligne, « Type » et « Remplacée par » prennent la largeur de leur contenu, et la place revient à « Valeur » et « Extrait ». Un extrait trop long est abrégé au début pour que la valeur reste visible ; la colonne disparaît si elle ne peut pas montrer une vingtaine de caractères.
+- **Fenêtre basse (moins de 720 points de haut)** : à l'étape Vérifier, la consigne passe dans l'infobulle du sélecteur, les types dans un menu à côté des filtres d'état, l'explication des images derrière un bouton d'aide ; le nom de l'image n'est plus répété et l'aperçu s'adapte à la hauteur visible.
+- **Bilan, des indices réellement lisibles** : la ligne « Indices encore lisibles » cite les colonnes lisibles du tableau (« Sexe ») et elles seules, plus les types que la correction modifie, qui sont dits dans le libellé de la correction.
+- **Bilan, une valeur effacée est dite supprimée** : « 54 → supprimé » au lieu de « 54 → * », et « Rendre moins précises 12 valeurs (lieu), retirer 7 valeurs (âge) » au lieu de « Rendre moins précises 19 valeurs (lieu, âge) ».
+- **« Phrase de passe » et « mot de passe »** : les écrans Envoyer et Envoyé disent « phrase de passe » pour celle que propose l'outil, « mot de passe » pour celui que l'utilisateur choisit.
+- **Site** : chaque étape du principe tient en deux ou trois lignes, le détail est replié sous « En savoir plus ».
+
+### Corrigé
+- **« Le texte masqué est copié » alors qu'il ne l'était pas** : après l'enregistrement, l'écran demande maintenant de copier le texte masqué, et « Copier le texte pour l'IA » est un bouton principal. L'ancien message pouvait faire coller dans l'IA ce que contenait déjà le presse-papiers, par exemple le document d'origine.
+- **Phrase de passe perdue si le trousseau échoue** : quand l'ordinateur n'a pas pu retenir la phrase proposée, l'écran Envoyé la montre, avec « Copier », pour qu'elle soit notée ; il demandait de la noter sans l'afficher.
+
 ## [2.5.0] - 2026-12-23
 
 ### Ajouté

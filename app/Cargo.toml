@@ -32,7 +32,7 @@ arboard = { version = "3.7", default-features = false }
 # MIT ou Apache-2.0, aucun réseau ; sous Windows, API Known Folder.
 dirs = "7.0.0"
 eframe = { version = "0.37", features = ["glow"] }
-egui = "0.37"
+egui = "0.38"
 egui_extras = { version = "0.37", features = ["image", "svg"] }
 # Raccourcis globaux du presse-papiers (Ctrl+Alt+M, Ctrl+Alt+R) : RegisterHotKey
 # sous Windows, Carbon sous macOS. tauri-apps, MIT ou Apache-2.0, aucun réseau.

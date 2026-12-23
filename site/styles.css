@@ -102,6 +102,9 @@ mark{background:none;color:inherit;font-weight:700;border-bottom:2px solid var(-
 .fname{color:var(--muted);font-size:.9rem}
 details.verif{border-top:1px solid var(--border);padding-top:10px;font-size:.95rem}
 details.verif summary{cursor:pointer;font-weight:600;color:var(--link)}
+details.plus{font-size:.95rem}
+details.plus summary{cursor:pointer;font-weight:600;color:var(--link);padding:10px 0}
+details.plus p{margin:0}
 .hash{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .hash[hidden],.vt[hidden],.empty[hidden]{display:none}
 .hash code{flex:1 1 220px;word-break:break-all;display:block;padding:8px 10px}

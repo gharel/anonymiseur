@@ -96,19 +96,31 @@
     <div class="grid c2">
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">1</span>Vérifier</h3>
-        <p>Déposez vos fichiers ou collez un texte. Toutes les valeurs trouvées s'affichent d'abord en tableau, triées et filtrées par famille et par état (à décider, masquées, visibles) : on confirme un choix d'un clic, ou tous ceux affichés d'un coup, et « Suivante à décider » mène à la prochaine. La vue document montre le texte avec chaque valeur surlignée, en gris ce qui sera masqué, en jaune ce qui reste à décider ; sa recherche compte les résultats et passe de l'un à l'autre. « Ce que l'IA verra » montre le texte exactement tel qu'il partira, balises comprises.</p>
+        <p>Déposez vos documents : l'outil repère les données personnelles, vous choisissez quoi masquer.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l'étape Vérifier">En savoir plus</summary>
+          <p>Toutes les valeurs trouvées s'affichent d'abord en tableau, triées et filtrées par famille et par état (à décider, masquées, visibles) : on confirme un choix d'un clic, ou tous ceux affichés d'un coup, et « Suivante à décider » mène à la prochaine. La vue document montre le texte avec chaque valeur surlignée, en gris ce qui sera masqué, en jaune ce qui reste à décider ; sa recherche compte les résultats et passe de l'un à l'autre. « Ce que l'IA verra » montre le texte exactement tel qu'il partira, balises comprises.</p>
+        </details>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">2</span>Bilan</h3>
-        <p>Pour le destinataire choisi, l'outil fait trois vérifications, celles des lignes directrices européennes : peut-on reconnaître quelqu'un, le relier à d'autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction et un exemple ; on peut déplier les lignes en cause et la liste complète des changements (« Nouméa » devient « province Sud ») avant d'appliquer, et « Tout corriger » les applique d'un coup. Les valeurs que vous n'avez pas vérifiées sont rappelées avant l'envoi.</p>
+        <p>L'outil dit si quelqu'un reste reconnaissable, et propose des corrections.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l'étape Bilan">En savoir plus</summary>
+          <p>Pour le destinataire choisi, l'outil fait trois vérifications, celles des lignes directrices européennes : peut-on reconnaître quelqu'un, le relier à d'autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction et un exemple ; on peut déplier les lignes en cause et la liste complète des changements (« Nouméa » devient « province Sud ») avant d'appliquer, et « Tout corriger » les applique d'un coup. Les valeurs que vous n'avez pas vérifiées sont rappelées avant l'envoi.</p>
+        </details>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">3</span>Envoyer</h3>
-        <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l'IA » ajoute une phrase qui lui demande de recopier les balises telles quelles ; un tableur y garde ses tableaux, et un long texte se copie en plusieurs parties. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
+        <p>Vous obtenez des fichiers masqués, un texte pour votre IA et la clé des vraies valeurs.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l'étape Envoyer">En savoir plus</summary>
+          <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l'IA » ajoute une phrase qui lui demande de recopier les balises telles quelles ; un tableur y garde ses tableaux, et un long texte se copie en plusieurs parties. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
+        </details>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">4</span>Réponse</h3>
-        <p>Collez la réponse de l'IA (Ctrl+V) : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise réécrite (sans crochets, traduite en anglais, plusieurs dans un crochet) est restaurée avec réserve et surlignée à part ; une balise inconnue est signalée et laissée intacte. La réponse s'enregistre en Word ou OpenDocument mis en forme, ou en Markdown.</p>
+        <p>Collez la réponse de l'IA : les vrais noms reviennent, prêts à enregistrer.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l'étape Réponse">En savoir plus</summary>
+          <p>Collez la réponse de l'IA (Ctrl+V) : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise réécrite (sans crochets, traduite en anglais, plusieurs dans un crochet) est restaurée avec réserve et surlignée à part ; une balise inconnue est signalée et laissée intacte. La réponse s'enregistre en Word ou OpenDocument mis en forme, ou en Markdown.</p>
+        </details>
       </div>
     </div>
 
@@ -183,7 +195,7 @@
         <h3><svg class="i lg" aria-hidden="true"><use href="#i-shield-check"/></svg>Tout reste chez vous</h3>
         <ul class="clean">
           <li>Vos documents ne quittent jamais votre ordinateur : l'application ne se connecte pas à Internet. L'IA de noms et le détecteur de visages de l'édition complète sont des modèles embarqués qui tournent localement.</li>
-          <li>La clé de restauration est chiffrée par votre mot de passe (Argon2id, AES-256-GCM) et rangée à part, dans <code>Documents\Anonymiseur\Clés</code>. Le mot de passe n'est pas récupérable : personne, Skazy Formation comprise, ne peut ouvrir la clé sans lui. Vous pouvez le confier au trousseau de votre système.</li>
+          <li>La clé de restauration est chiffrée (Argon2id, AES-256-GCM) par la phrase de passe que propose l'outil, ou par le mot de passe que vous choisissez, et rangée à part, dans <code>Documents\Anonymiseur\Clés</code>. Cette phrase n'est pas récupérable : personne, Skazy Formation comprise, ne peut ouvrir la clé sans elle. Vous pouvez la confier au trousseau de votre système.</li>
           <li>Vous choisissez combien de temps garder la clé ; « Mes clés de restauration » les liste avec leur échéance, et l'accueil vous prévient quand une clé a dépassé sa durée de conservation.</li>
           <li>Vos listes « Toujours masquer » et « Ne jamais masquer » peuvent être conservées d'une session à l'autre dans une bibliothèque chiffrée de la même façon, sur votre ordinateur seulement.</li>
           <li>Vérification finale : si une valeur masquée subsiste dans un fichier produit, il n'est pas créé.</li>
@@ -195,7 +207,7 @@
       <div class="card">
         <h3><svg class="i lg" aria-hidden="true"><use href="#i-triangle-alert"/></svg>Ce que l'outil ne garantit pas</h3>
         <ul class="clean">
-          <li>« Masquer pour l'IA » est une pseudonymisation : avec la clé et le mot de passe, tout se retrouve. Les fichiers produits restent des données personnelles.</li>
+          <li>« Masquer pour l'IA » est une pseudonymisation : avec la clé et sa phrase de passe, tout se retrouve. Les fichiers produits restent des données personnelles.</li>
           <li>Le bilan est une estimation selon l'approche simplifiée des lignes directrices 02/2026 du CEPD. La décision d'anonymat et sa justification restent celles du responsable de traitement.</li>
           <li>Aucune détection n'est complète. Relisez toujours l'étape Vérifier : un nom rare ou une faute de frappe peuvent passer.</li>
           <li>La lecture des scans peut manquer du texte, surtout manuscrit : vérifiez à l'œil.</li>

@@ -26,7 +26,7 @@ const COMMUNES: &[&str] = &[
 /// Tableau dont chaque valeur distincte d'une colonne a son `value_id`.
 fn table(roles: Vec<ColumnRole>, rows: Vec<Vec<String>>) -> TableInput {
     let mut ids: HashMap<(usize, String), usize> = HashMap::new();
-    let rows = rows
+    let rows: Vec<Vec<TableCell>> = rows
         .into_iter()
         .map(|r| {
             r.into_iter()
@@ -48,6 +48,7 @@ fn table(roles: Vec<ColumnRole>, rows: Vec<Vec<String>>) -> TableInput {
         sheet: String::new(),
         headers: roles.iter().map(|_| String::new()).collect(),
         roles,
+        row_numbers: (2..).take(rows.len()).collect(),
         rows,
     }
 }

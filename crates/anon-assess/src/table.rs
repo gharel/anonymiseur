@@ -524,6 +524,7 @@ pub(crate) fn assess_table(
             subject,
             clues: clue_ids,
             group_estimate: Some(u64::from(size)),
+            rows: m.clone(),
             passed,
         });
     }

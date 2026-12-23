@@ -42,6 +42,7 @@ pub(crate) fn assess_images(images: &[ImageInput]) -> (Vec<SubjectReport>, Vec<F
             subject,
             clues: Vec::new(),
             group_estimate: None,
+            rows: Vec::new(),
             passed,
         });
     }

@@ -541,21 +541,50 @@ chacune."
     }
 }
 
-/// Types des valeurs que rend moins précises une correction (« lieu, âge »),
-/// triés et sans doublon ; aucun pour une correction qui masque.
-fn fix_kinds(st: &AnonymizeState, fix: &Fix) -> Vec<String> {
-    let ids: Vec<usize> = match fix {
-        Fix::GeneralizeMany { items } => items.iter().map(|(id, _)| *id).collect(),
-        Fix::Generalize { value_id, .. } => vec![*value_id],
-        _ => Vec::new(),
-    };
+/// Première lettre en minuscule (« Les 3 personnes… » après « : »).
+pub(crate) fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// Types de ces valeurs (« lieu, âge »), triés et sans doublon.
+fn kinds_of(st: &AnonymizeState, ids: impl Iterator<Item = usize>) -> Vec<String> {
     let mut kinds: Vec<String> = ids
-        .iter()
-        .filter_map(|id| st.candidate(*id).map(|c| kind_word(c.kind)))
+        .filter_map(|id| st.candidate(id).map(|c| kind_word(c.kind)))
         .collect();
     kinds.sort();
     kinds.dedup();
     kinds
+}
+
+/// Vrai si cette nouvelle forme efface la valeur (« * ») : il n'en reste rien de
+/// lisible.
+fn is_removed(form: &str) -> bool {
+    !form.chars().any(char::is_alphanumeric)
+}
+
+/// Nouvelle forme telle que l'écran la dit : « supprimé » pour une valeur
+/// effacée. Le fichier, lui, contient « * ».
+pub fn shown_form(form: &str) -> &str {
+    if is_removed(form) { "supprimé" } else { form }
+}
+
+/// « Retirer 7 valeurs (âge) » : un verbe, un nombre et les types concernés.
+fn many_label(st: &AnonymizeState, one: &str, many: &str, ids: &[usize]) -> Option<String> {
+    let what = match ids {
+        [] => return None,
+        [_] => format!("{one} 1 valeur"),
+        _ => format!("{many} {} valeurs", ids.len()),
+    };
+    let kinds = kinds_of(st, ids.iter().copied());
+    Some(if kinds.is_empty() {
+        what
+    } else {
+        format!("{what} ({})", kinds.join(", "))
+    })
 }
 
 /// Correction en clair (valeurs affichées à l'écran seulement).
@@ -566,21 +595,40 @@ pub fn fix_label(st: &AnonymizeState, fix: &Fix) -> String {
             Some(c) => format!("Masquer « {} » ({})", value(*value_id), kind_word(c.kind)),
             None => "Masquer la valeur".to_owned(),
         },
+        Fix::Generalize { value_id, to } if is_removed(to) => {
+            let kind = kinds_of(st, std::iter::once(*value_id));
+            match kind.first() {
+                Some(k) => format!("Retirer « {} » ({k})", value(*value_id)),
+                None => "Retirer la valeur".to_owned(),
+            }
+        }
         Fix::Generalize { value_id, to } => format!(
             "Rendre moins précis : « {} » devient « {to} »",
             value(*value_id)
         ),
         Fix::GeneralizeMany { items } => {
-            let kinds = fix_kinds(st, fix);
-            let what = if items.len() == 1 {
-                "Rendre moins précise 1 valeur".to_owned()
-            } else {
-                format!("Rendre moins précises {} valeurs", items.len())
+            let ids = |removed: bool| -> Vec<usize> {
+                items
+                    .iter()
+                    .filter(|(_, to)| is_removed(to) == removed)
+                    .map(|(id, _)| *id)
+                    .collect()
             };
-            if kinds.is_empty() {
-                what
-            } else {
-                format!("{what} ({})", kinds.join(", "))
+            let parts: Vec<String> = [
+                many_label(
+                    st,
+                    "Rendre moins précise",
+                    "Rendre moins précises",
+                    &ids(false),
+                ),
+                many_label(st, "Retirer", "Retirer", &ids(true)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            match parts.as_slice() {
+                [first, second] => format!("{first}, {}", lower_first(second)),
+                _ => parts.concat(),
             }
         }
         Fix::SuppressRows { rows, .. } => format!(
@@ -604,9 +652,13 @@ pub fn fix_note(st: &AnonymizeState, fix: &Fix, goal: Goal) -> Option<String> {
             let example = |readable: bool| {
                 items.iter().find_map(|(id, to)| {
                     let c = st.candidate(*id)?;
-                    let shown = to.chars().any(char::is_alphanumeric);
-                    (c.value != *to && shown == readable)
-                        .then(|| format!("Exemple : « {} » devient « {to} ».", c.value))
+                    (c.value != *to && is_removed(to) != readable).then(|| {
+                        if readable {
+                            format!("Exemple : « {} » devient « {to} ».", c.value)
+                        } else {
+                            format!("Exemple : « {} » sera supprimé.", c.value)
+                        }
+                    })
                 })
             };
             (example(true).or_else(|| example(false)), items.len())
@@ -632,15 +684,16 @@ pub struct SubjectView {
     pub criteria: Vec<Criterion>,
     /// Une phrase par échec.
     pub reasons: Vec<String>,
-    /// « Indices encore lisibles : fonction, société, âge. »
+    /// « Indices encore lisibles : fonction, société, âge. » ; pour un tableau,
+    /// les colonnes lisibles : « Indice encore lisible : « Sexe ». »
     pub clues: Option<String>,
     /// « Environ 1 personne correspond à ces indices. » (si aucune raison ne
     /// le dit déjà).
     pub group: Option<String>,
     /// Corrections, la conseillée d'abord, avec leur libellé.
     pub fixes: Vec<(Fix, String)>,
-    /// Lignes d'un tableau concernées et leurs indices encore lisibles (à
-    /// l'écran seulement, jamais dans un journal).
+    /// Lignes d'un tableau concernées et leurs valeurs (à l'écran seulement,
+    /// jamais dans un journal).
     pub rows: Option<ClueRows>,
     /// Changements que produit chaque correction de `fixes`, dans le même ordre ;
     /// `None` pour une correction qui dit déjà tout dans son libellé.
@@ -679,36 +732,35 @@ pub enum DetailPart {
     Changes(usize),
 }
 
-/// Une combinaison d'indices et le nombre de lignes du tableau qui la portent.
+/// Une ligne du tableau concernée par un point.
 #[derive(Clone, PartialEq)]
 pub struct ClueRow {
-    /// Lignes du tableau qui partagent cette combinaison.
-    pub lines: usize,
-    /// Valeur lisible de chaque colonne de [`ClueRows::headers`] (vide : aucune).
+    /// Numéro de la ligne dans le fichier, tel qu'un tableur l'affiche.
+    pub number: u64,
+    /// Valeur d'origine de chaque colonne de [`ClueRows::headers`].
     pub cells: Vec<String>,
 }
 
-/// Lignes d'un tableau concernées par un point : une ligne par combinaison
-/// d'indices encore lisibles, une colonne par indice (nom de la colonne du
-/// tableau, sinon type de la valeur). Le numéro de ligne du fichier n'est pas
-/// dans l'évaluation (voir `anon_core::assess::SubjectRef::TableGroup`) :
-/// les lignes qui ont les mêmes indices sont comptées ensemble.
+/// Lignes d'un tableau concernées par un point, dans l'ordre du fichier, avec
+/// les valeurs d'origine de leurs colonnes d'indices (commune, âge, sexe),
+/// masquées ou non : elles permettent de retrouver la ligne dans le fichier. À
+/// l'écran seulement.
 #[derive(Clone, PartialEq)]
 pub struct ClueRows {
     pub headers: Vec<String>,
-    /// Au plus [`DETAIL_MAX`] combinaisons.
+    /// Au plus [`DETAIL_MAX`] lignes.
     pub rows: Vec<ClueRow>,
     /// Lignes du tableau concernées en tout.
     pub total: usize,
-    /// Lignes des combinaisons non montrées.
+    /// Lignes non montrées.
     pub hidden: usize,
 }
 
 impl fmt::Debug for ClueRow {
-    /// Le nombre de lignes, jamais les valeurs.
+    /// Le numéro de la ligne, jamais les valeurs.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ClueRow")
-            .field("lines", &self.lines)
+            .field("number", &self.number)
             .finish_non_exhaustive()
     }
 }
@@ -748,7 +800,7 @@ impl fmt::Debug for ChangeGroup {
 /// Ce que fait une correction à ses valeurs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeKind {
-    /// Rendues moins précises : « Nouméa → * ».
+    /// Rendues moins précises (« Nouméa → province Sud ») ou effacées (« * »).
     Generalize,
     /// Masquées : « Nouméa → [LIEU_3] ».
     Mask,
@@ -836,12 +888,6 @@ pub fn changes_toggle_label(list: &ChangeList) -> String {
     }
 }
 
-/// Premiers éléments d'une liste (au plus `max`).
-fn first_of<T>(mut all: Vec<T>, max: usize) -> Vec<T> {
-    all.truncate(max);
-    all
-}
-
 /// Changements d'une correction : valeur d'origine et forme qui la remplace,
 /// sans doublon, groupés par type d'indice dans l'ordre de leur première
 /// apparition. `None` quand le libellé de la correction dit déjà tout (une
@@ -901,99 +947,44 @@ pub fn fix_changes(st: &AnonymizeState, fix: &Fix) -> Option<ChangeList> {
 }
 
 /// Lignes concernées par un point : les groupes `groups` de lignes d'un
-/// tableau, avec leurs indices encore lisibles. `None` s'il n'y a ni groupe
-/// connu ni indice à montrer.
-pub fn clue_rows(
-    st: &AnonymizeState,
-    assessed: &Assessed,
-    groups: &[SubjectRef],
-) -> Option<ClueRows> {
-    let mut headers: Vec<String> = Vec::new();
-    // Une entrée par groupe : lignes du groupe et valeurs par colonne.
-    let mut rows: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
-    for g in groups {
-        let SubjectRef::TableGroup { table, .. } = g else {
-            continue;
-        };
-        let Some(report) = assessed
-            .assessment
-            .subjects
-            .iter()
-            .find(|s| s.subject == *g)
-        else {
-            continue;
-        };
-        let names = assessed.tables.get(*table);
-        let mut cells: Vec<(usize, String)> = Vec::new();
-        for (kind, id) in &report.clues {
-            let Some(value) = readable(st, *id) else {
-                continue;
-            };
-            // Colonne du tableau si on la connaît, sinon type de la valeur.
-            let header = names
-                .and_then(|t| t.clue_header(*id))
-                .map(str::to_owned)
-                .or_else(|| {
-                    let k = if *kind == EntityKind::Autre {
-                        st.candidate(*id).map_or(*kind, |c| c.kind)
-                    } else {
-                        *kind
-                    };
-                    (k != EntityKind::Autre).then(|| k.label().to_owned())
-                })
-                .unwrap_or_else(|| "Indice".to_owned());
-            let col = match headers.iter().position(|h| *h == header) {
-                Some(i) => i,
-                None => {
-                    headers.push(header);
-                    headers.len().saturating_sub(1)
-                }
-            };
-            match cells.iter_mut().find(|(c, _)| *c == col) {
-                Some((_, text)) => {
-                    if !text.split(" / ").any(|t| t == value) {
-                        text.push_str(" / ");
-                        text.push_str(&value);
-                    }
-                }
-                None => cells.push((col, value)),
-            }
-        }
-        let lines = report
-            .group_estimate
-            .map_or(1, |n| usize::try_from(n).unwrap_or(usize::MAX));
-        rows.push((lines, cells));
-    }
-    if headers.is_empty() {
+/// tableau, avec leurs valeurs d'origine. `None` s'il n'y a ni ligne connue ni
+/// colonne à montrer.
+pub fn clue_rows(assessed: &Assessed, groups: &[SubjectRef]) -> Option<ClueRows> {
+    // Les groupes d'un point sont tous dans le même tableau.
+    let table = groups.iter().find_map(|g| match g {
+        SubjectRef::TableGroup { table, .. } => Some(*table),
+        _ => None,
+    })?;
+    let failing = &assessed.tables.get(table)?.failing;
+    if failing.headers.is_empty() {
         return None;
     }
-    let total: usize = rows.iter().map(|(n, _)| *n).sum();
-    let all: Vec<ClueRow> = rows
-        .into_iter()
-        .map(|(lines, cells)| ClueRow {
-            lines,
-            cells: (0..headers.len())
-                .map(|col| {
-                    cells
-                        .iter()
-                        .find(|(c, _)| *c == col)
-                        .map(|(_, t)| t.clone())
-                        .unwrap_or_default()
-                })
-                .collect(),
+    let concerned: HashSet<usize> = groups
+        .iter()
+        .filter_map(|g| match g {
+            SubjectRef::TableGroup { table: t, group } if *t == table => Some(*group),
+            _ => None,
         })
         .collect();
-    let shown = first_of(all.clone(), DETAIL_MAX);
-    let hidden = all
-        .iter()
-        .skip(shown.len())
-        .map(|r| r.lines)
-        .fold(0usize, usize::saturating_add);
-    Some(ClueRows {
-        headers,
-        rows: shown,
+    let lines = || {
+        failing
+            .lines
+            .iter()
+            .filter(|l| concerned.contains(&l.group))
+    };
+    let total = lines().count();
+    let rows: Vec<ClueRow> = lines()
+        .take(DETAIL_MAX)
+        .map(|l| ClueRow {
+            number: l.number,
+            cells: l.cells.clone(),
+        })
+        .collect();
+    (total > 0).then(|| ClueRows {
+        headers: failing.headers.clone(),
+        hidden: total.saturating_sub(rows.len()),
+        rows,
         total,
-        hidden,
     })
 }
 
@@ -1078,7 +1069,7 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
     }
     for ((view, sizes), groups) in out.iter_mut().zip(&small).zip(&members) {
         view.criteria.sort();
-        view.rows = clue_rows(st, assessed, groups);
+        view.rows = clue_rows(assessed, groups);
         view.changes = view
             .fixes
             .iter()
@@ -1100,45 +1091,48 @@ pub fn subjects(st: &AnonymizeState, assessed: &Assessed) -> Vec<SubjectView> {
         let Some(report) = report else {
             continue;
         };
-        // Types des indices, sans « autre ». Une colonne de tableau sans type
-        // connu (« autre ») prend le type de la valeur détectée dans ses cellules :
-        // c'est lui que dit aussi la correction (« lieu, âge »).
+        // Indices encore lisibles, et eux seuls : dans un tableau, le nom de leur
+        // colonne (« Sexe »), pour toutes les lignes du point ; sinon leur type.
+        // Ce que la correction modifie est dit à part, dans son libellé.
+        let table = match view.subject {
+            SubjectRef::TableGroup { table, .. } => assessed.tables.get(table),
+            _ => None,
+        };
+        let clues: Vec<(EntityKind, usize)> = if is_table {
+            a.subjects
+                .iter()
+                .filter(|s| groups.contains(&s.subject))
+                .flat_map(|s| s.clues.iter().copied())
+                .collect()
+        } else {
+            report.clues.clone()
+        };
         let mut names: Vec<String> = Vec::new();
-        for (k, id) in &report.clues {
+        for (k, id) in &clues {
             let kind = if *k == EntityKind::Autre {
                 st.candidate(*id).map(|c| c.kind)
             } else {
                 Some(*k)
             };
-            if let Some(kind) = kind.filter(|k| *k != EntityKind::Autre) {
-                let name = kind_word(kind);
-                if !names.contains(&name) {
-                    names.push(name);
-                }
+            let name = match table.and_then(|t| t.clue_header(*id)) {
+                Some(header) => Some(format!("« {header} »")),
+                None => kind.filter(|k| *k != EntityKind::Autre).map(kind_word),
+            };
+            if let Some(name) = name
+                && !names.contains(&name)
+            {
+                names.push(name);
             }
-        }
-        // Aucun type lisible dans les indices (colonnes de tableau sans type, dont
-        // les valeurs sont déjà masquées par des balises) : ceux que la
-        // correction rend moins précis, les mêmes mots que le libellé de la
-        // correction.
-        if names.is_empty() {
-            names = view
-                .fixes
-                .iter()
-                .flat_map(|(fix, _)| fix_kinds(st, fix))
-                .collect();
-            names.sort();
-            names.dedup();
         }
         if let [one] = names.as_slice() {
             view.clues = Some(format!("Indice encore lisible : {one}."));
         } else if !names.is_empty() {
             view.clues = Some(format!("Indices encore lisibles : {}.", names.join(", ")));
-        } else if !report.clues.is_empty() {
+        } else if !clues.is_empty() {
             view.clues = Some(format!(
                 "{}.",
                 count_label(
-                    report.clues.len(),
+                    clues.len(),
                     "indice encore lisible",
                     "indices encore lisibles"
                 )
@@ -1363,12 +1357,13 @@ pub fn says_anonymous(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::service::TableName;
+    use crate::ui::service::{FailingLine, FailingLines, TableName};
     use crate::ui::state::anonymize::tests::{assess_now, engine};
     use crate::ui::state::files::FileEntry;
     use anon_core::{Approach, Failure, Session, SubjectReport};
     use anon_engine::{InputFile, NoProgress};
     use std::path::PathBuf;
+    use std::sync::Arc;
 
     /// Évaluation construite à la main.
     fn assessment(verdict: Verdict, failures: Vec<Failure>) -> Assessment {
@@ -1519,6 +1514,7 @@ mod tests {
             subject: SubjectRef::Person { value_id: 1 },
             clues: Vec::new(),
             group_estimate: None,
+            rows: Vec::new(),
             passed,
         };
         let mut a = assessment(Verdict::Reidentifiable { subjects: 1 }, Vec::new());
@@ -1611,6 +1607,7 @@ reconnaissable"
                 sheet: "Patients".into(),
                 headers: vec!["Sexe".into(), "Diagnostic".into()],
                 clue_columns: Vec::new(),
+                failing: Arc::default(),
             }],
         }
     }
@@ -1633,6 +1630,7 @@ reconnaissable"
             subject: group(group_of),
             clues: vec![(EntityKind::Age, 1), (EntityKind::Autre, 2)],
             group_estimate: Some(size),
+            rows: Vec::new(),
             passed: [false, true, true],
         }
     }
@@ -1783,6 +1781,7 @@ qu'elle ne soit pas reconnaissable."
             subject: group(1),
             clues: vec![(EntityKind::Autre, f)],
             group_estimate: Some(2),
+            rows: Vec::new(),
             passed: [true, true, false],
         }];
         assert_eq!(
@@ -1926,8 +1925,8 @@ qu'elle ne soit pas reconnaissable."
         assessed.assessment.subjects = vec![report(vec![(EntityKind::Age, 1)])];
         let v = &subjects(&s, &assessed)[0];
         assert_eq!(v.clues.as_deref(), Some("Indice encore lisible : âge."));
-        // Aucun type dans les indices (une colonne sans type, ses valeurs déjà
-        // masquées) : ceux que la correction rend moins précis, comme son libellé.
+        // La colonne lisible a un nom : c'est lui qui est cité (« Sexe »), et lui
+        // seul. Ce que la correction modifie se lit dans son libellé.
         let unknown = vec![(EntityKind::Autre, usize::MAX)];
         let generalize = Fix::GeneralizeMany {
             items: vec![
@@ -1937,13 +1936,16 @@ qu'elle ne soit pas reconnaissable."
         };
         assessed.assessment.failures = vec![small(2, 3, vec![generalize])];
         assessed.assessment.subjects = vec![report(unknown.clone())];
+        assessed.tables[0].clue_columns = vec![(usize::MAX, 0)];
         let v = &subjects(&s, &assessed)[0];
         assert_eq!(
             v.clues.as_deref(),
-            Some("Indices encore lisibles : lieu, âge.")
+            Some("Indice encore lisible : « Sexe ».")
         );
         assert!(v.fixes[0].1.ends_with("(lieu, âge)"), "{}", v.fixes[0].1);
-        // Aucun type connu nulle part : seulement le nombre.
+        // Ni colonne ni type connus : seulement le nombre, jamais les types de la
+        // correction.
+        assessed.tables[0].clue_columns.clear();
         assessed.assessment.failures = vec![small(2, 3, vec![Fix::Mask { value_id: 9 }])];
         assessed.assessment.subjects = vec![report(unknown)];
         let v = &subjects(&s, &assessed)[0];
@@ -2002,8 +2004,42 @@ qu'elle ne soit pas reconnaissable."
         };
         assert!(
             fix_note(&s, &erased, Goal::Anonymize)
-                .is_some_and(|n| n.starts_with("Exemple : « ") && n.ends_with("devient « * »."))
+                .is_some_and(|n| n.starts_with("Exemple : « ") && n.ends_with("» sera supprimé."))
         );
+    }
+
+    #[test]
+    fn a_removed_value_is_said_removed_not_less_precise() {
+        let (s, _) = folder();
+        let place = candidate_of(&s, EntityKind::Lieu);
+        let age = candidate_of(&s, EntityKind::Age);
+        let label = |items: Vec<(usize, String)>| fix_label(&s, &Fix::GeneralizeMany { items });
+        assert_eq!(
+            label(vec![(place, "province Sud".into()), (age, "*".into())]),
+            "Rendre moins précise 1 valeur (lieu), retirer 1 valeur (âge)"
+        );
+        assert_eq!(
+            label(vec![(age, "*".into()), (age, "*".into())]),
+            "Retirer 2 valeurs (âge)"
+        );
+        // Une forme encore lisible en partie reste « moins précise ».
+        assert_eq!(
+            label(vec![(place, "98***".into())]),
+            "Rendre moins précise 1 valeur (lieu)"
+        );
+        let one = Fix::Generalize {
+            value_id: age,
+            to: "*".into(),
+        };
+        let said = fix_label(&s, &one);
+        assert!(
+            said.starts_with("Retirer « ") && said.ends_with(" (âge)"),
+            "{said}"
+        );
+        // Dans la liste des changements : « 54 → supprimé ».
+        assert_eq!(shown_form("*"), "supprimé");
+        assert_eq!(shown_form("98***"), "98***");
+        assert_eq!(shown_form("50 à 59 ans"), "50 à 59 ans");
     }
 
     #[test]
@@ -2289,41 +2325,48 @@ qu'elle ne soit pas reconnaissable."
                 subject: group(*g),
                 clues: clues.clone(),
                 group_estimate: Some(*size),
+                rows: Vec::new(),
                 passed: [false, true, true],
             })
             .collect();
         assessed
     }
 
+    /// Donne au tableau de test ses lignes en échec : groupe, numéro, valeurs.
+    fn with_lines(assessed: &mut Assessed, headers: &[&str], lines: &[(usize, u64, &[&str])]) {
+        assessed.tables[0].failing = Arc::new(FailingLines {
+            headers: headers.iter().map(|h| (*h).to_owned()).collect(),
+            lines: lines
+                .iter()
+                .map(|(group, number, cells)| FailingLine {
+                    group: *group,
+                    number: *number,
+                    cells: cells.iter().map(|c| (*c).to_owned()).collect(),
+                })
+                .collect(),
+        });
+    }
+
     #[test]
-    fn rows_show_one_line_per_combination_with_a_column_per_clue() {
-        let (st, ids) = with_values(&[
-            (EntityKind::Lieu, "Nouméa"),
-            (EntityKind::Age, "44 ans"),
-            (EntityKind::Lieu, "Païta"),
-            (EntityKind::Autre, "F"),
-        ]);
-        let mut assessed = assessed_with_groups(&[
-            (
-                0,
-                1,
-                vec![(EntityKind::Lieu, ids[0]), (EntityKind::Age, ids[1])],
-            ),
-            (
-                1,
-                2,
-                vec![(EntityKind::Lieu, ids[2]), (EntityKind::Autre, ids[3])],
-            ),
-        ]);
-        // La colonne 0 du tableau porte « F » : son nom est préféré au type.
-        assessed.tables[0].clue_columns = vec![(ids[3], 0)];
-        let rows = clue_rows(&st, &assessed, &[group(0), group(1)]).unwrap();
-        assert_eq!(rows.headers, ["Lieu", "Âge", "Sexe"]);
-        assert_eq!((rows.total, rows.hidden, rows.rows.len()), (3, 0, 2));
-        assert_eq!(rows.rows[0].lines, 1);
-        assert_eq!(rows.rows[0].cells, ["Nouméa", "44 ans", ""]);
-        assert_eq!(rows.rows[1].lines, 2);
-        assert_eq!(rows.rows[1].cells, ["Païta", "", "F"]);
+    fn rows_show_each_line_with_its_number_and_real_values() {
+        let mut assessed = assessed_with_groups(&[]);
+        with_lines(
+            &mut assessed,
+            &["Commune", "Âge", "Sexe"],
+            &[
+                (0, 4, &["Nouméa", "44", "F"]),
+                (1, 7, &["Païta", "61", "M"]),
+                (2, 9, &["Koné", "30", "F"]),
+                (1, 12, &["Païta", "61", "M"]),
+            ],
+        );
+        let rows = clue_rows(&assessed, &[group(0), group(1)]).unwrap();
+        assert_eq!(rows.headers, ["Commune", "Âge", "Sexe"]);
+        // Une ligne du fichier par ligne, dans l'ordre ; pas le groupe 2.
+        let numbers: Vec<u64> = rows.rows.iter().map(|r| r.number).collect();
+        assert_eq!(numbers, [4, 7, 12]);
+        assert_eq!((rows.total, rows.hidden), (3, 0));
+        assert_eq!(rows.rows[1].cells, ["Païta", "61", "M"]);
         assert_eq!(
             rows_toggle_label(rows.total),
             "Voir les 3 lignes concernées"
@@ -2333,47 +2376,30 @@ qu'elle ne soit pas reconnaissable."
 
     #[test]
     fn rows_are_capped_and_the_rest_is_counted() {
-        let (st, ids) = with_places(13);
-        let groups: Vec<_> = ids
-            .iter()
-            .enumerate()
-            .map(|(g, id)| {
-                let size = if g >= 11 { 2 } else { 1 };
-                (g, size, vec![(EntityKind::Lieu, *id)])
-            })
+        let mut assessed = assessed_with_groups(&[]);
+        let lines: Vec<(usize, u64, &[&str])> = (0..15)
+            .map(|i| (i, i as u64 + 2, ["Nouméa"].as_slice()))
             .collect();
-        let assessed = assessed_with_groups(&groups);
-        let refs: Vec<SubjectRef> = (0..13).map(group).collect();
-        let rows = clue_rows(&st, &assessed, &refs).unwrap();
+        with_lines(&mut assessed, &["Commune"], &lines);
+        let refs: Vec<SubjectRef> = (0..15).map(group).collect();
+        let rows = clue_rows(&assessed, &refs).unwrap();
         assert_eq!(rows.rows.len(), DETAIL_MAX);
-        assert_eq!(rows.total, 11 + 2 * 2);
-        // Trois combinaisons cachées : 1 + 2 + 2 lignes.
+        assert_eq!(rows.total, 15);
         assert_eq!(rows.hidden, 5);
         assert_eq!(more_rows_line(rows.hidden), "et 5 autres lignes");
         assert_eq!(more_rows_line(1), "et 1 autre ligne");
     }
 
     #[test]
-    fn two_values_of_one_clue_share_a_cell_without_repeating() {
-        let (st, ids) = with_values(&[
-            (EntityKind::Lieu, "Nouméa"),
-            (EntityKind::Lieu, "Dumbéa"),
-            (EntityKind::Lieu, "Nouméa"),
-        ]);
-        let clues = ids.iter().map(|id| (EntityKind::Lieu, *id)).collect();
-        let assessed = assessed_with_groups(&[(0, 2, clues)]);
-        let rows = clue_rows(&st, &assessed, &[group(0)]).unwrap();
-        assert_eq!(rows.rows[0].cells, ["Nouméa / Dumbéa"]);
-    }
-
-    #[test]
-    fn no_clue_to_show_means_no_row_detail() {
-        let (st, _) = with_places(1);
-        let assessed = assessed_with_groups(&[(0, 2, Vec::new())]);
-        assert!(clue_rows(&st, &assessed, &[group(0)]).is_none());
-        // Groupe inconnu, ou sujet qui n'est pas un tableau.
+    fn no_line_to_show_means_no_row_detail() {
+        let mut assessed = assessed_with_groups(&[(0, 2, Vec::new())]);
+        assert!(clue_rows(&assessed, &[group(0)]).is_none());
+        // Aucune colonne d'indice, groupe inconnu, ou sujet qui n'est pas un tableau.
+        with_lines(&mut assessed, &[], &[(0, 2, &[])]);
+        assert!(clue_rows(&assessed, &[group(0)]).is_none());
+        with_lines(&mut assessed, &["Commune"], &[(0, 2, &["Nouméa"])]);
         let others = [group(9), SubjectRef::Person { value_id: 1 }];
-        assert!(clue_rows(&st, &assessed, &others).is_none());
+        assert!(clue_rows(&assessed, &others).is_none());
     }
 
     #[test]
@@ -2396,13 +2422,25 @@ qu'elle ne soit pas reconnaissable."
             small(4, 2, Vec::new()),
             small(6, 3, Vec::new()),
         ];
+        with_lines(
+            &mut assessed,
+            &["Commune"],
+            &[
+                (2, 2, &["Nouméa"]),
+                (4, 3, &["Païta"]),
+                (6, 4, &["Koné"]),
+                (4, 5, &["Païta"]),
+                (6, 6, &["Koné"]),
+                (6, 7, &["Koné"]),
+            ],
+        );
         let views = subjects(&st, &assessed);
         assert_eq!(views.len(), 1);
         let v = &views[0];
         let rows = v.rows.as_ref().unwrap();
         assert_eq!(rows.total, 6, "les 6 lignes du point");
         let shown: Vec<&str> = rows.rows.iter().map(|r| r.cells[0].as_str()).collect();
-        assert_eq!(shown, ["Nouméa", "Païta", "Koné"]);
+        assert_eq!(shown, ["Nouméa", "Païta", "Koné", "Païta", "Koné", "Koné"]);
         assert_eq!(v.changes.len(), v.fixes.len());
         let list = v.changes[0].as_ref().unwrap();
         assert_eq!(
@@ -2415,7 +2453,8 @@ qu'elle ne soit pas reconnaissable."
     fn the_detail_never_reaches_the_debug_output() {
         let (st, ids) = with_places(2);
         let mut assessed = assessed_with_groups(&[(0, 2, vec![(EntityKind::Lieu, ids[0])])]);
-        let rows = clue_rows(&st, &assessed, &[group(0)]).unwrap();
+        with_lines(&mut assessed, &["Lieu"], &[(0, 2, &["Lieu 1"])]);
+        let rows = clue_rows(&assessed, &[group(0)]).unwrap();
         let items = vec![(ids[0], "Secret".to_owned())];
         let list = fix_changes(
             &st,
@@ -2428,7 +2467,11 @@ qu'elle ne soit pas reconnaissable."
         let view = subjects(&st, &assessed).remove(0);
         assert!(view.rows.is_some() && view.changes[0].is_some());
         for dbg in [
-            format!("{rows:?}"),
+            format!("{rows:?} {:?}", rows.rows[0]),
+            format!(
+                "{:?} {:?}",
+                assessed.tables, assessed.tables[0].failing.lines
+            ),
             format!("{list:?}"),
             format!("{view:?}"),
         ] {

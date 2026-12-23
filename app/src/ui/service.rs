@@ -11,7 +11,7 @@
 use crate::ui::state::anonymize::AnalyzeJob;
 use crate::ui::state::bilan::BilanState;
 use crate::ui::state::images::FileMask;
-use anon_core::{AssessSettings, Assessment, EntityKind, Goal, Session, Warning};
+use anon_core::{AssessSettings, Assessment, EntityKind, Goal, Session, SubjectRef, Warning};
 use anon_engine::{
     AiText, Analysis, AnonymizeOptions, Anonymized, Engine, EngineError, FicheMeta, FicheOutput,
     FixUndo, InputFile, Progress, RestoreReport, render_markdown,
@@ -21,6 +21,7 @@ use anon_vault::keychain::{SecretStore, key_id};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Nombre maximal de suffixes essayés pour trouver un nom libre.
 const MAX_NAME_ATTEMPTS: u32 = 9999;
@@ -319,9 +320,43 @@ fn stamp(at: &jiff::civil::DateTime) -> String {
     )
 }
 
+/// Début du nom d'une clé quand l'utilisateur n'a pas nommé son dossier.
+const KEY_PREFIX: &str = "dossier";
+
 /// Nom d'une clé de restauration : `dossier-JJ-MM-AAAA-HHhMM.anonmap`.
 pub fn key_file_name(at: &jiff::civil::DateTime) -> String {
-    format!("dossier-{}.anonmap", stamp(at))
+    format!("{KEY_PREFIX}-{}.anonmap", stamp(at))
+}
+
+/// Longueur maximale, en caractères, du nom de dossier repris dans celui de la clé.
+pub const FOLDER_NAME_MAX: usize = 40;
+
+/// Nom de clé `base` (`dossier-JJ-MM-AAAA-HHhMM.anonmap`) où le nom que
+/// l'utilisateur donne au dossier remplace « dossier » : « Contrats
+/// 2026-16-11-2026-14h05.anonmap ». Les caractères qu'un nom de fichier refuse
+/// deviennent des tirets ; un nom vide laisse `base` tel quel.
+pub fn named_key_file(base: &str, folder: &str) -> String {
+    let cleaned: String = folder
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let words = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short: String = words
+        .trim_matches(|c: char| c == '.' || c == '-' || c == ' ')
+        .chars()
+        .take(FOLDER_NAME_MAX)
+        .collect();
+    let short = short.trim_end_matches([' ', '.', '-']);
+    match base.strip_prefix(KEY_PREFIX) {
+        Some(rest) if !short.is_empty() => format!("{short}{rest}"),
+        _ => base.to_owned(),
+    }
 }
 
 /// Nom proposé pour la fiche d'évaluation : `fiche-evaluation-JJ-MM-AAAA-HHhMM.md`.
@@ -478,6 +513,49 @@ pub struct TableName {
     /// dans l'analyse, indice de la colonne) : le Bilan nomme l'indice par
     /// sa colonne (« Sexe »).
     pub clue_columns: Vec<(usize, usize)>,
+    /// Lignes des groupes en échec, pour le détail du Bilan (partagées : le
+    /// Bilan copie l'évaluation à chaque image).
+    pub failing: Arc<FailingLines>,
+}
+
+/// Lignes d'un tableau que l'évaluation juge reconnaissables, avec les valeurs
+/// d'origine de leurs colonnes d'indices. À l'écran seulement : jamais dans un
+/// journal, un fichier ou la fiche d'évaluation.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct FailingLines {
+    /// Colonnes d'indices (« Commune », « Âge », « Sexe »).
+    pub headers: Vec<String>,
+    pub lines: Vec<FailingLine>,
+}
+
+/// Une ligne reconnaissable d'un tableau.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FailingLine {
+    /// Groupe de lignes (`SubjectRef::TableGroup::group`).
+    pub group: usize,
+    /// Numéro de la ligne dans le fichier, tel qu'un tableur l'affiche.
+    pub number: u64,
+    /// Valeur d'origine de chaque colonne de [`FailingLines::headers`].
+    pub cells: Vec<String>,
+}
+
+impl std::fmt::Debug for FailingLines {
+    /// Le nombre de lignes, jamais les valeurs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FailingLines")
+            .field("lines", &self.lines.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for FailingLine {
+    /// Le groupe et le numéro, jamais les valeurs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FailingLine")
+            .field("group", &self.group)
+            .field("number", &self.number)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TableName {
@@ -516,10 +594,12 @@ pub fn assess_folder(
 ) -> FolderAssessment {
     let ids = add_user_masks(analysis, masks);
     let input = engine.assess_input(analysis);
+    let assessment = engine.assess_from(&input, settings);
     let tables = input
         .tables
         .iter()
-        .map(|t| TableName {
+        .enumerate()
+        .map(|(i, t)| TableName {
             file: analysis
                 .files
                 .get(t.file)
@@ -528,11 +608,55 @@ pub fn assess_folder(
             sheet: t.sheet.clone(),
             headers: t.headers.clone(),
             clue_columns: clue_columns(t),
+            failing: Arc::new(failing_lines(i, t, &assessment)),
         })
         .collect();
-    let assessment = engine.assess_from(&input, settings);
     remove_user_masks(analysis, &ids);
     FolderAssessment { assessment, tables }
+}
+
+/// Lignes des groupes en échec du tableau numéro `index`, dans l'ordre du
+/// fichier, avec leurs valeurs d'origine.
+fn failing_lines(index: usize, t: &anon_core::TableInput, assessment: &Assessment) -> FailingLines {
+    let columns: Vec<usize> = t
+        .roles
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| matches!(r, anon_core::ColumnRole::Clue(_)))
+        .map(|(col, _)| col)
+        .collect();
+    let headers = columns
+        .iter()
+        .map(|col| match t.headers.get(*col).map(|h| h.trim()) {
+            Some(h) if !h.is_empty() => h.to_owned(),
+            _ => format!("Colonne {}", col.saturating_add(1)),
+        })
+        .collect();
+    let mut lines = Vec::new();
+    for s in assessment.subjects.iter().filter(|s| !s.passes()) {
+        let SubjectRef::TableGroup { table, group } = s.subject else {
+            continue;
+        };
+        if table != index {
+            continue;
+        }
+        for r in &s.rows {
+            let (Some(row), Some(number)) = (t.rows.get(*r), t.row_numbers.get(*r)) else {
+                continue;
+            };
+            let cells = columns
+                .iter()
+                .map(|c| row.get(*c).map(|x| x.value.clone()).unwrap_or_default())
+                .collect();
+            lines.push(FailingLine {
+                group,
+                number: *number,
+                cells,
+            });
+        }
+    }
+    lines.sort_by_key(|l| l.number);
+    FailingLines { headers, lines }
 }
 
 /// Colonne d'indice de chaque valeur d'un tableau (la première où elle
@@ -1184,6 +1308,34 @@ mod tests {
             &key_file_name(&at)
         )));
         assert_eq!(RETENTION_CHOICES, [6, 12, 24]);
+    }
+
+    #[test]
+    fn a_key_takes_the_name_given_to_the_folder() {
+        let base = "dossier-16-11-2026-14h05.anonmap";
+        let named = |n: &str| named_key_file(base, n);
+        assert_eq!(
+            named("Contrats 2026"),
+            "Contrats 2026-16-11-2026-14h05.anonmap"
+        );
+        // Sans nom, ou sans rien d'utilisable : le nom habituel.
+        for empty in ["", "   ", "...", "///"] {
+            assert_eq!(named(empty), base, "{empty:?}");
+        }
+        // Rien qui sorte du dossier des clés ni qu'un système refuse.
+        assert_eq!(
+            named("../Bilan : \"été\"?\n"),
+            "Bilan - -été-16-11-2026-14h05.anonmap"
+        );
+        let long = named(&"é".repeat(200));
+        assert_eq!(
+            long.chars().filter(|c| *c == 'é').count(),
+            FOLDER_NAME_MAX,
+            "{long}"
+        );
+        assert!(crate::ui::state::files::is_tool_output(Path::new(&named(
+            "Contrats 2026"
+        ))));
     }
 
     /// Le format `JJ-MM-AAAA-HHhMM` de chrono (`%d-%m-%Y-%Hh%M`) est conservé :

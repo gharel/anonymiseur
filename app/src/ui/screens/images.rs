@@ -2,11 +2,11 @@
 //! sélection courante, valeurs à décider surlignées en ambre, zones tracées à
 //! la main (ajout à la souris, retrait).
 
-use super::card_title;
+use super::{card_title, low_window};
 use crate::ui::state::anonymize::{AnonymizeState, ImageInfo};
 use crate::ui::state::images::Fit;
 use crate::ui::theme::{Weight, font, palette, radius, with_alpha};
-use crate::ui::widgets::button::icon_button;
+use crate::ui::widgets::button::{icon_button, icon_button_tip};
 use crate::ui::widgets::nav::filter_chip;
 use crate::ui::widgets::{Badge, Banner, Card, Icon, PillButton, body, caption, muted};
 use egui::{
@@ -16,6 +16,19 @@ use egui::{
 
 /// Hauteur maximale de l'aperçu, en points.
 const CANVAS_MAX_H: f32 = 460.0;
+/// Fenêtre basse : place gardée au-dessus de l'image (choix, légende).
+const CANVAS_RESERVE_H: f32 = 56.0;
+/// Fenêtre basse : hauteur sous laquelle l'aperçu ne descend pas, et largeur en
+/// dessous de laquelle une page ne se lit plus (elle garde alors sa taille, et
+/// on la fait défiler).
+const CANVAS_MIN_H: f32 = 200.0;
+const CANVAS_MIN_W: f32 = 300.0;
+/// Explication du tracé de zones, et le bouton qui la déplie quand la fenêtre
+/// est basse.
+pub const ZONES_TEXT: &str = "Les zones sombres seront masquées avec la sélection actuelle. \
+Tracez un rectangle à la souris pour masquer aussi une zone que la lecture a manquée : signature, \
+tampon, texte manuscrit.";
+pub const ZONES_HELP: &str = "Aide sur les zones masquées";
 /// Côté maximal de la texture d'aperçu : les grandes pages sont réduites.
 const TEXTURE_MAX: u32 = 2048;
 
@@ -149,12 +162,14 @@ fn images_body(ui: &mut Ui, st: &mut AnonymizeState, only: Option<&str>) {
     } else {
         first
     };
+    // Fenêtre basse : l'explication est repliée derrière le bouton d'aide.
+    let low_win = low_window(ui.ctx());
+    let help_id = Id::unique("aide-zones-masquees");
+    let help_open = ui.data(|d| d.get_temp::<bool>(help_id)).unwrap_or(false);
     {
-        muted(
-            ui,
-            "Les zones sombres seront masquées avec la sélection actuelle. Tracez un rectangle à \
-la souris pour masquer aussi une zone que la lecture a manquée : signature, tampon, texte manuscrit.",
-        );
+        if !low_win || help_open {
+            muted(ui, ZONES_TEXT);
+        }
         let low: Vec<String> = images
             .iter()
             .filter(|(_, i)| i.low_confidence)
@@ -186,11 +201,15 @@ regardez ces images et tracez les zones manquantes.",
         };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = p.space(3);
-            ui.label(
-                RichText::new(image_label(info))
-                    .font(font(Weight::Semibold, p.text_sm))
-                    .color(p.heading),
-            );
+            // Le nom du fichier est déjà dans la liste des documents.
+            let repeated = only.is_some_and(|f| image_label(info) == f);
+            if !(low_win && repeated) {
+                ui.label(
+                    RichText::new(image_label(info))
+                        .font(font(Weight::Semibold, p.text_sm))
+                        .color(p.heading),
+                );
+            }
             if info.low_confidence {
                 ui.add(Badge::warning("Lecture incertaine").small());
             }
@@ -198,10 +217,36 @@ regardez ces images et tracez les zones manquantes.",
             swatch(ui, af, ae, "Masquage automatique");
             let (mf, me) = manual_colors();
             swatch(ui, mf, me, "Zone ajoutée");
+            if low_win
+                && icon_button_tip(
+                    ui,
+                    Icon::CircleHelp,
+                    ZONES_HELP,
+                    ZONES_TEXT,
+                    p.text_secondary,
+                    HELP_BUTTON,
+                    true,
+                )
+                .clicked()
+            {
+                ui.data_mut(|d| d.insert_temp(help_id, !help_open));
+            }
         });
         canvas(ui, st, idx, info);
         manual_list(ui, st, info);
     }
+}
+
+/// Côté du bouton d'aide, à la hauteur de la légende.
+const HELP_BUTTON: f32 = 28.0;
+
+/// Hauteur de l'aperçu d'une image de `w` × `h` pixels dans une zone visible
+/// haute de `visible` : l'image entière tient à l'écran, sauf une page étroite,
+/// qui deviendrait illisible.
+fn low_canvas_height(visible: f32, w: u32, h: u32) -> f32 {
+    let room = (visible - CANVAS_RESERVE_H).clamp(CANVAS_MIN_H, CANVAS_MAX_H);
+    let readable = CANVAS_MIN_W * h as f32 / w.max(1) as f32;
+    room.max(readable.min(CANVAS_MAX_H))
 }
 
 fn canvas(ui: &mut Ui, st: &mut AnonymizeState, idx: usize, info: &ImageInfo) {
@@ -221,7 +266,12 @@ fn canvas(ui: &mut Ui, st: &mut AnonymizeState, idx: usize, info: &ImageInfo) {
     } else {
         (pv.size[0], pv.size[1])
     };
-    let Some(fit) = Fit::new(0.0, 0.0, ui.available_width(), CANVAS_MAX_H, w, h) else {
+    let max_h = if low_window(ui.ctx()) {
+        low_canvas_height(ui.clip_rect().height(), w, h)
+    } else {
+        CANVAS_MAX_H
+    };
+    let Some(fit) = Fit::new(0.0, 0.0, ui.available_width(), max_h, w, h) else {
         caption(ui, "Aperçu indisponible pour cette image.");
         return;
     };
@@ -369,5 +419,27 @@ fn manual_list(ui: &mut Ui, st: &mut AnonymizeState, info: &ImageInfo) {
         .clicked()
     {
         st.clear_image_masks(&info.file, &info.name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_a_low_window_the_whole_picture_fits_unless_it_would_be_unreadable() {
+        // Carte de visite, en largeur : elle tient dans la zone visible.
+        let h = low_canvas_height(320.0, 1050, 600);
+        assert_eq!(h, 320.0 - CANVAS_RESERVE_H);
+        // Page A4 : au moins CANVAS_MIN_W de large, quitte à défiler.
+        let page = low_canvas_height(320.0, 1240, 1754);
+        assert!(
+            (page * 1240.0 / 1754.0 - CANVAS_MIN_W).abs() < 1.0,
+            "{page}"
+        );
+        // Bornes.
+        assert_eq!(low_canvas_height(10.0, 1050, 600), CANVAS_MIN_H);
+        assert_eq!(low_canvas_height(5000.0, 1050, 600), CANVAS_MAX_H);
+        assert_eq!(low_canvas_height(320.0, 10, 90_000), CANVAS_MAX_H);
     }
 }

@@ -35,6 +35,8 @@ pub enum Action {
     Library,
     /// Ouvrir « À propos d'Anonymiseur ».
     About,
+    /// Fenêtre « Notes de version ».
+    Notes,
     /// Ouvrir « Mes clés de restauration ».
     Keys,
     /// Fermer le dossier (après confirmation) : l'accueil, sans décision ni clé.
@@ -344,6 +346,11 @@ pub fn entries(c: &Context) -> Vec<Entry> {
         "version édition lite complète licence publications mises à jour limites organisation réglages",
     ));
     v.push(Entry::new(
+        Action::Notes,
+        "Voir les notes de version",
+        "nouveautés changements version mise à jour quoi de neuf",
+    ));
+    v.push(Entry::new(
         Action::Keys,
         "Voir mes clés de restauration",
         "clés liste échéance conservation échue détruire supprimer dossier des clés",
@@ -543,7 +550,7 @@ mod tests {
         let mut busy = ctx();
         busy.facts.busy = true;
         for c in [ctx(), busy] {
-            for a in [Action::Library, Action::About, Action::Keys] {
+            for a in [Action::Library, Action::About, Action::Notes, Action::Keys] {
                 assert!(entries(&c).iter().any(|e| e.action == a && e.enabled()));
             }
         }
@@ -620,6 +627,7 @@ mod tests {
             Action::Shortcuts,
             Action::Library,
             Action::About,
+            Action::Notes,
             Action::Keys,
             Action::CloseDossier,
             Action::FixAll,

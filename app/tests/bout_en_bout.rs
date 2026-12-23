@@ -843,6 +843,53 @@ fn assess(st: &mut AnonymizeState, settings: AssessSettings) -> Verdict {
     st.assessment(&settings).unwrap().assessment.verdict
 }
 
+/// Le Bilan montre le numéro et les vraies valeurs de chaque ligne en cause :
+/// ce sont ceux du fichier.
+#[test]
+fn bilan_donne_les_lignes_en_cause_du_fichier() {
+    let file = exemples().join("patients.xlsx");
+    let session = Session::new();
+    let mut st = analyzed(vec![file.clone()], &session, &NoProgress);
+    let settings = AssessSettings::default();
+    assert!(matches!(
+        assess(&mut st, settings),
+        Verdict::Reidentifiable { .. }
+    ));
+    let assessed = st.assessment(&settings).cloned().unwrap();
+    let points = anonymiseur::ui::state::bilan::subjects(&st, &assessed);
+    let rows = points.iter().find_map(|p| p.rows.as_ref()).unwrap();
+    assert!(rows.total > 0 && rows.hidden == 0);
+    let sheet = anon_core::format::Handler::tables(
+        &anon_office::XlsxHandler,
+        &std::fs::read(&file).unwrap(),
+    )
+    .unwrap()
+    .remove(0);
+    for shown in &rows.rows {
+        let i = sheet
+            .row_numbers
+            .iter()
+            .position(|n| *n == shown.number)
+            .unwrap();
+        for (header, cell) in rows.headers.iter().zip(&shown.cells) {
+            let col = sheet.headers.iter().position(|h| h == header).unwrap();
+            assert_eq!(&sheet.rows[i][col], cell, "ligne {}", shown.number);
+        }
+    }
+    // La correction rend des communes moins précises et retire des âges : la
+    // ligne des indices ne les cite pas, ils sont déjà masqués.
+    let point = points.iter().find(|p| p.rows.is_some()).unwrap();
+    assert_eq!(
+        point.clues.as_deref(),
+        Some("Indice encore lisible : « Sexe ».")
+    );
+    assert!(
+        point.fixes[0].1.contains("(lieu), retirer "),
+        "{}",
+        point.fixes[0].1
+    );
+}
+
 /// Nom du fichier écrit pour le premier document du lot.
 fn written_name(st: &AnonymizeState) -> String {
     let report = st.report.as_ref().unwrap();

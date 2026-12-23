@@ -529,14 +529,15 @@ impl Handler for CsvHandler {
         let Some(sep) = detect_separator(&s) else {
             return Ok(Vec::new());
         };
-        let mut records = parse_csv(&s, sep, usize::MAX)
-            .into_iter()
-            .filter(|r| !is_blank(r))
-            .map(|r| r.into_iter().map(|f| f.value).collect::<Vec<_>>());
-        let Some(headers) = records.next() else {
+        // Numéro de ligne tel qu'un tableur l'affiche, lignes vides comptées.
+        let mut records = (1u64..)
+            .zip(parse_csv(&s, sep, usize::MAX))
+            .filter(|(_, r)| !is_blank(r))
+            .map(|(n, r)| (n, r.into_iter().map(|f| f.value).collect::<Vec<_>>()));
+        let Some((_, headers)) = records.next() else {
             return Ok(Vec::new());
         };
-        Ok(vec![crate::tables::rectangular(headers, records.collect())])
+        Ok(vec![crate::tables::rectangular(headers, records)])
     }
 }
 #[cfg(test)]

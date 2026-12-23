@@ -282,6 +282,15 @@ pub struct ProtectState {
     pub existing_path: Option<PathBuf>,
     pub existing: Option<ExistingTable>,
     pub existing_error: Option<String>,
+    /// « Nom de ce dossier » (facultatif) : repris dans le nom de la clé, pour
+    /// la retrouver dans « Mes clés ».
+    pub folder_name: String,
+    /// Le dernier envoi a utilisé la phrase proposée par l'outil : les messages
+    /// disent « phrase de passe », et « mot de passe » pour un mot choisi.
+    pub sent_generated: bool,
+    /// Phrase proposée que le trousseau n'a pas pu retenir : l'écran Envoyé la
+    /// montre pour qu'elle soit notée. En mémoire seulement, jamais journalisée.
+    pub to_write_down: Option<String>,
 }
 
 impl Default for ProtectState {
@@ -301,7 +310,30 @@ impl Default for ProtectState {
             existing_path: None,
             existing: None,
             existing_error: None,
+            folder_name: String::new(),
+            sent_generated: false,
+            to_write_down: None,
         }
+    }
+}
+
+/// Nom du secret de la clé à l'écran : « phrase de passe » quand l'outil l'a
+/// proposée, « mot de passe » quand l'utilisateur a choisi le sien.
+pub fn secret_name(generated: bool) -> &'static str {
+    if generated {
+        "phrase de passe"
+    } else {
+        "mot de passe"
+    }
+}
+
+/// « Phrase de passe non retenue sur cet ordinateur » ou « Mot de passe non
+/// retenu sur cet ordinateur ».
+pub fn not_remembered(generated: bool) -> &'static str {
+    if generated {
+        "Phrase de passe non retenue sur cet ordinateur"
+    } else {
+        "Mot de passe non retenu sur cet ordinateur"
     }
 }
 
@@ -339,6 +371,7 @@ impl ProtectState {
         }
         self.password = phrase.clone();
         self.confirm.clear();
+        self.to_write_down = None;
         self.generated = Some(phrase);
         // Une nouvelle phrase n'a pas encore été notée.
         self.noted = false;
@@ -445,6 +478,7 @@ impl ProtectState {
         self.noted = false;
         self.existing = None;
         self.confirmed = false;
+        self.to_write_down = None;
     }
 }
 
@@ -2095,6 +2129,17 @@ impl AnonymizeState {
         }
     }
 
+    /// Nom de la prochaine clé, avec le nom donné au dossier s'il y en a un.
+    pub fn key_file(&self) -> Option<String> {
+        let folder = match self.protect.mode {
+            ProtectMode::NewPassword => self.protect.folder_name.as_str(),
+            _ => "",
+        };
+        self.key_name
+            .as_deref()
+            .map(|base| crate::ui::service::named_key_file(base, folder))
+    }
+
     /// Envoyer → traitement : prend l'analyse et les documents pour le fil de travail.
     pub fn begin_anonymize(&mut self) -> Result<AnonymizeJob, StepError> {
         let r = if self.busy.is_some() {
@@ -2116,8 +2161,7 @@ impl AnonymizeState {
                     let key = KeyPlan {
                         dir: self.key_dir.clone().unwrap_or_default(),
                         name: self
-                            .key_name
-                            .clone()
+                            .key_file()
                             .unwrap_or_else(|| key_file_name(&local_now())),
                         keep_months: self.protect.keep_months,
                         remember: self.protect.remember,
@@ -2154,7 +2198,12 @@ impl AnonymizeState {
         self.busy = None;
         self.inputs = inputs;
         self.analysis = Some(analysis);
+        let generated = self.protect.uses_generated();
+        let lost = (generated && matches!(report.remembered, Some(Err(_))))
+            .then(|| self.protect.password.clone());
         self.protect.clear_secrets();
+        self.protect.sent_generated = generated;
+        self.protect.to_write_down = lost;
         // Le prochain envoi aura sa propre clé, à son heure.
         self.key_name = None;
         self.report = Some(report);
@@ -3371,6 +3420,63 @@ pub(super) mod tests {
         s.key_name = Some("dossier-16-11-2026-14h05.anonmap".into());
         let job = s.begin_anonymize().unwrap();
         assert!(job.plan.key.remember, "le plan retient le mot de passe");
+    }
+
+    #[test]
+    fn a_key_takes_the_name_of_the_folder_unless_it_is_reused() {
+        let (mut s, _) = reviewed();
+        s.protect.propose_passphrase();
+        s.key_dir = Some(PathBuf::from("C:/Documents/Anonymiseur/Clés"));
+        s.key_name = Some("dossier-16-11-2026-14h05.anonmap".into());
+        s.protect.folder_name = " Contrats du printemps ".into();
+        let name = "Contrats du printemps-16-11-2026-14h05.anonmap";
+        assert_eq!(s.key_file().as_deref(), Some(name));
+        // Une clé reprise garde son nom habituel : le champ n'est pas montré.
+        s.protect.mode = ProtectMode::ExistingTable;
+        assert_eq!(
+            s.key_file().as_deref(),
+            Some("dossier-16-11-2026-14h05.anonmap")
+        );
+        s.protect.mode = ProtectMode::NewPassword;
+        let job = s.begin_anonymize().unwrap();
+        assert_eq!(job.plan.key.name, name);
+        assert!(!format!("{:?}", s.protect).contains("Contrats"));
+    }
+
+    #[test]
+    fn a_proposed_passphrase_the_computer_cannot_remember_is_kept_to_be_noted() {
+        let sent = |generated: bool, remembered: Result<(), String>| {
+            let (mut s, _) = reviewed();
+            s.key_dir = Some(PathBuf::from("C:/Documents/Anonymiseur/Clés"));
+            if generated {
+                s.protect.propose_passphrase();
+            } else {
+                s.protect.password = "Lagon-Vitrail-Boussole-42".into();
+                s.protect.confirm = s.protect.password.clone();
+            }
+            let secret = s.protect.password.clone();
+            let job = s.begin_anonymize().unwrap();
+            let report = BatchReport {
+                remembered: Some(remembered),
+                ..BatchReport::default()
+            };
+            s.anonymize_done(report, job.inputs, job.analysis);
+            assert!(s.protect.password.is_empty());
+            assert_eq!(s.protect.sent_generated, generated);
+            assert!(!format!("{:?}", s.protect).contains(&secret));
+            (s, secret)
+        };
+        let failed = || Err("trousseau fermé".to_owned());
+        let (mut s, secret) = sent(true, failed());
+        assert_eq!(s.protect.to_write_down, Some(secret));
+        // Le prochain envoi l'oublie.
+        s.protect.propose_passphrase();
+        assert_eq!(s.protect.to_write_down, None);
+        // Retenue, ou choisie par l'utilisateur : rien à montrer.
+        assert_eq!(sent(true, Ok(())).0.protect.to_write_down, None);
+        assert_eq!(sent(false, failed()).0.protect.to_write_down, None);
+        assert_eq!(secret_name(true), "phrase de passe");
+        assert_eq!(secret_name(false), "mot de passe");
     }
 
     #[test]

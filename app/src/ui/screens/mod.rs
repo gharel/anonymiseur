@@ -234,6 +234,16 @@ pub fn truncated_text(ui: &mut Ui, width: f32, height: f32, text: RichText) -> R
     .on_hover_text(full)
 }
 
+/// Hauteur de fenêtre, en points, sous laquelle l'étape Vérifier se resserre :
+/// petit portable, ou affichage agrandi.
+const LOW_WINDOW_H: f32 = 720.0;
+
+/// Vrai si la fenêtre est basse : consignes en infobulle, filtres sur une ligne,
+/// aperçu des images à la hauteur disponible.
+pub fn low_window(ctx: &egui::Context) -> bool {
+    ctx.content_rect().height() < LOW_WINDOW_H
+}
+
 /// Bouton d'action désactivable : désactivé, sa raison en infobulle.
 pub fn guarded_button(ui: &mut Ui, button: PillButton<'_>, blocker: Option<&str>) -> Response {
     let r = ui.add(button.enabled(blocker.is_none()));

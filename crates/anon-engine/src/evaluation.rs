@@ -399,6 +399,12 @@ pub(crate) fn build_input(a: &Analysis, masks_apply: bool) -> AssessInput {
                 headers.insert(h.clone());
             }
         }
+        let row_numbers = layout
+            .rows
+            .iter()
+            .filter(|r| **r < t.rows.len())
+            .map(|r| t.row_numbers.get(*r).copied().unwrap_or(0))
+            .collect();
         let rows = layout
             .rows
             .iter()
@@ -423,6 +429,7 @@ pub(crate) fn build_input(a: &Analysis, masks_apply: bool) -> AssessInput {
             headers: t.headers.clone(),
             roles,
             rows,
+            row_numbers,
         });
     }
 

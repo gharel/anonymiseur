@@ -30,7 +30,8 @@ pub(crate) fn none(_input: &[u8]) -> Result<Vec<TableData>, FormatError> {
 // ---------------------------------------------------------------------------
 // Grille creuse
 
-/// Feuille en cours de lecture : lignes creuses (colonne → texte affiché).
+/// Feuille en cours de lecture : lignes creuses (colonne → texte affiché),
+/// rangées par leur numéro dans la feuille (la première porte le numéro 1).
 #[derive(Default)]
 struct Grid {
     rows: BTreeMap<u64, BTreeMap<u64, String>>,
@@ -58,11 +59,11 @@ impl Grid {
     /// Tableau rectangulaire : lignes non vides, de la première à la dernière
     /// colonne renseignée. `None` si la feuille est vide.
     fn into_table(self, sheet: String, part: &str) -> Result<Option<TableData>, FormatError> {
-        let rows: Vec<BTreeMap<u64, String>> = self
+        let (numbers, rows): (Vec<u64>, Vec<BTreeMap<u64, String>>) = self
             .rows
-            .into_values()
-            .filter(|r| r.values().any(|v| !v.trim().is_empty()))
-            .collect();
+            .into_iter()
+            .filter(|(_, r)| r.values().any(|v| !v.trim().is_empty()))
+            .unzip();
         let first = rows.iter().filter_map(|r| r.keys().next().copied()).min();
         let last = rows
             .iter()
@@ -91,16 +92,25 @@ impl Grid {
             line
         });
         let headers = dense.next().unwrap_or_default();
+        let rows = dense.collect();
+        // La première ligne non vide porte les en-têtes.
+        let row_numbers = numbers.into_iter().skip(1).collect();
         Ok(Some(TableData {
             sheet,
             headers,
-            rows: dense.collect(),
+            rows,
+            row_numbers,
         }))
     }
 }
 
 /// Complète les lignes d'un tableau à la même largeur (CSV aux lignes inégales).
-pub(crate) fn rectangular(mut headers: Vec<String>, mut rows: Vec<Vec<String>>) -> TableData {
+/// Chaque ligne est donnée avec son numéro dans le fichier.
+pub(crate) fn rectangular(
+    mut headers: Vec<String>,
+    numbered: impl Iterator<Item = (u64, Vec<String>)>,
+) -> TableData {
+    let (row_numbers, mut rows): (Vec<u64>, Vec<Vec<String>>) = numbered.unzip();
     let width = rows
         .iter()
         .map(Vec::len)
@@ -115,6 +125,7 @@ pub(crate) fn rectangular(mut headers: Vec<String>, mut rows: Vec<Vec<String>>) 
         sheet: String::new(),
         headers,
         rows,
+        row_numbers,
     }
 }
 
@@ -501,7 +512,7 @@ pub(crate) fn ods(input: &[u8]) -> Result<Vec<TableData>, FormatError> {
                                 name: t.attr_value("table:name").unwrap_or("").to_string(),
                                 depth,
                                 grid: Grid::default(),
-                                row: 0,
+                                row: 1,
                                 open_row: None,
                                 open_cell: None,
                             });
@@ -575,6 +586,8 @@ mod tests {
                 vec!["".to_string(), "Farino".into()],
             ]
         );
+        // Numéros des lignes de la feuille, lignes vides comptées.
+        assert_eq!(t.row_numbers, vec![5, 6]);
         assert!(
             Grid::default()
                 .into_table("F".into(), "p")

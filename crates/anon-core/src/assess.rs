@@ -289,6 +289,8 @@ pub struct TableInput {
     /// Rôle de chaque colonne, même longueur que `headers`.
     pub roles: Vec<ColumnRole>,
     pub rows: Vec<Vec<TableCell>>,
+    /// Numéro de chaque ligne de `rows` dans le fichier (`TableData::row_numbers`).
+    pub row_numbers: Vec<u64>,
 }
 
 impl fmt::Debug for TableInput {
@@ -411,6 +413,9 @@ pub struct SubjectReport {
     pub clues: Vec<(EntityKind, usize)>,
     /// Taille estimée du groupe auquel le sujet appartient, si elle a été estimée.
     pub group_estimate: Option<u64>,
+    /// Lignes du groupe (positions dans `TableInput::rows`) ; vide pour un sujet
+    /// qui n'est pas un groupe de lignes.
+    pub rows: Vec<usize>,
     /// Résultat par critère, dans l'ordre de [`Criterion::ALL`].
     pub passed: [bool; 3],
 }
@@ -511,6 +516,7 @@ mod tests {
             subject: SubjectRef::Person { value_id: 1 },
             clues: Vec::new(),
             group_estimate: None,
+            rows: Vec::new(),
             passed: [true; 3],
         };
         let ko = SubjectReport {

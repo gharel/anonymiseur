@@ -132,21 +132,40 @@ pub const FAMILIES: [Family; 8] = [
     Family::Contexte,
 ];
 
+/// Épaisseur du contour d'un badge.
+const BORDER: f32 = 1.5;
+
+impl Badge {
+    /// Taille du texte, marges horizontale et verticale.
+    fn metrics(&self) -> (f32, f32, f32) {
+        match self.size {
+            BadgeSize::Xs => (9.0, 6.0, 2.0),
+            BadgeSize::Sm => (10.0, 10.0, 3.0),
+            BadgeSize::Md => (palette().text_xs, 12.0, 5.0),
+        }
+    }
+
+    fn galley(&self, ui: &Ui) -> std::sync::Arc<egui::Galley> {
+        ui.painter().layout_job(spaced_job(
+            &self.text,
+            font(Weight::Semibold, self.metrics().0),
+            self.colors.ink,
+            TRACKING_WIDE,
+        ))
+    }
+
+    /// Largeur du badge, pour ajuster une colonne à ce qu'elle contient.
+    pub fn natural_width(&self, ui: &Ui) -> f32 {
+        self.galley(ui).size().x + 2.0 * (self.metrics().1 + BORDER)
+    }
+}
+
 impl Widget for Badge {
     fn ui(self, ui: &mut Ui) -> Response {
         let p = palette();
-        let (size, pad_x, pad_y) = match self.size {
-            BadgeSize::Xs => (9.0, 6.0, 2.0),
-            BadgeSize::Sm => (10.0, 10.0, 3.0),
-            BadgeSize::Md => (p.text_xs, 12.0, 5.0),
-        };
-        let galley = ui.painter().layout_job(spaced_job(
-            &self.text,
-            font(Weight::Semibold, size),
-            self.colors.ink,
-            TRACKING_WIDE,
-        ));
-        let border = 1.5;
+        let (size, pad_x, pad_y) = self.metrics();
+        let galley = self.galley(ui);
+        let border = BORDER;
         let desired = vec2(
             galley.size().x + 2.0 * (pad_x + border),
             size + 2.0 * (pad_y + border),

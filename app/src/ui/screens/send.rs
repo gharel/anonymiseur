@@ -11,7 +11,9 @@ use crate::ui::app::Effect;
 use crate::ui::runner::Shared;
 use crate::ui::service::{BatchReport, Outcome, RETENTION_CHOICES, file_name};
 use crate::ui::shortcuts;
-use crate::ui::state::anonymize::{AnonymizeState, Busy, ProtectMode};
+use crate::ui::state::anonymize::{
+    AnonymizeState, Busy, ProtectMode, ProtectState, not_remembered, secret_name,
+};
 use crate::ui::state::bilan;
 use crate::ui::state::files::FileFormat;
 use crate::ui::state::toasts::count_label;
@@ -106,7 +108,7 @@ pub fn show(
     super::instruction(ui, INSTRUCTION);
     match st.report.clone() {
         Some(report) => {
-            written(ui, &report, ctx.goal, fx);
+            written(ui, &report, &st.protect, ctx.goal, fx);
             fiche_card(ui, st, ctx, fx);
         }
         None => {
@@ -278,10 +280,15 @@ fichiers seront alors nommés « _masque_sans_cle ».",
 
 fn key_form(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec<Effect>) {
     card_title(ui, Icon::KeyRound, "Clé de restauration");
+    let generated = st.protect.uses_generated();
     muted(
         ui,
-        "La clé relie chaque balise à sa vraie valeur. Elle est chiffrée : sans son mot de \
-passe, la restauration est impossible.",
+        &format!(
+            "La clé relie chaque balise à sa vraie valeur. Elle est chiffrée : sans {} {}, la \
+restauration est impossible.",
+            if generated { "sa" } else { "son" },
+            secret_name(generated)
+        ),
     );
     // Sans trousseau, retenir est impossible : la phrase se note.
     if ctx.keychain.is_some() {
@@ -289,6 +296,12 @@ passe, la restauration est impossible.",
     }
     if st.protect.mode != ProtectMode::ExistingTable {
         reopen_choice(ui, st, ctx, fx);
+        TextField::new(FOLDER_NAME_LABEL, &mut st.protect.folder_name)
+            .id_salt("nom-du-dossier")
+            .placeholder("Exemple : Contrats du printemps")
+            .hint(FOLDER_NAME_HINT)
+            .width(ui.available_width().min(FIELD_MAX_W))
+            .show(ui);
     }
     // Où la clé est rangée et combien de temps : une ligne, « Modifier » déplie
     // les réglages dans la même carte. Une clé reprise, ou un dossier de clé pas
@@ -430,7 +443,7 @@ fn key_settings(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mu
     ) {
         fx.push(Effect::PickKeyDir);
     }
-    if let Some(name) = &st.key_name {
+    if let Some(name) = st.key_file() {
         caption(ui, &format!("Nom du fichier : {name}"));
     }
 }
@@ -899,9 +912,24 @@ fn reminder_row(ui: &mut Ui, ctx: &SendContext, fx: &mut Vec<Effect>) {
     });
 }
 
+/// Champ facultatif de la carte de la clé et son conseil.
+pub const FOLDER_NAME_LABEL: &str = "Nom de ce dossier (facultatif)";
+pub const FOLDER_NAME_HINT: &str = "Pour retrouver la clé dans « Mes clés ». Pas de nom de \
+personne : ce nom se lit dans celui du fichier de la clé.";
+
+/// Sous « Coller le texte dans votre IA » : rien n'est copié avant le clic.
+pub const TEXT_WAY_HELP: &str = "Copiez le texte masqué, puis collez-le dans la conversation.";
+
 /// Après l'écriture : fichiers prêts, deux façons d'envoyer, clé créée.
-fn written(ui: &mut Ui, report: &BatchReport, goal: Goal, fx: &mut Vec<Effect>) {
+fn written(
+    ui: &mut Ui,
+    report: &BatchReport,
+    protect: &ProtectState,
+    goal: Goal,
+    fx: &mut Vec<Effect>,
+) {
     let p = palette();
+    let generated = protect.sent_generated;
     let delivered = report.delivered();
     let total = report.files.len();
     if let Some(fatal) = &report.fatal {
@@ -968,75 +996,73 @@ personnelles : la phrase demande à l'IA de les recopier tels quels.",
                         }
                     },
                 );
-                way(
-                    b,
-                    Icon::Clipboard,
-                    TEXT_WAY,
-                    "Le texte masqué est copié, prêt à coller dans la conversation.",
-                    |ui| {
-                        let ai = report.ai_text.as_ref();
-                        let split = ai.is_some_and(anon_engine::AiText::is_split);
-                        let action = if split {
-                            COPY_IN_PARTS
+                way(b, Icon::Clipboard, TEXT_WAY, TEXT_WAY_HELP, |ui| {
+                    let ai = report.ai_text.as_ref();
+                    let split = ai.is_some_and(anon_engine::AiText::is_split);
+                    let action = if split {
+                        COPY_IN_PARTS
+                    } else {
+                        COPY_TEXT_FOR_AI
+                    };
+                    let copying_parts = ai
+                        .is_some_and(|a| report.ai_parts_copied.is_some_and(|n| n < a.parts.len()));
+                    // Le nombre de mots, sur le bouton : « environ 1 200 mots ».
+                    let label = match ai {
+                        Some(a) => format!("{action} ({})", anon_engine::approx_words(a.words)),
+                        None => action.to_owned(),
+                    };
+                    if copy_button(
+                        ui,
+                        "copier-texte-pour-l-ia",
+                        // Une fois la première partie copiée, le bouton plein
+                        // est celui de la partie suivante.
+                        if copying_parts {
+                            PillButton::secondary(&label).small()
                         } else {
-                            COPY_TEXT_FOR_AI
-                        };
-                        // Le nombre de mots, sur le bouton : « environ 1 200 mots ».
-                        let label = match ai {
-                            Some(a) => format!("{action} ({})", anon_engine::approx_words(a.words)),
-                            None => action.to_owned(),
-                        };
-                        if copy_button(
-                            ui,
-                            "copier-texte-pour-l-ia",
-                            PillButton::secondary(&label).small(),
-                            true,
-                        )
-                        .clicked()
+                            PillButton::primary(&label).icon(Icon::Copy).small()
+                        },
+                        true,
+                    )
+                    .clicked()
+                    {
+                        fx.push(Effect::CopyTextForAi);
+                    }
+                    if let (Some(a), Some(copied)) = (ai, report.ai_parts_copied) {
+                        let total = a.parts.len();
+                        caption(ui, &format!("Partie {copied} sur {total} copiée."));
+                        // Sans « Copié » passager : la ligne au-dessus dit déjà
+                        // quelle partie est copiée, et le bouton sert aussitôt.
+                        if copied < total
+                            && ui
+                                .add(PillButton::primary(COPY_NEXT_PART).icon(Icon::Copy).small())
+                                .clicked()
                         {
-                            fx.push(Effect::CopyTextForAi);
+                            fx.push(Effect::CopyNextAiPart);
                         }
-                        if let (Some(a), Some(copied)) = (ai, report.ai_parts_copied) {
-                            let total = a.parts.len();
-                            caption(ui, &format!("Partie {copied} sur {total} copiée."));
-                            // Sans « Copié » passager : la ligne au-dessus dit déjà
-                            // quelle partie est copiée, et le bouton sert aussitôt.
-                            if copied < total
-                                && ui
-                                    .add(
-                                        PillButton::primary(COPY_NEXT_PART)
-                                            .icon(Icon::Copy)
-                                            .small(),
-                                    )
-                                    .clicked()
-                            {
-                                fx.push(Effect::CopyNextAiPart);
-                            }
-                        }
-                        let explained = match ai.filter(|_| split) {
-                            Some(a) => format!(
-                                "Texte long : chaque partie commence par la phrase pour l'IA \
+                    }
+                    let explained = match ai.filter(|_| split) {
+                        Some(a) => format!(
+                            "Texte long : chaque partie commence par la phrase pour l'IA \
 et par sa place (Partie 1 sur {}). Collez-les dans l'ordre.",
-                                a.parts.len()
-                            ),
-                            None => "Une phrase est ajoutée au début pour que l'IA recopie les \
+                            a.parts.len()
+                        ),
+                        None => "Une phrase est ajoutée au début pour que l'IA recopie les \
 mots entre crochets."
-                                .to_owned(),
-                        };
-                        caption(ui, &explained);
-                        if ui
-                            .add(
-                                PillButton::ghost(crate::ui::app::COPY_PREVIEW_LINK)
-                                    .icon(Icon::Eye)
-                                    .small(),
-                            )
-                            .on_hover_text("Lecture seule : rien n'est copié ni enregistré")
-                            .clicked()
-                        {
-                            fx.push(Effect::ShowCopyText);
-                        }
-                    },
-                );
+                            .to_owned(),
+                    };
+                    caption(ui, &explained);
+                    if ui
+                        .add(
+                            PillButton::ghost(crate::ui::app::COPY_PREVIEW_LINK)
+                                .icon(Icon::Eye)
+                                .small(),
+                        )
+                        .on_hover_text("Lecture seule : rien n'est copié ni enregistré")
+                        .clicked()
+                    {
+                        fx.push(Effect::ShowCopyText);
+                    }
+                });
             }
         });
         if report.map_path.is_some() {
@@ -1068,15 +1094,37 @@ mots entre crochets."
                     muted(ui, &format!("À conserver jusqu'au {}.", french_date(until)));
                 }
                 match &report.remembered {
-                    Some(Ok(())) => muted(ui, "Mot de passe retenu sur cet ordinateur."),
-                    Some(Err(_)) => {
-                        muted(ui, "Mot de passe non retenu sur cet ordinateur : notez-le.")
+                    Some(Ok(())) => {
+                        muted(
+                            ui,
+                            if generated {
+                                "Phrase de passe retenue sur cet ordinateur."
+                            } else {
+                                "Mot de passe retenu sur cet ordinateur."
+                            },
+                        );
                     }
-                    None => muted(
-                        ui,
-                        "Ouverte jusqu'à la fermeture de l'application : la réponse se \
-restaure sans redemander le mot de passe.",
-                    ),
+                    Some(Err(_)) => {
+                        let what = not_remembered(generated);
+                        let pronoun = if generated { "la" } else { "le" };
+                        muted(ui, &format!("{what} : notez-{pronoun}."));
+                        // Rien d'autre ne la montrera : elle s'affiche ici.
+                        if let Some(phrase) = &protect.to_write_down {
+                            phrase_frame(ui, phrase);
+                            copy_phrase(ui, phrase, fx);
+                        }
+                    }
+                    None => {
+                        muted(
+                            ui,
+                            &format!(
+                                "Ouverte jusqu'à la fermeture de l'application : la réponse se \
+restaure sans redemander {} {}.",
+                                if generated { "la" } else { "le" },
+                                secret_name(generated)
+                            ),
+                        );
+                    }
                 };
             }
             (None, Goal::Anonymize) => {

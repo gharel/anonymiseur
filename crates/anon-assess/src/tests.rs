@@ -12,7 +12,7 @@ use std::collections::HashMap;
 /// reçoit son `value_id`, comme le fera le moteur.
 fn table(roles: &[ColumnRole], rows: &[&[&str]]) -> TableInput {
     let mut ids: HashMap<(usize, String), usize> = HashMap::new();
-    let rows = rows
+    let rows: Vec<Vec<TableCell>> = rows
         .iter()
         .map(|r| {
             r.iter()
@@ -34,6 +34,7 @@ fn table(roles: &[ColumnRole], rows: &[&[&str]]) -> TableInput {
         sheet: "Feuille fictive".into(),
         headers: (0..roles.len()).map(|i| format!("col{i}")).collect(),
         roles: roles.to_vec(),
+        row_numbers: (2..).take(rows.len()).collect(),
         rows,
     }
 }

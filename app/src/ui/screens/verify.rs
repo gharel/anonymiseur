@@ -8,7 +8,7 @@
 use super::columns::{GROUPS_SHOWN, column_groups_card};
 use super::images::images_card;
 use super::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, THREE_COLUMNS_MIN_W};
-use super::{busy_card, card_title, control_row, empty_state, truncated_text};
+use super::{busy_card, card_title, control_row, empty_state, low_window, truncated_text};
 use crate::ui::app::{Effect, OPEN_LIBRARY, SEARCH_FIELD};
 use crate::ui::runner::Shared;
 use crate::ui::service::Rejected;
@@ -31,6 +31,8 @@ use egui::{Align, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, vec2};
 
 /// Hauteur de la barre des vues, en haut de l'étape Vérifier.
 pub const VIEW_BAR_H: f32 = 56.0;
+/// La même dans une fenêtre basse, sans la consigne.
+const VIEW_BAR_LOW_H: f32 = 48.0;
 /// Sélecteur des vues : nom pour les lecteurs d'écran, choix, infobulle.
 pub const VIEW_GROUP: &str = "Vue de la vérification";
 pub const DOCUMENT_VIEW: &str = "Document";
@@ -77,8 +79,10 @@ pub fn has_views(st: &AnonymizeState) -> bool {
 /// préférences) et la consigne de la vue affichée.
 pub fn view_bar(ui: &mut Ui, st: &mut AnonymizeState) {
     let p = palette();
+    let low = low_window(ui.ctx());
     let full = ui.available_rect_before_wrap();
-    let bar = Rect::from_min_size(full.min, vec2(full.width(), VIEW_BAR_H));
+    let bar_h = if low { VIEW_BAR_LOW_H } else { VIEW_BAR_H };
+    let bar = Rect::from_min_size(full.min, vec2(full.width(), bar_h));
     ui.painter().rect_filled(bar, 0.0, p.surface);
     ui.painter().line_segment(
         [bar.left_bottom(), bar.right_bottom()],
@@ -92,6 +96,17 @@ pub fn view_bar(ui: &mut Ui, st: &mut AnonymizeState) {
         |ui| {
             ui.set_clip_rect(inner.intersect(ui.clip_rect()));
             ui.spacing_mut().item_spacing.x = p.space(4);
+            let instruction = match st.review.mode {
+                VerifyMode::Table => TABLE_INSTRUCTION,
+                VerifyMode::Document if bar.width() >= THREE_COLUMNS_MIN_W => INSTRUCTION_RIGHT,
+                VerifyMode::Document => INSTRUCTION_ABOVE,
+            };
+            // Fenêtre basse : la consigne passe dans l'infobulle du sélecteur.
+            let hint = if low {
+                format!("{instruction}\n{VIEW_HINT}")
+            } else {
+                VIEW_HINT.to_owned()
+            };
             let mut mode = st.review.mode;
             let r = segmented(
                 ui,
@@ -102,16 +117,14 @@ pub fn view_bar(ui: &mut Ui, st: &mut AnonymizeState) {
                     (VerifyMode::Table, TABLE_VIEW),
                 ],
             )
-            .on_hover_text(VIEW_HINT);
+            .on_hover_text(hint);
             if r.changed() {
                 st.choose_mode(mode);
                 ui.ctx().request_repaint();
             }
-            let instruction = match st.review.mode {
-                VerifyMode::Table => TABLE_INSTRUCTION,
-                VerifyMode::Document if bar.width() >= THREE_COLUMNS_MIN_W => INSTRUCTION_RIGHT,
-                VerifyMode::Document => INSTRUCTION_ABOVE,
-            };
+            if low {
+                return;
+            }
             let w = ui.available_width().max(0.0);
             truncated_text(
                 ui,
@@ -136,11 +149,18 @@ const MAX_ROWS: f32 = 12.0;
 /// Hauteur occupée au-dessus des lignes : marges, recherche, deux rangées de
 /// filtres (familles, états), en-tête.
 const TABLE_CHROME_H: f32 = 232.0;
+/// La même dans une fenêtre basse : une seule rangée de filtres.
+const TABLE_CHROME_LOW_H: f32 = TABLE_CHROME_H - CONTROL_SM - 12.0;
 
 /// Hauteur du tableau pour une zone de contenu haute de `view_h` : la première
 /// valeur est visible sans défiler, le tableau remplit l'écran.
-pub fn table_height(view_h: f32) -> f32 {
-    (view_h - TABLE_CHROME_H).clamp(ROW_H * MIN_ROWS, ROW_H * MAX_ROWS)
+pub fn table_height(view_h: f32, low: bool) -> f32 {
+    let chrome = if low {
+        TABLE_CHROME_LOW_H
+    } else {
+        TABLE_CHROME_H
+    };
+    (view_h - chrome).clamp(ROW_H * MIN_ROWS, ROW_H * MAX_ROWS)
 }
 
 pub fn show(
@@ -198,6 +218,11 @@ pub fn keep_all_question(n: usize) -> String {
 }
 /// Bouton qui confirme « Tout laisser visible ».
 pub const KEEP_ALL_CONFIRM: &str = "Les laisser visibles";
+/// Menu « … » d'une ligne : ne masquer que la même écriture, et ce que cela veut
+/// dire.
+pub const MATCH_CASE: &str = "Respecter la casse";
+pub const MATCH_CASE_HINT: &str = "Coché : seule la même écriture, majuscules comprises, est \
+masquée (« Rose », pas « rose »)";
 /// Libellés des traitements en masse et de la colonne « … ».
 pub const KEEP_ALL: &str = "Tout laisser visible";
 pub const MASK_ALL: &str = "Tout masquer";
@@ -462,22 +487,91 @@ enum Col {
     Value,
     Excerpt,
     Count,
-    Case,
     Replacement,
     More,
 }
 
-/// Largeur à partir de laquelle le tableau montre les colonnes Extrait et
-/// Nombre, et le libellé du bouton « Confirmer » des lignes à décider.
+/// Largeur à partir de laquelle le tableau montre la colonne Nombre, et le
+/// libellé du bouton « Confirmer » des lignes à décider.
 const WIDE_TABLE: f32 = 960.0;
 /// Colonne des actions d'une ligne : le bouton « … » seul (32 px) et les
 /// marges de la cellule (12 px de chaque côté), sans quoi il est rogné.
 const MORE_COL_W: f32 = CONTROL_SM + 24.0;
+/// Colonne Nombre.
+const COUNT_COL_W: f32 = 92.0;
 /// Part de la colonne Extrait dans la largeur restante (Valeur : 1).
-const EXCERPT_SHARE: f32 = 1.2;
-/// La même quand la colonne des actions s'élargit pour « Confirmer » : la
-/// place est prise sur l'extrait, la valeur garde à peu près sa largeur.
-const EXCERPT_SHARE_WITH_CONFIRM: f32 = 0.6;
+const EXCERPT_SHARE: f32 = 1.4;
+/// Marges d'une cellule (12 px de chaque côté).
+const CELL_PAD: f32 = 24.0;
+/// Largeur sous laquelle la colonne Extrait ne montrerait pas une vingtaine de
+/// caractères : elle disparaît, l'extrait reste en infobulle de la valeur.
+const EXCERPT_MIN_W: f32 = 144.0 + CELL_PAD;
+/// Bornes des colonnes ajustées à leur contenu.
+const KIND_COL: std::ops::RangeInclusive<f32> = 96.0..=190.0;
+const REPLACEMENT_COL: std::ops::RangeInclusive<f32> = 148.0..=200.0;
+/// Caractères gardés devant la valeur quand son extrait est trop long pour la
+/// colonne : la valeur elle-même reste visible.
+const EXCERPT_LEAD: usize = 12;
+
+/// Extrait dont le début est abrégé, au mot près, pour que `value` reste
+/// visible quand la colonne coupe la fin : « …dossier de Rose Kaloï, suivi ».
+pub fn excerpt_around(context: &str, value: &str) -> String {
+    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let Some(before) = context.find(&value).and_then(|at| context.get(..at)) else {
+        return context.to_owned();
+    };
+    let extra = before.chars().count().saturating_sub(EXCERPT_LEAD);
+    if extra == 0 {
+        return context.to_owned();
+    }
+    // Premier début de mot après les caractères retirés, sinon la valeur.
+    let mut cut = before.len();
+    let mut previous = ' ';
+    for (n, (at, c)) in before.char_indices().enumerate() {
+        if n >= extra && previous == ' ' && c != ' ' {
+            cut = at;
+            break;
+        }
+        previous = c;
+    }
+    match context.get(cut..) {
+        Some(rest) => format!("…{rest}"),
+        None => context.to_owned(),
+    }
+}
+
+/// Largeur de la colonne Type : le plus large des types trouvés dans le
+/// dossier. Elle ne dépend pas des filtres : rien ne bouge en les changeant.
+fn kind_col_width(ui: &Ui, st: &AnonymizeState) -> f32 {
+    let mut kinds: Vec<EntityKind> = Vec::new();
+    for c in st.analysis.iter().flat_map(|a| &a.candidates) {
+        if !kinds.contains(&c.kind) {
+            kinds.push(c.kind);
+        }
+    }
+    let widest = kinds
+        .into_iter()
+        .map(|k| Badge::entity(k).natural_width(ui))
+        .fold(0.0, f32::max);
+    (widest + CELL_PAD).clamp(*KIND_COL.start(), *KIND_COL.end())
+}
+
+/// Largeur de la colonne « Remplacée par » : la plus longue balise, et le
+/// chevron du menu des formes moins précises.
+fn replacement_col_width(ui: &Ui, st: &AnonymizeState) -> f32 {
+    let longest = st
+        .tag_preview
+        .values()
+        .map(|t| t.kind.prefix().len() + t.index.max(1).ilog10() as usize + 4)
+        .max()
+        .unwrap_or(0);
+    // Police à chasse fixe : tous les caractères ont la même largeur.
+    let text =
+        ui.painter()
+            .layout_no_wrap("0".repeat(longest), tag_font(), egui::Color32::PLACEHOLDER);
+    let chevron = 14.0 + ui.spacing().item_spacing.x;
+    (text.size().x + chevron + CELL_PAD).clamp(*REPLACEMENT_COL.start(), *REPLACEMENT_COL.end())
+}
 
 /// « 3 fois ».
 fn times(n: usize) -> String {
@@ -494,30 +588,42 @@ fn table_card(
     let p = palette();
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
+        let low = low_window(ui.ctx());
         let toolbar = review_toolbar(ui, st, session, fx);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
-            let all = st.family_filter.is_empty();
-            let brand = p.brand;
-            if filter_chip(ui, "Toutes", None, all, brand).clicked() {
-                st.clear_filter();
-            }
-            for fam in FAMILIES {
-                let n = st.count_by_family(fam);
-                if n == 0 {
-                    continue;
+        if low {
+            // Une seule rangée : les types dans un menu, à côté des états.
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
+                family_menu(ui, st);
+                state_filters(ui, st);
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
+                let all = st.family_filter.is_empty();
+                let brand = p.brand;
+                if filter_chip(ui, "Toutes", None, all, brand).clicked() {
+                    st.clear_filter();
                 }
-                let on = st.family_filter.contains(&fam);
-                if filter_chip(ui, family_label(fam), Some(n), on, family_tint(fam)).clicked() {
-                    st.toggle_family(fam);
+                for fam in FAMILIES {
+                    let n = st.count_by_family(fam);
+                    if n == 0 {
+                        continue;
+                    }
+                    let on = st.family_filter.contains(&fam);
+                    if filter_chip(ui, family_label(fam), Some(n), on, family_tint(fam)).clicked() {
+                        st.toggle_family(fam);
+                    }
                 }
-            }
-        });
-        state_filters(ui, st);
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
+                state_filters(ui, st);
+            });
+        }
 
-        // Fenêtre étroite : sans les colonnes Extrait et Nombre (l'extrait et
-        // le nombre restent en infobulle de la valeur), pour que la valeur
-        // reste lisible, et « Confirmer » réduit à son icône.
+        // Fenêtre étroite : sans la colonne Nombre (il reste en infobulle de la
+        // valeur), et « Confirmer » réduit à son icône.
         let wide = ui.available_width() >= WIDE_TABLE;
         let visible = st.visible();
         // Des lignes affichées attendent une décision : la colonne des
@@ -535,40 +641,42 @@ fn table_card(
             .iter()
             .any(|id| st.is_undecided(*id))
             .then(|| confirm_button().natural_width(ui) + p.space(2));
+        let kind_w = kind_col_width(ui, st);
+        let replacement_w = replacement_col_width(ui, st);
+        let more_w = MORE_COL_W + confirm_w.unwrap_or(0.0);
+        let count_w = if wide { COUNT_COL_W } else { 0.0 };
+        let rest = ui.available_width()
+            - crate::ui::widgets::table::CHECK_COL
+            - kind_w
+            - replacement_w
+            - more_w
+            - count_w;
+        let excerpt_w = rest * EXCERPT_SHARE / (1.0 + EXCERPT_SHARE);
         let mut cols = vec![
-            (Col::Kind, Column::fixed("Type", 190.0).sortable()),
+            (Col::Kind, Column::fixed("Type", kind_w).sortable()),
             (Col::Value, Column::fill("Valeur", 1.0).sortable()),
         ];
+        if excerpt_w >= EXCERPT_MIN_W {
+            cols.push((
+                Col::Excerpt,
+                Column::fill("Extrait", EXCERPT_SHARE)
+                    .hint("Le texte autour de la valeur dans le document."),
+            ));
+        }
         if wide {
-            cols.extend([
-                (
-                    Col::Excerpt,
-                    Column::fill(
-                        "Extrait",
-                        if confirm_w.is_some() {
-                            EXCERPT_SHARE_WITH_CONFIRM
-                        } else {
-                            EXCERPT_SHARE
-                        },
-                    ),
-                ),
-                (Col::Count, Column::fixed("Nombre", 92.0).right().sortable()),
-            ]);
+            cols.push((
+                Col::Count,
+                Column::fixed("Nombre", COUNT_COL_W).right().sortable(),
+            ));
         }
         cols.extend([
             (
-                Col::Case,
-                Column::fixed("Respecter la casse", 176.0).hint(
-                    "Cochée : seule la même écriture, majuscules comprises, est masquée \
-(« Rose », pas « rose »)",
-                ),
+                Col::Replacement,
+                Column::fixed("Remplacée par", replacement_w),
             ),
-            (Col::Replacement, Column::fixed("Remplacée par", 176.0)),
-            (
-                Col::More,
-                Column::fixed("", MORE_COL_W + confirm_w.unwrap_or(0.0)),
-            ),
+            (Col::More, Column::fixed("", more_w)),
         ]);
+        let excerpt_shown = cols.iter().any(|(c, _)| *c == Col::Excerpt);
         let columns: Vec<Column> = cols.iter().map(|(_, c)| *c).collect();
         let col_of = |i: usize| cols.get(i).map(|(c, _)| *c);
         let index_of = |c: Col| cols.iter().position(|(x, _)| *x == c);
@@ -617,7 +725,7 @@ fn table_card(
                 .sorted(sorted)
                 .focus_row(jump)
                 .highlight(highlight)
-                .max_height(table_height(view_h - toolbar.extra_h))
+                .max_height(table_height(view_h - toolbar.extra_h, low))
                 .show(
                     ui,
                     visible.len(),
@@ -673,7 +781,12 @@ fn table_card(
                                         c.variants.join(", ")
                                     ));
                                 }
-                                if !wide && !c.context.is_empty() {
+                                if c.case_sensitive {
+                                    tip.push_str(
+                                        "\nCasse respectée : seule cette écriture est masquée.",
+                                    );
+                                }
+                                if !excerpt_shown && !c.context.is_empty() {
                                     tip.push_str(&format!("\nExtrait : {}", c.context));
                                 }
                                 if !wide {
@@ -682,11 +795,21 @@ fn table_card(
                                 r.on_hover_text(tip);
                             }
                             Col::Excerpt => {
+                                let style = font(Weight::Regular, p.text_sm);
+                                let whole = ui.painter().layout_no_wrap(
+                                    c.context.clone(),
+                                    style.clone(),
+                                    p.text_secondary,
+                                );
+                                // Trop long : la valeur reste visible, la fin est coupée.
+                                let shown = if whole.size().x > ui.available_width() {
+                                    excerpt_around(&c.context, &c.value)
+                                } else {
+                                    c.context.clone()
+                                };
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(&c.context)
-                                            .font(font(Weight::Regular, p.text_sm))
-                                            .color(p.text_secondary),
+                                        RichText::new(shown).font(style).color(p.text_secondary),
                                     )
                                     .truncate(),
                                 )
@@ -694,16 +817,6 @@ fn table_card(
                             }
                             Col::Count => {
                                 body(ui, &count_text(c));
-                            }
-                            Col::Case => {
-                                let label = format!("Respecter la casse de {}", c.value);
-                                if ui
-                                    .add(Checkbox::bare(c.case_sensitive, &label))
-                                    .on_hover_text("Respecter la casse : majuscules comprises")
-                                    .clicked()
-                                {
-                                    case_change = Some((c.id, !c.case_sensitive));
-                                }
                             }
                             Col::Replacement => {
                                 let tag = st.tag_preview.get(&c.id).map(|t| t.to_string());
@@ -782,6 +895,14 @@ fn table_card(
                                     ui.set_min_width(260.0);
                                     if ui.selectable_label(false, NEVER_MASK).clicked() {
                                         never = Some(c.id);
+                                    }
+                                    ui.add_space(p.space(1));
+                                    if ui
+                                        .add(Checkbox::new(c.case_sensitive, MATCH_CASE))
+                                        .on_hover_text(MATCH_CASE_HINT)
+                                        .clicked()
+                                    {
+                                        case_change = Some((c.id, !c.case_sensitive));
                                     }
                                 });
                             }
@@ -904,6 +1025,50 @@ fn table_card(
     });
 }
 
+/// Menu des types d'une fenêtre basse : les mêmes choix que la rangée des
+/// familles, à cocher ; il reste ouvert pendant qu'on coche.
+fn family_menu(ui: &mut Ui, st: &mut AnonymizeState) {
+    let p = palette();
+    let label = match st.family_filter.as_slice() {
+        [] => ALL_KINDS.to_owned(),
+        [one] => format!("Type : {}", family_label(*one)),
+        many => format!("{} types", many.len()),
+    };
+    let button = ui
+        .add(
+            PillButton::secondary(&label)
+                .icon(Icon::ChevronDown)
+                .small(),
+        )
+        .on_hover_text("Choisir les types de valeurs à afficher");
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(220.0);
+            ui.spacing_mut().item_spacing.y = p.space(1);
+            if ui
+                .add(Checkbox::new(st.family_filter.is_empty(), ALL_KINDS))
+                .clicked()
+            {
+                st.clear_filter();
+            }
+            for fam in FAMILIES {
+                let n = st.count_by_family(fam);
+                if n == 0 {
+                    continue;
+                }
+                let on = st.family_filter.contains(&fam);
+                let text = format!("{} ({n})", family_label(fam));
+                if ui.add(Checkbox::new(on, &text)).clicked() {
+                    st.toggle_family(fam);
+                }
+            }
+        });
+}
+
+/// Premier choix du menu des types : aucun filtre.
+pub const ALL_KINDS: &str = "Tous les types";
+
 /// Seconde rangée de filtres : « Toutes », « À décider », « Masquées »,
 /// « Visibles », chacune avec son nombre. « À décider » s'allume avec
 /// « Masquées » ou « Visibles » ; la rangée se combine avec les familles. Les
@@ -913,36 +1078,33 @@ fn table_card(
 fn state_filters(ui: &mut Ui, st: &mut AnonymizeState) {
     let p = palette();
     let counts = st.state_counts();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(p.space(2), p.space(2));
-        for f in StateFilter::CHOICES {
-            let tint = match f {
-                StateFilter::All => p.brand,
-                StateFilter::Pending => p.pending,
-                StateFilter::Masked => p.masked,
-                StateFilter::Kept => p.neutral,
-            };
-            let on = st.state_filter.is_on(f);
-            if filter_chip(ui, f.label(), Some(counts.of(f)), on, tint)
-                .on_hover_text(f.hint())
-                .clicked()
-            {
-                st.toggle_state_filter(f);
-            }
-        }
-        // « Voir le détail » de « Décider par colonne » : la colonne affichée,
-        // levée d'un clic.
-        if let Some(label) = st
-            .column_filter
-            .as_ref()
-            .map(|k| column_filter_label(&k.column))
-            && filter_chip(ui, &label, None, true, p.pending)
-                .on_hover_text("Ne plus filtrer sur cette colonne")
-                .clicked()
+    for f in StateFilter::CHOICES {
+        let tint = match f {
+            StateFilter::All => p.brand,
+            StateFilter::Pending => p.pending,
+            StateFilter::Masked => p.masked,
+            StateFilter::Kept => p.neutral,
+        };
+        let on = st.state_filter.is_on(f);
+        if filter_chip(ui, f.label(), Some(counts.of(f)), on, tint)
+            .on_hover_text(f.hint())
+            .clicked()
         {
-            st.clear_column_filter();
+            st.toggle_state_filter(f);
         }
-    });
+    }
+    // « Voir le détail » de « Décider par colonne » : la colonne affichée,
+    // levée d'un clic.
+    if let Some(label) = st
+        .column_filter
+        .as_ref()
+        .map(|k| column_filter_label(&k.column))
+        && filter_chip(ui, &label, None, true, p.pending)
+            .on_hover_text("Ne plus filtrer sur cette colonne")
+            .clicked()
+    {
+        st.clear_column_filter();
+    }
 }
 
 /// Filtre de colonne de la vue tableau : « Colonne « Montant » ».
@@ -1127,12 +1289,30 @@ mod tests {
     }
 
     #[test]
+    fn a_long_excerpt_keeps_its_value_in_sight() {
+        let context = "…convocation envoyée au dossier de Rose Kaloï, suivi trimestriel";
+        assert_eq!(
+            excerpt_around(context, "Rose Kaloï"),
+            "…dossier de Rose Kaloï, suivi trimestriel"
+        );
+        // Déjà en tête, absente ou au milieu d'un mot long : rien de perdu.
+        assert_eq!(
+            excerpt_around("Rose Kaloï, 12", "Rose Kaloï"),
+            "Rose Kaloï, 12"
+        );
+        assert_eq!(excerpt_around("sans la valeur", "Rose"), "sans la valeur");
+        assert_eq!(excerpt_around("éàéàéàéàéàéàéàéàéàRose", "Rose"), "…Rose");
+    }
+
+    #[test]
     fn the_table_fills_the_screen_within_bounds() {
         // 1280 × 800 : en-tête, barre du dossier, barre d'action et pied retirés.
-        let h = table_height(560.0);
+        let h = table_height(560.0, false);
         assert!((ROW_H * MIN_ROWS..=ROW_H * MAX_ROWS).contains(&h), "{h}");
-        assert_eq!(table_height(100.0), ROW_H * MIN_ROWS);
-        assert_eq!(table_height(5000.0), ROW_H * MAX_ROWS);
+        assert_eq!(table_height(100.0, false), ROW_H * MIN_ROWS);
+        assert_eq!(table_height(5000.0, false), ROW_H * MAX_ROWS);
+        // Fenêtre basse : la rangée de filtres gagnée revient au tableau.
+        assert!(table_height(500.0, true) > table_height(500.0, false));
         assert_eq!(times(1), "1 fois");
         assert_eq!(times(3), "3 fois");
     }

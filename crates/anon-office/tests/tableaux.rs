@@ -81,6 +81,8 @@ fn xlsx_values_as_displayed() {
             strings(&["Farino", "7", "", "", ""]),
         ]
     );
+    // Numéros de la feuille : la ligne 3 absente et la ligne 6 vide comptent.
+    assert_eq!(p.row_numbers, [4, 5, 7]);
 }
 
 fn strings(v: &[&str]) -> Vec<String> {
@@ -171,6 +173,8 @@ fn ods_repeated_rows_and_cells() {
             r("", "a  b\nc", "")
         ]
     );
+    // Deux lignes vides, l'en-tête en ligne 3, puis les données.
+    assert_eq!(t[0].row_numbers, [4, 5, 6, 7]);
 }
 
 /// Cellule sans paragraphe (autre logiciel que LibreOffice) : valeur de l'attribut.
@@ -220,6 +224,8 @@ fn csv_table() {
     assert_eq!(t[0].rows.len(), 5);
     assert_eq!(t[0].rows[0], vec!["62", "Farino", "98881", ""]);
     assert_eq!(t[0].rows[1], vec!["45", "La Foa", "98880", "en trop"]);
+    // Lignes 2 et 5 vides : elles gardent leur numéro.
+    assert_eq!(t[0].row_numbers, [3, 4, 6, 7, 8]);
     assert!(
         CsvHandler
             .tables("Une phrase sans colonnes.\n".as_bytes())

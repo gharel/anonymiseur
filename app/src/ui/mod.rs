@@ -17,6 +17,7 @@ pub mod app;
 pub mod clipboard;
 pub mod gallery;
 pub mod hotkeys;
+pub mod notes_version;
 pub mod org;
 pub mod platform;
 pub mod prefs;

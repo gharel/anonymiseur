@@ -8,6 +8,7 @@ mod about;
 mod express;
 mod keys;
 mod library;
+mod notes;
 mod settings;
 
 pub use about::{
@@ -19,6 +20,7 @@ pub use library::{
     ASK_DONT_KEEP, ASK_KEEP, ASK_TEXT, ASK_TITLE, COPY_PHRASE, EXPORT, EXPORT_ADVICE, IMPORT,
     LIBRARY_TITLE, MERGE, OPEN_LIBRARY, PHRASE_COPIED, UNLOCK,
 };
+pub use notes::NOTES_TITLE;
 
 use super::clipboard::{Clipboard, MemoryClipboard, SystemClipboard};
 use super::hotkeys::{GlobalHotkeys, Hotkeys, NoHotkeys};
@@ -72,6 +74,8 @@ const FOOTER_H: f32 = 40.0;
 const ACTION_BAR_H: f32 = 64.0;
 /// Marge au-dessus et au-dessous du contenu.
 const CONTENT_PAD_Y: f32 = 24.0;
+/// La même à l'étape Vérifier quand la fenêtre est basse.
+const CONTENT_PAD_LOW_Y: f32 = 12.0;
 /// Largeur de fenêtre sous laquelle la puce du dossier ne dit que l'objectif.
 const CHIP_COMPACT_W: f32 = 1100.0;
 /// Texte de la puce quand même l'objectif ne tient pas dans l'en-tête.
@@ -191,6 +195,8 @@ pub enum Effect {
     OpenLibrary,
     /// Ouvre « À propos d'Anonymiseur ».
     OpenAbout,
+    /// Ouvre la fenêtre « Notes de version ».
+    OpenNotes,
     /// Ouvre « Mes clés de restauration ».
     OpenKeys,
     /// Ouvre une adresse dans le navigateur du système (à la demande de
@@ -318,6 +324,8 @@ pub struct AnonApp {
     pub library: LibraryState,
     /// Fenêtre « À propos d'Anonymiseur » ouverte.
     pub about_open: bool,
+    /// Fenêtre « Notes de version » ouverte.
+    pub notes_open: bool,
     /// Panneau « Mes clés de restauration ».
     pub keys: KeysState,
     /// Lecture des échéances des clés, hors du fil de l'interface.
@@ -496,6 +504,7 @@ impl AnonApp {
             close_confirm: false,
             library: LibraryState::default(),
             about_open: false,
+            notes_open: false,
             keys: KeysState::default(),
             keys_runner: Runner::synchronous(),
             org: OrgSettings::default(),
@@ -1017,10 +1026,10 @@ impl AnonApp {
                     self.anonymize.anonymize_done(report, inputs, analysis);
                     self.toast(kind, text);
                     if let Some(Err(why)) = remembered {
-                        self.toast(
-                            ToastKind::Warning,
-                            format!("Mot de passe non retenu sur cet ordinateur : {why}"),
+                        let what = super::state::anonymize::not_remembered(
+                            self.anonymize.protect.sent_generated,
                         );
+                        self.toast(ToastKind::Warning, format!("{what} : {why}"));
                     }
                 }
                 Msg::ExistingOpened(r) => {
@@ -1123,10 +1132,12 @@ impl AnonApp {
                 }
                 continue;
             }
-            if self.library.open || self.about_open {
-                // Panneau de la bibliothèque et « À propos » : Échap les ferme.
+            if self.library.open || self.about_open || self.notes_open {
+                // Panneau de la bibliothèque, « À propos » et notes de version :
+                // Échap les ferme.
                 if c == Command::Back {
                     self.about_open = false;
+                    self.notes_open = false;
                     if self.library.open {
                         self.close_library_panel();
                     }
@@ -1414,6 +1425,7 @@ impl AnonApp {
             || self.library.open
             || self.library.asking
             || self.about_open
+            || self.notes_open
             || self.keys.open
             || ctx.text_edit_focused()
         {
@@ -1778,6 +1790,12 @@ impl AnonApp {
                 self.palette.close();
                 self.show_shortcuts = false;
                 self.about_open = true;
+            }
+            Effect::OpenNotes => {
+                self.palette.close();
+                self.show_shortcuts = false;
+                self.about_open = false;
+                self.notes_open = true;
             }
             Effect::OpenKeys => self.open_keys_panel(),
             Effect::OpenUrl(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
@@ -3222,6 +3240,7 @@ suivante.",
             A::Shortcuts => fx.push(Effect::ShowShortcuts),
             A::Library => fx.push(Effect::OpenLibrary),
             A::About => fx.push(Effect::OpenAbout),
+            A::Notes => fx.push(Effect::OpenNotes),
             A::Keys => fx.push(Effect::OpenKeys),
             A::CloseDossier => fx.push(Effect::AskCloseDossier),
             A::FixAll => {
@@ -3395,14 +3414,20 @@ suivante.",
                     screens::review::show(ui, &mut self.anonymize, &self.session);
                     return;
                 }
-                let view_h = ui.available_height() - 2.0 * CONTENT_PAD_Y;
+                // Vérifier dans une fenêtre basse : la place va aux valeurs.
+                let pad_y = if verify_views && screens::low_window(ui.ctx()) {
+                    CONTENT_PAD_LOW_Y
+                } else {
+                    CONTENT_PAD_Y
+                };
+                let view_h = ui.available_height() - 2.0 * pad_y;
                 ScrollArea::vertical()
                     .id_salt(("contenu", folder, self.workspace.step.index()))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add_space(CONTENT_PAD_Y);
+                        ui.add_space(pad_y);
                         self.content(ui, view_h, &mut effects);
-                        ui.add_space(CONTENT_PAD_Y);
+                        ui.add_space(pad_y);
                     });
             });
         if self.palette.open {
@@ -3435,6 +3460,9 @@ suivante.",
         }
         if self.about_open {
             self.about_window(ui, &mut effects);
+        }
+        if self.notes_open {
+            self.notes_window(ui);
         }
         if self.keys.open {
             self.keys_panel(ui);

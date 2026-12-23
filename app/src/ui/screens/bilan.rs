@@ -12,7 +12,7 @@ use crate::ui::runner::Shared;
 use crate::ui::state::anonymize::{AnonymizeState, Busy};
 use crate::ui::state::bilan::{
     self, Assessed, BilanState, ChangeList, ClueRows, DetailPart, QUESTIONS, SubjectView,
-    answer_label, answer_mut,
+    answer_label, answer_mut, lower_first,
 };
 use crate::ui::state::workspace::Workspace;
 use crate::ui::theme::{CONTROL_MD, CONTROL_SM, Weight, font, palette};
@@ -329,9 +329,12 @@ fn detail_toggle(
     open
 }
 
-/// Petit tableau des lignes concernées : le nombre de lignes de chaque
-/// combinaison d'indices et la valeur lisible de chaque indice. Les valeurs
-/// ne s'affichent qu'ici, à l'écran.
+/// Sous les lignes concernées : d'où viennent les numéros et les valeurs.
+pub const ROWS_NOTE: &str = "Numéros de ligne et valeurs de votre fichier d'origine, affichés \
+sur cet écran seulement.";
+
+/// Petit tableau des lignes concernées : le numéro de chaque ligne dans le
+/// fichier et ses valeurs d'origine. Elles ne s'affichent qu'ici, à l'écran.
 fn rows_table(ui: &mut Ui, rows: &ClueRows, index: usize) {
     let p = palette();
     ui.indent(("lignes-concernees", index), |ui| {
@@ -355,14 +358,14 @@ fn rows_table(ui: &mut Ui, rows: &ClueRows, index: usize) {
                         .truncate(),
                     );
                 };
-                head(ui, "Lignes");
+                head(ui, "Ligne");
                 for h in &rows.headers {
                     head(ui, h);
                 }
                 ui.end_row();
                 for r in &rows.rows {
-                    let lines = crate::ui::state::toasts::count_label(r.lines, "ligne", "lignes");
-                    for text in std::iter::once(&lines).chain(&r.cells) {
+                    let number = r.number.to_string();
+                    for text in std::iter::once(&number).chain(&r.cells) {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(text)
@@ -378,6 +381,7 @@ fn rows_table(ui: &mut Ui, rows: &ClueRows, index: usize) {
         if rows.hidden > 0 {
             caption(ui, &bilan::more_rows_line(rows.hidden));
         }
+        caption(ui, ROWS_NOTE);
     });
 }
 
@@ -436,7 +440,7 @@ fn change_line(ui: &mut Ui, (from, to): &(String, String)) {
     let p = palette();
     ui.add(
         egui::Label::new(
-            RichText::new(format!("{from} → {to}"))
+            RichText::new(format!("{from} → {}", bilan::shown_form(to)))
                 .font(font(Weight::Regular, p.text_sm))
                 .color(p.text),
         )
@@ -494,15 +498,6 @@ moins précis à l'étape Vérifier.",
             body(ui, g);
         }
     });
-}
-
-/// Première lettre en minuscule (« Les 3 personnes… » après « : »).
-fn lower_first(s: &str) -> String {
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => f.to_lowercase().chain(c).collect(),
-        None => String::new(),
-    }
 }
 
 /// Questions facultatives de l'approche contextuelle, repliées sous « Préciser

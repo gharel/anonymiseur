@@ -660,20 +660,25 @@ fn bilan_detail_se_deplie_et_se_replie() {
     let label = bilan::rows_toggle_label(rows.total);
     // Replié : le bouton est là, les valeurs ne sont pas à l'écran.
     h.get_by_label_contains(&label);
-    assert!(h.query_by_label("Lignes").is_none());
+    assert!(h.query_by_label("Ligne").is_none());
     h.get_by_label_contains(&label).click();
     h.run();
-    h.get_by_label("Lignes");
+    h.get_by_label("Ligne");
     for header in &rows.headers {
         h.get_by_label(header);
     }
-    // Une ligne par combinaison, avec son nombre de lignes.
-    let first = anonymiseur::ui::state::toasts::count_label(rows.rows[0].lines, "ligne", "lignes");
-    assert!(h.get_all_by_label(&first).count() >= 1);
+    // Chaque ligne en cause : son numéro dans le fichier et ses vraies valeurs.
+    for row in &rows.rows {
+        assert!(h.get_all_by_label(&row.number.to_string()).count() >= 1);
+        for cell in row.cells.iter().filter(|c| !c.is_empty()) {
+            assert!(h.get_all_by_label(cell).count() >= 1);
+        }
+    }
+    h.get_by_label(anonymiseur::ui::screens::bilan::ROWS_NOTE);
     // Replié de nouveau.
     h.get_by_label_contains(&label).click();
     h.run();
-    assert!(h.query_by_label("Lignes").is_none());
+    assert!(h.query_by_label("Ligne").is_none());
 }
 
 #[test]
@@ -2370,7 +2375,7 @@ fn vocabulaire_v2_sur_chaque_ecran() {
         }
         content.retain(|c| c.chars().count() >= 4);
         for text in all_texts(&h) {
-            // Plan 7.4 : « Respecter la casse » est le libellé voulu de la colonne
+            // Plan 7.4 : « Respecter la casse » est le libellé voulu du menu « … »
             // du tableau (« casse » seul reste proscrit).
             let lower = text.to_lowercase().replace("respecter la casse", "");
             // Nom d'un fichier produit ou d'un exemple, ou contenu d'un document.
@@ -3041,7 +3046,7 @@ fn bilan_les_changements_en_deux_colonnes_si_la_largeur_le_permet() {
         let lefts: std::collections::BTreeSet<i32> = list
             .changes()
             .map(|(from, to)| {
-                h.get_all_by_label(&format!("{from} → {to}"))
+                h.get_all_by_label(&format!("{from} → {}", bilan::shown_form(to)))
                     .next()
                     .unwrap()
                     .rect()
@@ -5608,13 +5613,17 @@ fn barre_d_action_du_bilan_sans_message_tronque() {
 /// tableau » ou « Vue document » ; +1 de plus sur les deux écrans de la vue
 /// tableau, « Confirmer les choix affichés ». Le bouton « Confirmer » de
 /// chaque ligne est un contenu de ligne, hors budget comme ses voisins.
+///
+/// Version 2.6 : +1 sur les écrans d'Envoyer qui créent une clé (le champ
+/// facultatif « Nom de ce dossier ») ; +1 sur « À propos » (« Notes de
+/// version »).
 const BUDGET: &[(&str, usize)] = &[
     ("accueil", 11),
     ("vérifier", 25),
     ("vérifier, images", 22),
     ("vérifier, vue tableau", 39),
     ("bilan", 15),
-    ("envoyer", 26),
+    ("envoyer", 27),
     ("envoyé", 16),
     ("réponse", 18),
     ("clé à ouvrir", 16),
@@ -5629,13 +5638,13 @@ const BUDGET: &[(&str, usize)] = &[
     ("vérifier, listes dépliées", 24),
     ("bilan, corrigé", 15),
     ("bilan, anonymiser définitivement", 20),
-    ("envoyer, retenir", 17),
-    ("envoyer, noter la phrase", 20),
+    ("envoyer, retenir", 18),
+    ("envoyer, noter la phrase", 21),
     ("réponse, clé verrouillée", 16),
     ("réponse, restaurée avec repérage", 18),
     ("fermer le dossier", 29),
     ("puce du dossier, panneau ouvert", 34),
-    ("envoyer, réglages de la clé dépliés", 23),
+    ("envoyer, réglages de la clé dépliés", 24),
     ("envoyé, fiche dépliée", 26),
     ("bilan, contexte déplié", 33),
     ("bilan, panneau du destinataire", 27),
@@ -5646,11 +5655,11 @@ const BUDGET: &[(&str, usize)] = &[
     ("bibliothèque de termes, fermée", 22),
     ("bibliothèque de termes, copie exportée", 21),
     ("bibliothèque de termes, importation", 23),
-    ("à propos", 14),
+    ("à propos", 15),
     ("envoyé, fiche et registre", 28),
     ("mes clés", 19),
     ("mes clés, confirmation", 21),
-    ("à propos, organisation", 14),
+    ("à propos, organisation", 15),
     ("bibliothèque de termes, commune fermée", 22),
 ];
 
@@ -6695,7 +6704,9 @@ use anonymiseur::ui::app::{COPY_PREVIEW_LINK, COPY_PREVIEW_TITLE, GOAL_CONFIRM_T
 use anonymiseur::ui::screens::document::KEPT_HINT;
 use anonymiseur::ui::screens::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, LEGEND_HINT};
 use anonymiseur::ui::screens::send::{COPY_IN_PARTS, COPY_NEXT_PART};
-use anonymiseur::ui::screens::verify::{KEEP_ALL, MASK_ALL, NEVER_MASK, keep_all_question};
+use anonymiseur::ui::screens::verify::{
+    ALL_KINDS, KEEP_ALL, MASK_ALL, MATCH_CASE, NEVER_MASK, TABLE_INSTRUCTION, keep_all_question,
+};
 use anonymiseur::ui::state::workspace::recipient_summary;
 
 /// Première occurrence d'une valeur sûre, masquée d'office, du document
@@ -6787,7 +6798,12 @@ fn vue_tableau_menu_ne_jamais_masquer_et_tout_laisser_visible_confirme() {
     h.get_by_label(MASK_ALL);
     assert!(h.query_by_label("Tout décocher").is_none());
     assert!(h.query_by_label("Tout cocher").is_none());
-    h.get_by_role_and_label(Role::ColumnHeader, "Respecter la casse");
+    // « Respecter la casse » n'est plus une colonne : dans le menu « … ».
+    assert!(
+        h.query_by_role_and_label(Role::ColumnHeader, MATCH_CASE)
+            .is_none()
+    );
+    h.get_by_role_and_label(Role::ColumnHeader, "Extrait");
     // « … » : « Ne jamais masquer cette valeur », puis « Annuler ».
     let (id, value) = {
         let st = &h.state().anonymize;
@@ -6798,7 +6814,16 @@ fn vue_tableau_menu_ne_jamais_masquer_et_tout_laisser_visible_confirme() {
         h.query_by_label(&format!("Ne jamais masquer {value}"))
             .is_none()
     );
-    h.get_by_label(&format!("Plus d'actions : {value}")).click();
+    let more = format!("Plus d'actions : {value}");
+    for on in [true, false] {
+        h.get_by_label(&more).click();
+        h.run();
+        h.get_by_label(MATCH_CASE).click();
+        h.run();
+        let c = h.state().anonymize.candidate(id).unwrap();
+        assert_eq!(c.case_sensitive, on);
+    }
+    h.get_by_label(&more).click();
     h.run();
     h.get_by_label(NEVER_MASK).click();
     h.run();
@@ -6849,6 +6874,71 @@ fn vue_tableau_menu_ne_jamais_masquer_et_tout_laisser_visible_confirme() {
     assert!(!is_masked(&h, id));
 }
 
+/// Fenêtre basse : consigne en infobulle, types dans un menu à côté des états,
+/// et plus de lignes visibles ; l'extrait garde sa colonne.
+#[test]
+fn vue_tableau_resserree_dans_une_fenetre_basse() {
+    let _rendu = rendu();
+    let mut h = app(900.0, 650.0, |app| {
+        analyze_these(app, &FICHIERS);
+        app.anonymize.review.mode = VerifyMode::Table;
+    });
+    h.run();
+    assert!(!has_text(&h, TABLE_INSTRUCTION));
+    h.get_by_role_and_label(Role::ColumnHeader, "Extrait");
+    let menu = h.get_by_label(ALL_KINDS).rect();
+    let state = h.get_by_label_contains("À décider (").rect();
+    assert!(
+        (menu.center().y - state.center().y).abs() < 2.0,
+        "une ligne"
+    );
+    let action = h.get_by_label("Accueil").rect().min.y;
+    let rows = h
+        .get_all_by_label_contains("Plus d'actions : ")
+        .filter(|n| n.rect().max.y < action)
+        .count();
+    assert!(rows >= 3, "{rows} lignes visibles");
+    // Le menu filtre par type et reste ouvert pendant qu'on coche.
+    h.get_by_label(ALL_KINDS).click();
+    h.run();
+    h.get_by_label_contains("Personnes (").click();
+    h.run();
+    h.get_by_label_contains("Lieux (").click();
+    h.run();
+    assert_eq!(h.state().anonymize.family_filter.len(), 2);
+    h.get_by_label("2 types");
+    h.get_by_label(ALL_KINDS).click();
+    h.run();
+    assert!(h.state().anonymize.family_filter.is_empty());
+}
+
+/// Fenêtre basse : l'image à masquer tient entière dans la zone visible, son
+/// explication est repliée derrière l'aide.
+#[test]
+fn image_entiere_dans_une_fenetre_basse() {
+    use anonymiseur::ui::screens::images::{ZONES_HELP, ZONES_TEXT};
+    let _rendu = rendu();
+    let mut h = app(900.0, 650.0, |app| {
+        analyze_these(app, &["carte-visite.png"]);
+    });
+    h.run();
+    assert!(!has_text(&h, ZONES_TEXT));
+    let image = h.get_by_label_contains("Aperçu de carte-visite.png").rect();
+    let action = h.get_by_label("Accueil").rect().min.y;
+    assert!(image.max.y < action, "{image:?}, barre à {action}");
+    assert!(image.height() >= 200.0, "{image:?}");
+    h.get_by_label(ZONES_HELP).click();
+    h.run();
+    assert!(has_text(&h, ZONES_TEXT));
+    // Fenêtre habituelle : l'explication est là d'office.
+    let mut h = app(1280.0, 800.0, |app| {
+        analyze_these(app, &["carte-visite.png"]);
+    });
+    h.run();
+    assert!(has_text(&h, ZONES_TEXT));
+    assert!(h.query_by_label(ZONES_HELP).is_none());
+}
+
 #[test]
 fn laissees_visibles_listees_sous_masquees_sans_cacher_la_decision() {
     let _rendu = rendu();
@@ -6878,7 +6968,9 @@ fn laissees_visibles_listees_sous_masquees_sans_cacher_la_decision() {
         } else {
             INSTRUCTION_ABOVE
         };
-        assert!(all_texts(&h).iter().any(|t| t == instruction), "{screen}");
+        // Fenêtre basse : la consigne laisse sa place aux documents, elle est
+        // dans l'infobulle du sélecteur de vue.
+        assert_eq!(has_text(&h, instruction), hh >= 720.0, "{screen}");
         h.get_by_label(&format!("Laissées visibles · {n}"));
         // La carte de décision reste entière, au-dessus de la barre d'action.
         let action = h.get_by_label("Accueil").rect();
@@ -6969,6 +7061,15 @@ fn envoye_montre_le_texte_exact_qui_sera_copie() {
     h.run();
     h.get_by_label("Joindre les fichiers dans votre IA");
     h.get_by_label("Coller le texte dans votre IA");
+    // Rien n'est copié avant un clic : l'écran demande de le faire.
+    h.get_by_label("Copiez le texte masqué, puis collez-le dans la conversation.");
+    assert!(all_texts(&h).iter().all(|t| !t.contains("est copié")));
+    assert!(h.state().anonymize.report.as_ref().unwrap().delivered() > 0);
+    assert!(
+        !output_commands(&h)
+            .iter()
+            .any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
+    );
     assert!(h.query_by_label("Explication pour l'IA").is_none());
     let files = std::fs::read_dir(&out).unwrap().count();
     h.get_by_label(COPY_PREVIEW_LINK).click();
@@ -7439,8 +7540,8 @@ fn home_with_resumable_folder() {
 use anon_vault::library::{LIBRARY_FILE_NAME, LIBRARY_KEY_ID, Library, open_library};
 use anonymiseur::ui::app::{
     ABOUT_TITLE, ASK_DONT_KEEP, ASK_TEXT, ASK_TITLE, COPY_LINK, COPY_PHRASE, EXPORT, IMPORT,
-    LIBRARY_TITLE, LINK_COPIED, LITE_PILL, LITE_TIP, MERGE, PHRASE_COPIED, RELEASES_URL,
-    SEE_RELEASES, UNLOCK, edition, version_line,
+    LIBRARY_TITLE, LINK_COPIED, LITE_PILL, LITE_TIP, MERGE, NOTES_TITLE, PHRASE_COPIED,
+    RELEASES_URL, SEE_RELEASES, UNLOCK, edition, version_line,
 };
 use anonymiseur::ui::screens::verify::always_card_text;
 use anonymiseur::ui::state::library::{Exported, ImportDraft, Persistence};
@@ -7989,6 +8090,94 @@ fn palette_ouvre_la_bibliotheque_et_a_propos() {
 /// Commandes de la sortie de la dernière image : liens ouverts, textes copiés.
 fn output_commands(h: &Harness<'_, AnonApp>) -> Vec<egui::OutputCommand> {
     h.output().platform_output.commands.clone()
+}
+
+#[test]
+fn notes_de_version_depuis_a_propos_et_la_palette() {
+    use anonymiseur::ui::notes_version::{NOTES, long_date, shown};
+    let _rendu = rendu();
+    let mut results = SnapshotResults::new();
+    for (w, hh, label, theme) in SIZES {
+        let mut h = app(w, hh, |app| {
+            app.prefs.theme = theme;
+            app.about_open = true;
+        });
+        h.run();
+        h.get_by_label(NOTES_TITLE).click();
+        h.run();
+        assert!(h.state().notes_open && !h.state().about_open);
+        let first = &NOTES[0];
+        assert!(has_text(&h, &format!("Version {}", first.version)));
+        assert!(has_text(&h, &long_date(first.date)));
+        for change in first.changes {
+            assert!(has_text(&h, &shown(change)), "{change}");
+        }
+        // Le panneau et son bouton tiennent dans la fenêtre.
+        let close = h.get_by_label("Fermer").rect();
+        assert!(close.min.y > 0.0 && close.max.x < w, "{close:?}");
+        shot(&mut h, format!("notes_de_version_{label}"));
+        h.key_press(Key::Escape);
+        h.run();
+        assert!(!h.state().notes_open);
+        results.extend_harness(&mut h);
+    }
+    results.unwrap();
+    let mut h = app(1280.0, 800.0, |_| {});
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::K);
+    h.run();
+    h.event(egui::Event::Text("nouveautés".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().notes_open && !h.state().palette.open);
+    h.get_by_label("Fermer").click();
+    h.run();
+    assert!(!h.state().notes_open);
+}
+
+/// « Nom de ce dossier » : repris dans le nom de la clé, avec son conseil.
+#[test]
+fn nom_du_dossier_repris_dans_celui_de_la_cle() {
+    use anonymiseur::ui::screens::send::{FOLDER_NAME_HINT, FOLDER_NAME_LABEL};
+    let _rendu = rendu();
+    let mut h = app(1280.0, 1600.0, |app| {
+        analyze_these(app, &["notes.txt"]);
+        ready_to_send(app);
+        app.anonymize.protect.settings_open = true;
+        app.workspace.enter(Step::Send);
+    });
+    h.run();
+    h.get_by_label(&format!("Nom du fichier : {KEY_NAME}"));
+    h.get_by_label(FOLDER_NAME_HINT);
+    h.get_by_label(FOLDER_NAME_LABEL).focus();
+    h.run();
+    h.event(egui::Event::Text("Contrats du printemps".into()));
+    h.run();
+    let named = KEY_NAME.replacen("dossier", "Contrats du printemps", 1);
+    h.get_by_label(&format!("Nom du fichier : {named}"));
+}
+
+/// Phrase de passe proposée : un seul mot pour elle, et elle s'affiche quand
+/// l'ordinateur n'a pas pu la retenir.
+#[test]
+fn envoye_dit_phrase_de_passe_et_la_montre_si_elle_n_est_pas_retenue() {
+    let _rendu = rendu();
+    let out = out_dir("phrase-a-noter");
+    let mut h = app(1280.0, 1600.0, |app| {
+        anonymize_these(app, out.clone(), &["notes.txt"]);
+        neutralize_paths(app);
+        app.anonymize.protect.sent_generated = true;
+        app.anonymize.protect.to_write_down = Some(PHRASE.into());
+        if let Some(r) = app.anonymize.report.as_mut() {
+            r.remembered = Some(Err("trousseau fermé".into()));
+        }
+    });
+    h.run();
+    h.get_by_label("Phrase de passe non retenue sur cet ordinateur : notez-la.");
+    h.get_by_label(PHRASE);
+    let texts = all_texts(&h).join("\n").to_lowercase();
+    assert!(!texts.contains("mot de passe"), "{texts}");
 }
 
 #[test]

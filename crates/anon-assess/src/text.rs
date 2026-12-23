@@ -984,6 +984,7 @@ pub(crate) fn assess_texts(units: &[TextUnit], k_min: u32) -> (Vec<SubjectReport
             subject,
             clues,
             group_estimate: Some(estimate),
+            rows: Vec::new(),
             passed,
         });
     }

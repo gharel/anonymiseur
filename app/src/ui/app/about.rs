@@ -83,11 +83,19 @@ impl AnonApp {
                         .inner
                     })
                     .inner;
-                ui.label(
-                    RichText::new(version_line())
-                        .font(font(Weight::Semibold, p.text_base))
-                        .color(p.heading),
-                );
+                let mut notes = false;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = p.space(3);
+                    ui.label(
+                        RichText::new(version_line())
+                            .font(font(Weight::Semibold, p.text_base))
+                            .color(p.heading),
+                    );
+                    notes = ui
+                        .add(PillButton::secondary(NOTES_TITLE).small())
+                        .on_hover_text("Les nouveautés de chaque version")
+                        .clicked();
+                });
                 crate::ui::widgets::muted(ui, "Licence AGPL-3.0. Fait par Skazy Formation.");
                 ui.add_space(p.space(1));
                 ui.label(
@@ -159,9 +167,12 @@ impl AnonApp {
                         choice = Some(false);
                     }
                 });
-                (close, choice)
+                (close, notes, choice)
             });
-        let (close, choice) = modal.inner;
+        let (close, notes, choice) = modal.inner;
+        if notes {
+            fx.push(Effect::OpenNotes);
+        }
         match choice {
             Some(true) => fx.push(Effect::OpenUrl(RELEASES_URL)),
             Some(false) => fx.push(Effect::Copy {

@@ -13,7 +13,7 @@ use super::columns::{GROUPS_SHOWN_DOCUMENT, column_groups_card};
 use super::document::{self, DocInput, Look, ValueInfo};
 use super::images::document_images;
 use super::verify::{kind_menu, rejected_banner};
-use super::{format_style, truncated_text};
+use super::{format_style, low_window, truncated_text};
 use crate::ui::app::SEARCH_FIELD;
 use crate::ui::state::anonymize::AnonymizeState;
 use crate::ui::state::files::FileFormat;
@@ -49,6 +49,7 @@ const NEXT_SHOWN: usize = 3;
 /// Ligne de légende (ou de sélection) sous le texte : repères et, dessous,
 /// ce que font clic et sélection.
 const LEGEND_H: f32 = 54.0;
+const LEGEND_LOW_H: f32 = 30.0;
 /// Hauteur maximale de la liste « Masquées » dans le panneau replié.
 const MASKED_LIST_MAX_H: f32 = 220.0;
 /// Hauteur minimale de la liste « Masquées » dépliée (colonne de droite).
@@ -396,9 +397,23 @@ fn value_infos(st: &AnonymizeState) -> HashMap<usize, ValueInfo> {
         .collect()
 }
 
+/// Hauteur de la légende : une seule ligne sous une image, resserrée quand la
+/// fenêtre est basse.
+fn legend_height(ui: &Ui, st: &AnonymizeState) -> f32 {
+    if low_window(ui.ctx()) && !text_view_shown(st) {
+        LEGEND_LOW_H
+    } else if low_window(ui.ctx()) {
+        // Les marges y sont resserrées : la seconde ligne reste entière.
+        LEGEND_H + palette().space(2)
+    } else {
+        LEGEND_H
+    }
+}
+
 fn center_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, layout: Layout3) {
     let p = palette();
     let (px, py) = match layout {
+        _ if low_window(ui.ctx()) => (p.space(4), p.space(2)),
         Layout3::Wide => (p.space(6), p.space(4)),
         _ => (p.space(4), p.space(3)),
     };
@@ -417,7 +432,7 @@ fn center_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, layout
         if layout != Layout3::Wide {
             queue_panel(ui, st, session);
         }
-        let paper_h = (ui.available_height() - LEGEND_H).max(160.0);
+        let paper_h = (ui.available_height() - legend_height(ui, st)).max(160.0);
         let paper = Rect::from_min_size(
             ui.available_rect_before_wrap().min,
             vec2(ui.available_width(), paper_h),
@@ -429,7 +444,11 @@ fn center_column(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, layout
                 .layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.set_clip_rect(paper.shrink(1.0).intersect(ui.clip_rect()));
-                paper_header(ui, st);
+                // Image dans une fenêtre basse : l'en-tête ne répéterait que le
+                // nom déjà choisi dans la liste des documents.
+                if text_view_shown(st) || !low_window(ui.ctx()) {
+                    paper_header(ui, st);
+                }
                 paper_body(ui, st, session);
             },
         );
@@ -842,7 +861,7 @@ fn legend_or_selection(ui: &mut Ui, st: &mut AnonymizeState, session: &Session) 
     let p = palette();
     let rect = Rect::from_min_size(
         ui.available_rect_before_wrap().min,
-        vec2(ui.available_width(), LEGEND_H),
+        vec2(ui.available_width(), legend_height(ui, st)),
     );
     ui.scope_builder(
         UiBuilder::new()

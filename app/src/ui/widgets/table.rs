@@ -91,7 +91,7 @@ pub struct TableOutput {
 }
 
 /// Largeur de la colonne de cases à cocher.
-const CHECK_COL: f32 = 44.0;
+pub const CHECK_COL: f32 = 44.0;
 const HEADER_H: f32 = 40.0;
 /// Taille de l'icône de tri.
 const SORT_ICON: f32 = 14.0;

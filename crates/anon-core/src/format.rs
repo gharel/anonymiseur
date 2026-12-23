@@ -179,6 +179,9 @@ pub struct TableData {
     pub headers: Vec<String>,
     /// Lignes de données, sans la ligne d'en-tête (contenu utilisateur).
     pub rows: Vec<Vec<String>>,
+    /// Numéro de chaque ligne de `rows` dans le fichier (la première ligne de la
+    /// feuille porte le numéro 1), même longueur que `rows`.
+    pub row_numbers: Vec<u64>,
 }
 
 impl fmt::Debug for TableData {
@@ -344,6 +347,7 @@ mod tests {
             sheet: "Clients Exemple".into(),
             headers: vec!["Nom".into(), "Commune".into()],
             rows: vec![vec!["Dupont".into(), "Farino".into()]],
+            row_numbers: vec![2],
         };
         let s = format!("{t:?}");
         assert!(s.contains("columns: 2") && s.contains("rows: 1"), "{s}");

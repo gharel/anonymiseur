@@ -71,10 +71,10 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 
 - `entities` : `EntityKind` (le préfixe de balise est figé), `Family`, `Tag`, `Detection`, `Source`.
 - `text` : `TextBlock`, `BlockContext`, `Replacement`, trait `TextTransform` (`apply`, `apply_uri` pour une cible de lien, `apply_bare` pour un nom de feuille).
-- `format` : trait `Handler` (`extract`, `deep_scan`, `transform`, `tables`), `TableData`, `MediaTransform`, `ImageProcessor`, `Warning`.
+- `format` : trait `Handler` (`extract`, `deep_scan`, `transform`, `tables`), `TableData` (dont `row_numbers`, le numéro de chaque ligne dans le fichier), `MediaTransform`, `ImageProcessor`, `Warning`.
 - `detect` : trait `Detector` (`detect`, et `detect_many` pour traiter des blocs par lots, redéfini par l'IA de noms), `DetectOptions`, `Profile`.
 - `session` : `Session` (dont objectif, destinataire, dates de la clé), `Entity` — sérialisés dans `.anonmap`.
-- `assess` : `Goal`, `Recipient`, `AssessSettings`, `AssessInput` (textes, tableaux, images), `Criterion`, `Assessment`, `Verdict`, `Failure`, `Fix`, seuils `K_MIN_*`.
+- `assess` : `Goal`, `Recipient`, `AssessSettings`, `AssessInput` (textes, tableaux avec le numéro de leurs lignes, images), `Criterion`, `Assessment`, `SubjectReport` (dont `rows`, les lignes d'un groupe), `Verdict`, `Failure`, `Fix`, seuils `K_MIN_*`.
 
 Changer un contrat = mettre à jour tous les crates consommateurs et ce fichier ; pour `session`, incrémenter `FORMAT_VERSION` avec un test de relecture de l'ancien format (`crates/anon-vault/tests/fixtures`) ; pour `entities`, ajouter un type nouveau en fin d'`EntityKind`, sans jamais renommer ni réordonner l'existant. La bibliothèque `.anonlib` (`anon-vault::library`) suit la même règle : incrémenter `LIBRARY_FORMAT_VERSION` et ajouter une référence dans `crates/anon-vault/tests/fixtures`.
 
@@ -109,6 +109,8 @@ Un changement est terminé quand :
 - les seuils de `tests/baseline.json` (rappel et précision de détection) ne baissent pas ;
 - un nouveau format ou un nouveau cas piège a son faux fichier dans `exemples/` et son entrée dans `exemples/attendu.json` ;
 - `CHANGELOG.md` est à jour (section « Non publié »).
+
+À chaque version publiée, ajouter son entrée en tête de `app/src/ui/notes_version.rs` (fenêtre « Notes de version ») : une phrase par nouveauté, pour l'utilisateur, sans terme technique, 8 au plus, 10 versions au plus. Un test compare la première entrée à la version de `Cargo.toml` et les dates à `CHANGELOG.md`.
 
 ## Tests
 

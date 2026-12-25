@@ -9,6 +9,19 @@ Elle fait suite à [PLAN-UX-DEBUTANT.md](PLAN-UX-DEBUTANT.md), dont les lots 1 �
 
 La séance d'observation avec cinq débutants, prévue par le plan précédent, n'a pas eu lieu. Les constats marqués « déduit » sont des hypothèses : cette séance doit les confirmer avant le lot 7.
 
+**Statut au 26 décembre 2026.** Les constats et les propositions ci-dessous datent de la 2.1.0 ; la plupart sont livrés depuis (détail dans `CHANGELOG.md`).
+
+| Lot | Statut |
+|---|---|
+| 6 à 8, 10 | Livrés (2.2.0). Noms du Pacifique (8.1) : des prénoms seulement, faute de liste ouverte de noms de famille. |
+| 9 | Livré (2.2.0), sauf la copie avec mise en forme proposée en option au 9.4. La pastille « Lite » (9.6) n'a plus d'objet : l'édition Lite est retirée (2.5.0). |
+| 11.1 | Signature préparée, inactive sans certificat : les exécutables ne sont toujours pas signés. |
+| 11.2 | Recette LibreOffice dans la CI et recette macOS écrite ; validateur OOXML non fait. |
+| 11.3 | Livré (2.2.0). |
+| 11.4 | Banc d'essai et durée d'OCR livrés (2.2.0) ; lecture des fichiers en parallèle essayée et non gardée (`docs/PERFORMANCE.md`). |
+
+Décisions de la section 10 : 1, avertir et laisser continuer (2.2.0) ; 2, bibliothèque faite (2.2.0) ; 3, signature non décidée ; 4, « Mon document » par défaut, le dernier choix est retenu ; 5, aucune trace de la séance.
+
 ## 1. En bref
 
 Le parcours est maintenant clair et sobre : quatre étapes, une file « À décider », un Bilan en trois questions, une clé à deux choix. Les défauts qui restent sont surtout des **promesses non tenues** et des **décisions invisibles**. L'interface dit une chose que le logiciel ne fait pas, ou laisse passer en silence une valeur que l'utilisateur n'a pas vue. Côté fonctionnalités, les manques qui pèsent le plus sont les suivants :

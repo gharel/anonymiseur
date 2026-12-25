@@ -17,7 +17,7 @@ Recopiez cette liste dans le ticket de la version et cochez au fur et à mesure.
 - [ ] Paquet glissé dans Applications, puis ouvert par un double-clic.
 - [ ] **Non notarisé** : Gatekeeper refuse ; Réglages Système, Confidentialité et sécurité, « Ouvrir quand même » l'ouvre, comme l'écrit le README.
 - [ ] **Notarisé** (secrets Apple présents, voir [SIGNATURE.md](SIGNATURE.md)) : seule la question « téléchargée depuis Internet » apparaît ; `spctl --assess --type execute --verbose /Applications/Anonymiseur.app` répond « accepted, source=Notarized Developer ID ».
-- [ ] Pas de pastille « Lite » dans l'en-tête ; le pied de page dit que la reconnaissance des noms est active.
+- [ ] Le pied de page dit que la reconnaissance des noms est active.
 - [ ] Aucune connexion réseau : Moniteur d'activité, onglet Réseau, aucun octet envoyé par Anonymiseur pendant toute la recette.
 
 ## Glisser-déposer

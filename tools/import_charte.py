@@ -74,7 +74,7 @@ Pour le régénérer : `uv run --project tools python tools/import_charte.py`.
 - `fonts/Georama-400.ttf` à `Georama-800.ttf` : police de l'interface (converties du WOFF2).
 - `logo-color.png`, `logo-white.png` : logos sans marge (fond clair, fond foncé).
 - `logo-white-color.png` : logo sans marge pour le thème sombre (« skazy » blanc, « formation » vert).
-- `icon.ico`, `icon-256.png`, `icon-1024.png` : icône de l'application.
+- `icon.ico`, `icon-256.png`, `icon-1024.png` : icône « S » de Skazy, plus utilisée par l'application ; la sienne est dans `assets/logo` (`tools/make_icon.py`).
 - `icons/*.svg` : icônes Lucide 0.460.0 (licence ISC dans `icons/LICENSE`).
 
 ## Règles d'usage à respecter côté interface

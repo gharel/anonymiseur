@@ -68,10 +68,13 @@ l'OCR et proposer les valeurs (marquées `ocr: true` dans `attendu.json`). Dans 
 la quatrième diapositive contient un contact (Olivier Nguyen) que seul l'OCR peut trouver ; les notes du
 présentateur contiennent un nom et un téléphone.
 
-### 5. Profil renforcé
+### 5. Indices
 
-Relancez l'analyse d'un fichier en profil renforcé : les dates, âges, fonctions (« directrice financière »),
-montants et communes (Païta, Dumbéa, Koné) apparaissent en plus. Ils sont marqués `renforce` dans `attendu.json`.
+Il n'y a pas de niveau de protection à choisir : chaque analyse cherche aussi les indices, qui n'identifient pas
+seuls mais dont la combinaison le peut (dates, âges, fonctions, lieux, montants). Dans `contrat-prestation.docx`,
+vérifiez à l'étape Vérifier la présence de « directrice financière », « 44 ans », « Païta », « 2 mars 2026 » et
+« 31 500,00 EUR » : ils sont marqués `renforce` dans `attendu.json`. Avec l'objectif « Masquer pour l'IA »
+(choisi d'office à l'accueil), un poste est repéré mais laissé visible : on le masque d'un clic dans le document.
 
 ### 6. Restauration
 

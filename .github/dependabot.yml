@@ -7,6 +7,9 @@ updates:
     schedule:
       interval: "weekly"
     groups:
+      # egui, eframe, egui_extras et egui_kittest ne compilent qu'à la même version.
+      interface:
+        patterns: ["egui*", "eframe"]
       cargo-mineures:
         update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"

@@ -4,6 +4,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+### Dépendances
+- **Interface** : `egui`, `eframe`, `egui_extras` et `egui_kittest` passent ensemble en 0.38.1. Seul effet visible : la flèche « → » descend d'environ un pixel (8 captures de référence refaites).
+
 ## [2.6.0] - 2026-12-24
 
 ### Ajouté

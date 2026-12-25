@@ -907,7 +907,7 @@ pub fn apply(style: &mut egui::Style, p: &Palette) {
     v.faint_bg_color = p.sunken;
     v.extreme_bg_color = p.surface;
     v.text_edit_bg_color = Some(p.surface);
-    v.code_bg_color = p.muted;
+    v.code.bg_color = p.muted;
     v.warn_fg_color = p.data.ink;
     v.error_fg_color = p.error;
     v.panel_fill = p.page;

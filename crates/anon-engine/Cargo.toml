@@ -20,7 +20,7 @@ anon-vault = { version = "2.0.0", path = "../anon-vault" }
 # Contrôle de fuite : repérage des identifiants structurels (numéros de ligne,
 # références de cellule) dans les parties XML d'un paquet Office ou OpenDocument.
 # Mêmes versions qu'anon-office, déjà dans Cargo.lock ; MIT, aucun réseau.
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 sha2 = "0.11.1"
 thiserror = "2.0.21"
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }

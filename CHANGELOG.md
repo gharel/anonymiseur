@@ -6,6 +6,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ### Dépendances
 - **Interface** : `egui`, `eframe`, `egui_extras` et `egui_kittest` passent ensemble en 0.38.1. Seul effet visible : la flèche « → » descend d'environ un pixel (8 captures de référence refaites).
+- **Fichiers Word, Excel et PowerPoint** : `quick-xml` 0.43.0, sans changement visible. `zip` 9.10.0, `cc` 1.15.0 et l'action GitHub `install-action` 2.91.6.
 
 ## [2.6.0] - 2026-12-24
 

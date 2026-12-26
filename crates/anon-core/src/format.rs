@@ -13,7 +13,7 @@ pub enum FormatError {
     Corrupt { part: String, reason: String },
     #[error("fichier protégé par mot de passe")]
     Encrypted,
-    #[error("erreur d'entrée/sortie : {0}")]
+    #[error("erreur d’entrée/sortie : {0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Other(String),

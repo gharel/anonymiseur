@@ -32,15 +32,15 @@ pub const PHRASE_COPIED: &str = "Phrase de passe copiée";
 /// Consigne affichée avec la phrase d'une copie exportée.
 pub const EXPORT_ADVICE: &str = "Transmettez cette phrase de passe à part du fichier : par un autre moyen que celui qui sert à envoyer le fichier. Elle ne sera plus affichée.";
 /// Textes du panneau, tenus à part pour que le code reste lisible.
-const PANEL_INTRO: &str = "Les termes que vous masquez toujours, et ceux que vous ne masquez jamais, d'un dossier à l'autre.";
-const LOCKED_TEXT: &str = "La bibliothèque enregistrée est fermée : sa phrase de passe n'est pas dans le trousseau de cet ordinateur.";
+const PANEL_INTRO: &str = "Les termes que vous masquez toujours, et ceux que vous ne masquez jamais, d’un dossier à l’autre.";
+const LOCKED_TEXT: &str = "La bibliothèque enregistrée est fermée : sa phrase de passe n’est pas dans le trousseau de cet ordinateur.";
 const SESSION_TEXT: &str =
-    "Ces listes ne sont conservées que jusqu'à la fermeture de l'application.";
+    "Ces listes ne sont conservées que jusqu’à la fermeture de l’application.";
 const EXPORT_TIP: &str =
     "Une copie du fichier, avec sa propre phrase de passe, à transmettre à part";
-const IMPORT_TIP: &str = "Ajoute les termes d'une bibliothèque reçue d'un collègue";
+const IMPORT_TIP: &str = "Ajoute les termes d’une bibliothèque reçue d’un collègue";
 const NOT_KEPT: &str =
-    "Bibliothèque non enregistrée : les listes durent jusqu'à la fermeture de l'application.";
+    "Bibliothèque non enregistrée : les listes durent jusqu’à la fermeture de l’application.";
 /// Nom accessible du champ de la phrase d'une bibliothèque fermée.
 const UNLOCK_FIELD: &str = "Phrase de passe de la bibliothèque";
 /// Largeur du panneau et de la fenêtre de proposition.
@@ -507,7 +507,7 @@ impl AnonApp {
                         ui.spacing_mut().item_spacing.x = p.space(2);
                         caption(ui, &format!("Emplacement : {place}"));
                         if ui
-                            .add(PillButton::ghost("Changer l'emplacement").small())
+                            .add(PillButton::ghost("Changer l’emplacement").small())
                             .clicked()
                         {
                             act = Some(Act::ChangePlace);
@@ -746,7 +746,7 @@ transmise.",
                 lib::SharedStatus::Missing => {
                     muted(
                         ui,
-                        "Introuvable à l'emplacement fixé par votre organisation : prévenez la \
+                        "Introuvable à l’emplacement fixé par votre organisation : prévenez la \
 personne qui gère Anonymiseur.",
                     );
                 }

@@ -147,7 +147,7 @@ impl Platform for NativePlatform {
 
     fn pick_examples_folder(&mut self) -> Option<PathBuf> {
         rfd::FileDialog::new()
-            .set_title("Choisir où copier les fichiers d'exemple")
+            .set_title("Choisir où copier les fichiers d’exemple")
             .pick_folder()
     }
 

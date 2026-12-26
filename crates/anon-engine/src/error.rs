@@ -23,7 +23,7 @@ pub enum EngineError {
     #[error("{0}")]
     Format(#[from] FormatError),
     #[error(
-        "contrôle de fuite : {} valeur(s) validée(s) encore présente(s) dans le fichier produit ; aucun fichier n'a été créé",
+        "contrôle de fuite : {} valeur(s) validée(s) encore présente(s) dans le fichier produit ; aucun fichier n’a été créé",
         .leaks.len()
     )]
     Leak { leaks: Vec<Leak> },
@@ -38,7 +38,7 @@ const GOOGLE_FORMATS: &[&str] = &["gdoc", "gsheet", "gslides", "gdraw", "gform"]
 
 fn unsupported_message(extension: &str) -> String {
     if extension.is_empty() {
-        return "format non reconnu : le fichier n'a pas d'extension".into();
+        return "format non reconnu : le fichier n’a pas d’extension".into();
     }
     if LEGACY_OFFICE.contains(&extension) {
         return format!(

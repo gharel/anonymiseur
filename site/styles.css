@@ -46,6 +46,13 @@ code{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.92em;backgroun
 header.top{border-bottom:1px solid var(--border);background:var(--bg)}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:72px}
 .logo img{height:40px;width:auto}
+.top-fin{display:flex;align-items:center;gap:8px;flex:none}
+/* « Les outils » : page d’accueil commune des outils ; la roue seule sur téléphone. */
+.outils{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 9px;border-radius:9999px;color:var(--heading);font-size:.9375rem;font-weight:700;white-space:nowrap;text-decoration:none}
+.outils:hover{background:var(--tint)}
+.outils img{display:block;flex:none}
+@media(max-width:600px){.top .wrap{gap:8px}.outils{width:44px;padding:0;justify-content:center}.outils-texte{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@media(max-width:359px){.logo img{height:32px}.top .btn .i{display:none}}
 .logo .l{display:var(--logo-light)} .logo .d{display:var(--logo-dark)}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 24px;border-radius:9999px;border:2px solid var(--btn);background:var(--btn);color:#fff;font-family:inherit;font-weight:700;font-size:1rem;line-height:1.2;text-decoration:none;cursor:pointer;transition:background-color .25s,border-color .25s}
@@ -97,7 +104,7 @@ mark{background:none;color:inherit;font-weight:700;border-bottom:2px solid var(-
 .dl .card.reco{border:2px solid var(--btn)}
 .dl h3{margin:0}
 .dl .card p{margin:0}
-.reco-badge{display:none;align-self:flex-start;margin:0}
+.reco-badge{display:none;align-self:flex-start;margin:0;border-radius:12px}
 .card.reco .reco-badge{display:inline-block}
 .fname{color:var(--muted);font-size:.9rem}
 details.verif{border-top:1px solid var(--border);padding-top:10px;font-size:.95rem}

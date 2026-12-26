@@ -88,7 +88,7 @@ fn low_confidence_warning(result: &OcrResult, part: &str) -> Option<Warning> {
         Warning::new(
             WarningCode::LowOcrConfidence,
             part,
-            "Texte lu par OCR avec une confiance faible : vérifiez le résultat à l'œil.",
+            "Texte lu par OCR avec une confiance faible : vérifiez le résultat à l’œil.",
         )
     })
 }

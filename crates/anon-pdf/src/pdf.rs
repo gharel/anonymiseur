@@ -544,7 +544,7 @@ fn low_confidence(part: &str) -> Warning {
     Warning::new(
         WarningCode::LowOcrConfidence,
         part,
-        "Page lue par OCR avec une confiance faible : vérifiez le résultat à l'œil.",
+        "Page lue par OCR avec une confiance faible : vérifiez le résultat à l’œil.",
     )
 }
 
@@ -554,7 +554,7 @@ fn session(slot: &mut Option<OcrSession>) -> Result<&OcrSession, FormatError> {
         *slot = Some(OcrSession::begin()?);
     }
     slot.as_ref()
-        .ok_or_else(|| FormatError::Other("échec de l'OCR".into()))
+        .ok_or_else(|| FormatError::Other("échec de l’OCR".into()))
 }
 
 // ---------------------------------------------------------------------------
@@ -928,12 +928,12 @@ fn verify_removed(bytes: &[u8], attachments: bool, xfa: bool) -> Result<(), Form
     let doc = PdfDocument::from_bytes(bytes).map_err(mu(DOCUMENT_PART))?;
     if attachments && !scan_attachments(&doc, false).is_empty() {
         return Err(FormatError::Other(
-            "fichier joint impossible à retirer du PDF : aucun fichier n'a été produit".into(),
+            "fichier joint impossible à retirer du PDF : aucun fichier n’a été produit".into(),
         ));
     }
     if xfa && xfa_object(&doc).is_some() {
         return Err(FormatError::Other(
-            "formulaire XFA impossible à retirer du PDF : aucun fichier n'a été produit".into(),
+            "formulaire XFA impossible à retirer du PDF : aucun fichier n’a été produit".into(),
         ));
     }
     Ok(())
@@ -1341,14 +1341,14 @@ impl Handler for PdfHandler {
             warnings.push(Warning::new(
                 WarningCode::EmbeddedBinary,
                 DOCUMENT_PART,
-                "Fichiers joints non analysés ; ils seront retirés à l'anonymisation.",
+                "Fichiers joints non analysés ; ils seront retirés à l’anonymisation.",
             ));
         }
         if xfa_object(&doc).is_some() {
             warnings.push(Warning::new(
                 WarningCode::UnsupportedPart,
                 XFA_PART,
-                "Formulaire XFA non analysé ; il sera retiré à l'anonymisation (les champs du \
+                "Formulaire XFA non analysé ; il sera retiré à l’anonymisation (les champs du \
                  formulaire standard sont conservés).",
             ));
         }
@@ -1476,7 +1476,7 @@ impl Handler for PdfHandler {
                 warnings.push(Warning::new(
                     WarningCode::TagDidNotFit,
                     part.clone(),
-                    format!("{small} balise(s) écrite(s) à la taille minimale, plus large(s) que la zone d'origine."),
+                    format!("{small} balise(s) écrite(s) à la taille minimale, plus large(s) que la zone d’origine."),
                 ));
             }
 

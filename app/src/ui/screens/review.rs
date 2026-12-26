@@ -78,11 +78,11 @@ pub const NEXT_RESULT: &str = "Résultat suivant";
 const TITLE_SHOWN_MIN_W: f32 = 96.0;
 /// Les deux états du sélecteur de l'aperçu (vérification et presse-papiers).
 pub const MINE_LABEL: &str = "Mon document";
-pub const PREVIEW_LABEL: &str = "Ce que l'IA verra";
+pub const PREVIEW_LABEL: &str = "Ce que l’IA verra";
 /// Nom du sélecteur pour les lecteurs d'écran.
 pub const PREVIEW_GROUP: &str = "Aperçu du document";
 /// Infobulle du sélecteur : ce qu'il montre, et ce qu'il verrouille.
-pub const PREVIEW_HINT: &str = "« Ce que l'IA verra » montre le texte tel qu'il partira, avec les balises à la place des valeurs masquées. Le texte est alors en lecture seule.";
+pub const PREVIEW_HINT: &str = "« Ce que l’IA verra » montre le texte tel qu’il partira, avec les balises à la place des valeurs masquées. Le texte est alors en lecture seule.";
 /// Légende sous le texte : ce que fait un clic, ce que fait une sélection.
 pub const LEGEND_HINT: &str = "Cliquez sur une valeur pour la laisser visible ou la masquer. Sélectionnez du texte pour en masquer un autre.";
 /// Consigne de l'étape Vérifier, dans la barre des vues (la file est à
@@ -97,7 +97,7 @@ const EXCERPT_LINE_HEIGHT: f32 = 22.0;
 /// conservée par la bibliothèque de termes.
 pub const NEXT_FOLDERS_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers";
 /// La même, quand l'utilisateur a choisi « Ne pas conserver ».
-pub const NEXT_FOLDERS_SESSION_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers, jusqu'à la fermeture de l'application";
+pub const NEXT_FOLDERS_SESSION_HINT: &str = "Le masque partout, maintenant et dans les prochains dossiers, jusqu’à la fermeture de l’application";
 /// Chevrons de la file en panneau (fenêtre de moins de 1280 px) : noms
 /// accessibles, repris en infobulle.
 pub const PREVIOUS_VALUE: &str = "Valeur précédente";
@@ -950,7 +950,7 @@ fn selection_bar(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, text: 
         st.mask_selection(false, session);
         ui.ctx().request_repaint();
     }
-    let more = more_button(ui, "Plus d'actions", p.text_secondary);
+    let more = more_button(ui, "Plus d’actions", p.text_secondary);
     if more_actions_menu(&more, st.terms_session_only) {
         st.mask_selection(true, session);
         ui.ctx().request_repaint();
@@ -1109,10 +1109,10 @@ fn reason(st: &AnonymizeState, id: usize) -> &'static str {
     let uncertain = c.confidence < SELECT_MIN_CONFIDENCE;
     match (c.ambiguous, uncertain) {
         (true, true) => {
-            "Mot courant ou valeur courte, détecté avec peu de certitude : vérifiez qu'il désigne bien une personne, un lieu ou une donnée à masquer."
+            "Mot courant ou valeur courte, détecté avec peu de certitude : vérifiez qu’il désigne bien une personne, un lieu ou une donnée à masquer."
         }
         (true, false) => {
-            "Mot courant ou valeur courte : il peut désigner autre chose qu'une donnée à masquer."
+            "Mot courant ou valeur courte : il peut désigner autre chose qu’une donnée à masquer."
         }
         _ => "Détection incertaine : vérifiez-la dans le texte.",
     }
@@ -1145,8 +1145,8 @@ fn value_card(ui: &mut Ui, st: &mut AnonymizeState, session: &Session, id: usize
             let state = match (st.decided.contains(&id), c.selected) {
                 (true, true) => "décidé : masquée",
                 (true, false) => "décidé : laissée visible",
-                (false, true) => "masquée pour l'instant",
-                (false, false) => "visible pour l'instant",
+                (false, true) => "masquée pour l’instant",
+                (false, false) => "visible pour l’instant",
             };
             caption(ui, &format!("{} · {state}", presence(&c)));
             if full {
@@ -1391,9 +1391,9 @@ fn list_section(
     let (title, what) = match (list, several) {
         (ValueList::Masked, true) => (
             format!("Masquées dans ce document · {n}"),
-            "les valeurs masquées d'office",
+            "les valeurs masquées d’office",
         ),
-        (ValueList::Masked, false) => (format!("Masquées · {n}"), "les valeurs masquées d'office"),
+        (ValueList::Masked, false) => (format!("Masquées · {n}"), "les valeurs masquées d’office"),
         (ValueList::Kept, true) => (
             format!("Laissées visibles dans ce document · {n}"),
             "les valeurs laissées visibles",

@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(
             crate::keychain::key_id(&lib),
             None,
-            "une bibliothèque n'a pas d'identifiant de clé"
+            "une bibliothèque n’a pas d’identifiant de clé"
         );
         for junk in [&b""[..], b"%PDF-1.7 quelconque", &[0u8; 200]] {
             assert_eq!(open_library(junk, PASSWORD), Err(VaultError::NotALibrary));

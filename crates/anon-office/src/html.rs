@@ -534,7 +534,7 @@ fn reference_at(
             before.is_some_and(char::is_alphanumeric) || after.is_some_and(char::is_alphanumeric);
         if strict && in_word {
             return Err(FormatError::Unsupported(
-                "entité HTML non reconnue au milieu d'un mot : enregistrez la page en UTF-8 \
+                "entité HTML non reconnue au milieu d’un mot : enregistrez la page en UTF-8 \
                  puis recommencez"
                     .into(),
             ));
@@ -1122,7 +1122,7 @@ fn process<'a>(src: &'a str, op: Op<'a>) -> Result<State<'a>, FormatError> {
 /// Refuse un fichier binaire déguisé (caractère nul).
 fn check_text(src: &str) -> Result<(), FormatError> {
     if src.contains('\0') {
-        return Err(corrupt("caractère nul : ce n'est pas une page HTML"));
+        return Err(corrupt("caractère nul : ce n’est pas une page HTML"));
     }
     Ok(())
 }

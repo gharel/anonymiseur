@@ -30,11 +30,11 @@ const STATUS_ROW_H: f32 = 32.0;
 const STATUS_LIST_MAX_H: f32 = 288.0;
 
 /// Bouton d'une longue analyse de tableur.
-pub const SKIP_NER: &str = "Continuer sans l'IA de noms";
+pub const SKIP_NER: &str = "Continuer sans l’IA de noms";
 const SKIP_NER_HINT: &str =
-    "L'IA de noms lit chaque cellule de texte : c'est le plus long sur un ordinateur peu puissant.";
-const SKIP_NER_TIP: &str = "Les cellules restantes seront lues par les dictionnaires de prénoms et de noms et par les règles : des noms rares peuvent échapper. Vous les vérifierez à l'étape suivante.";
-const SKIPPING_NER: &str = "Cellules restantes lues sans l'IA de noms (dictionnaires et règles).";
+    "L’IA de noms lit chaque cellule de texte : c’est le plus long sur un ordinateur peu puissant.";
+const SKIP_NER_TIP: &str = "Les cellules restantes seront lues par les dictionnaires de prénoms et de noms et par les règles : des noms rares peuvent échapper. Vous les vérifierez à l’étape suivante.";
+const SKIPPING_NER: &str = "Cellules restantes lues sans l’IA de noms (dictionnaires et règles).";
 
 /// Carte d'avancement : barre, fichier courant, liste des fichiers avec leur
 /// état, temps écoulé, bouton Annuler (Échap).

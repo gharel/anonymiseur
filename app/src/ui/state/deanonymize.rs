@@ -46,9 +46,9 @@ pub enum UnlockError {
 impl UnlockError {
     pub fn message(self) -> &'static str {
         match self {
-            UnlockError::NoMap => "Choisissez d'abord une clé de restauration (.anonmap).",
+            UnlockError::NoMap => "Choisissez d’abord une clé de restauration (.anonmap).",
             UnlockError::EmptyPassword => "Saisissez le mot de passe de la clé.",
-            UnlockError::NotAMap => "Ce fichier n'est pas une clé de restauration .anonmap.",
+            UnlockError::NotAMap => "Ce fichier n’est pas une clé de restauration .anonmap.",
         }
     }
 }
@@ -66,7 +66,7 @@ impl RestoreError {
         match self {
             RestoreError::Locked => "Ouvrez la clé de restauration avant de restaurer.",
             RestoreError::NoInput => {
-                "Collez la réponse de l'IA, ou ajoutez les fichiers qu'elle a renvoyés."
+                "Collez la réponse de l’IA, ou ajoutez les fichiers qu’elle a renvoyés."
             }
             RestoreError::NoOutputDir => "Choisissez le dossier où enregistrer les fichiers.",
             RestoreError::Busy => "Un traitement est déjà en cours.",
@@ -417,9 +417,9 @@ impl DeanonymizeState {
         if self.busy.is_some() {
             Some("Un traitement est déjà en cours.")
         } else if !self.is_unlocked() {
-            Some("Ouvrez d'abord la clé de restauration.")
+            Some("Ouvrez d’abord la clé de restauration.")
         } else if self.pasted.trim().is_empty() {
-            Some("Collez d'abord la réponse de l'IA.")
+            Some("Collez d’abord la réponse de l’IA.")
         } else {
             None
         }
@@ -430,9 +430,9 @@ impl DeanonymizeState {
         if self.busy.is_some() {
             Some("Un traitement est déjà en cours.")
         } else if !self.is_unlocked() {
-            Some("Ouvrez d'abord la clé de restauration.")
+            Some("Ouvrez d’abord la clé de restauration.")
         } else if self.input_files.is_empty() {
-            Some("Ajoutez d'abord les fichiers à restaurer.")
+            Some("Ajoutez d’abord les fichiers à restaurer.")
         } else {
             None
         }
@@ -443,7 +443,7 @@ impl DeanonymizeState {
         if self.busy.is_some() {
             Some("Un traitement est déjà en cours.")
         } else if !self.is_unlocked() {
-            Some("Ouvrez d'abord la clé de restauration.")
+            Some("Ouvrez d’abord la clé de restauration.")
         } else {
             None
         }
@@ -452,7 +452,7 @@ impl DeanonymizeState {
     /// Ce qui manque pour ouvrir la clé.
     pub fn unlock_blocker(&self) -> Option<&'static str> {
         match &self.map {
-            MapStatus::None => Some("Choisissez d'abord une clé de restauration."),
+            MapStatus::None => Some("Choisissez d’abord une clé de restauration."),
             MapStatus::Locked { .. } if self.password.is_empty() => {
                 Some("Saisissez le mot de passe de la clé.")
             }
@@ -516,7 +516,7 @@ mod tests {
         };
         assert_eq!(
             s.paste_blocker(),
-            Some("Ouvrez d'abord la clé de restauration.")
+            Some("Ouvrez d’abord la clé de restauration.")
         );
         s.open_in_memory("table_anonymiseur.anonmap".into(), session());
         assert!(s.is_unlocked());
@@ -571,11 +571,11 @@ mod tests {
         let mut s = DeanonymizeState::default();
         assert_eq!(
             s.unlock_blocker(),
-            Some("Choisissez d'abord une clé de restauration.")
+            Some("Choisissez d’abord une clé de restauration.")
         );
         assert_eq!(
             s.restore_blocker(),
-            Some("Ouvrez d'abord la clé de restauration.")
+            Some("Ouvrez d’abord la clé de restauration.")
         );
         let _ = s.choose_map("t.anonmap".into());
         assert_eq!(
@@ -587,11 +587,11 @@ mod tests {
         s.unlock_done(Ok(session()));
         assert_eq!(
             s.restore_blocker(),
-            Some("Collez d'abord la réponse de l'IA.")
+            Some("Collez d’abord la réponse de l’IA.")
         );
         assert_eq!(
             s.files_blocker(),
-            Some("Ajoutez d'abord les fichiers à restaurer.")
+            Some("Ajoutez d’abord les fichiers à restaurer.")
         );
         s.pasted = "[PERSONNE_1]".into();
         assert_eq!(s.restore_blocker(), None);

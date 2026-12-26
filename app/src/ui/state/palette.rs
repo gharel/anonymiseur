@@ -117,8 +117,8 @@ pub struct Context {
 
 const NOTHING_TO_UNDO: &str = "Aucune décision à annuler.";
 const NOTHING_TO_REDO: &str = "Aucune décision à rétablir.";
-const FIND_ONLY_IN_VERIFY: &str = "La recherche porte sur le tableau de l'étape Vérifier.";
-const ALREADY_HOME: &str = "Vous êtes déjà à l'accueil.";
+const FIND_ONLY_IN_VERIFY: &str = "La recherche porte sur le tableau de l’étape Vérifier.";
+const ALREADY_HOME: &str = "Vous êtes déjà à l’accueil.";
 /// Raison : aucun dossier à fermer.
 pub const NO_DOSSIER: &str = "Aucun dossier ouvert.";
 /// Copie de la phrase à joindre aux fichiers envoyés à l'IA (écran Envoyé et
@@ -130,7 +130,7 @@ pub const NOTHING_TO_FIX: &str = "Le bilan ne propose aucune correction.";
 /// Raison : raccourcis globaux interdits par l'organisation.
 pub const HOTKEYS_FIXED: &str = "Fixé par votre organisation : raccourcis globaux désactivés.";
 /// Raison : aucune clé ouverte pour restaurer le presse-papiers.
-pub const NO_OPEN_KEY: &str = "Aucune clé ouverte : masquez d'abord un texte copié.";
+pub const NO_OPEN_KEY: &str = "Aucune clé ouverte : masquez d’abord un texte copié.";
 
 /// Échelle de l'interface en pour cent, arrondie.
 pub fn zoom_percent(zoom: f32) -> u32 {
@@ -138,9 +138,9 @@ pub fn zoom_percent(zoom: f32) -> u32 {
 }
 
 /// Raisons : l'échelle est déjà à sa borne.
-pub const ZOOM_AT_MAX: &str = "L'interface est déjà à sa taille maximale (200 %).";
-pub const ZOOM_AT_MIN: &str = "L'interface est déjà à sa taille minimale (80 %).";
-pub const ZOOM_AT_DEFAULT: &str = "L'interface est déjà à sa taille normale.";
+pub const ZOOM_AT_MAX: &str = "L’interface est déjà à sa taille maximale (200 %).";
+pub const ZOOM_AT_MIN: &str = "L’interface est déjà à sa taille minimale (80 %).";
+pub const ZOOM_AT_DEFAULT: &str = "L’interface est déjà à sa taille normale.";
 
 /// Toutes les actions, dans l'ordre d'affichage, avec leur état.
 pub fn entries(c: &Context) -> Vec<Entry> {
@@ -151,7 +151,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
         v.push(
             Entry::new(
                 Action::GoTo(step),
-                format!("Aller à l'étape {}", step.label()),
+                format!("Aller à l’étape {}", step.label()),
                 "étape aller dossier",
             )
             .blocked(blocker(step, c.goal, f)),
@@ -165,7 +165,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
                 blocker(s, c.goal, f)
             }),
         Screen::Home => {
-            Some("Ouvrez d'abord un dossier : déposez des fichiers ou collez un texte.")
+            Some("Ouvrez d’abord un dossier : déposez des fichiers ou collez un texte.")
         }
     };
     v.push(
@@ -176,7 +176,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     v.push(
         Entry::new(
             Action::Home,
-            "Revenir à l'accueil",
+            "Revenir à l’accueil",
             "accueil début objectif",
         )
         .blocked((c.screen == Screen::Home).then_some(ALREADY_HOME).or(busy)),
@@ -216,7 +216,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
         .blocked(busy),
     );
     for g in Goal::ALL {
-        let same = (c.goal == *g).then_some("C'est déjà l'objectif choisi.");
+        let same = (c.goal == *g).then_some("C’est déjà l’objectif choisi.");
         v.push(
             Entry::new(
                 Action::SetGoal(*g),
@@ -227,7 +227,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
         );
     }
     for r in Recipient::ALL {
-        let same = (c.recipient == *r).then_some("C'est déjà le destinataire choisi.");
+        let same = (c.recipient == *r).then_some("C’est déjà le destinataire choisi.");
         v.push(
             Entry::new(
                 Action::SetRecipient(*r),
@@ -238,7 +238,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
         );
     }
     for t in ThemeChoice::ALL {
-        let same = (c.theme == t).then_some("C'est déjà le thème choisi.");
+        let same = (c.theme == t).then_some("C’est déjà le thème choisi.");
         v.push(
             Entry::new(
                 Action::Theme(t),
@@ -305,7 +305,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     v.push(
         Entry::new(
             Action::PasteResponse,
-            "Coller la réponse de l'IA et la restaurer",
+            "Coller la réponse de l’IA et la restaurer",
             "réponse restaurer coller presse-papiers",
         )
         .key(shortcuts::PASTE)
@@ -342,7 +342,7 @@ pub fn entries(c: &Context) -> Vec<Entry> {
     ));
     v.push(Entry::new(
         Action::About,
-        "À propos d'Anonymiseur",
+        "À propos d’Anonymiseur",
         "version édition lite complète licence publications mises à jour limites organisation réglages",
     ));
     v.push(Entry::new(
@@ -519,9 +519,9 @@ mod tests {
     #[test]
     fn search_ignores_accents_case_and_word_order() {
         let list = entries(&ctx());
-        assert_eq!(labels(&list, "REPONSE")[0], "Aller à l'étape Réponse");
-        assert_eq!(labels(&list, "etape bilan"), ["Aller à l'étape Bilan"]);
-        assert_eq!(labels(&list, "bilan étape"), ["Aller à l'étape Bilan"]);
+        assert_eq!(labels(&list, "REPONSE")[0], "Aller à l’étape Réponse");
+        assert_eq!(labels(&list, "etape bilan"), ["Aller à l’étape Bilan"]);
+        assert_eq!(labels(&list, "bilan étape"), ["Aller à l’étape Bilan"]);
         // Le libellé d'abord, puis les lignes trouvées par leurs mots-clés.
         assert_eq!(labels(&list, "sombre")[0], "Thème : sombre");
         assert_eq!(labels(&list, "exemples"), ["Essayer avec des exemples"]);
@@ -544,8 +544,8 @@ mod tests {
             ["Ouvrir la bibliothèque de termes"]
         );
         assert_eq!(labels(&list, "ne jamais masquer").len(), 1);
-        assert_eq!(labels(&list, "propos"), ["À propos d'Anonymiseur"]);
-        assert_eq!(labels(&list, "édition lite"), ["À propos d'Anonymiseur"]);
+        assert_eq!(labels(&list, "propos"), ["À propos d’Anonymiseur"]);
+        assert_eq!(labels(&list, "édition lite"), ["À propos d’Anonymiseur"]);
         // Toujours possibles : un dossier ouvert ou non, occupé ou non.
         let mut busy = ctx();
         busy.facts.busy = true;
@@ -596,7 +596,7 @@ mod tests {
     fn label_matches_come_before_keyword_matches() {
         let list = entries(&ctx());
         let found = labels(&list, "restaurer");
-        assert_eq!(found[0], "Coller la réponse de l'IA et la restaurer");
+        assert_eq!(found[0], "Coller la réponse de l’IA et la restaurer");
         assert!(found.contains(&"Ouvrir une clé de restauration".to_owned()));
     }
 

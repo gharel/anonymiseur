@@ -180,7 +180,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 fn recipient_phrase(r: Recipient) -> &'static str {
     match r {
         Recipient::PublicAi => "un assistant IA grand public",
-        Recipient::OrganizationAi => "l'IA de votre organisation, sous contrat",
+        Recipient::OrganizationAi => "l’IA de votre organisation, sous contrat",
         Recipient::ExternalShare => "un partage externe",
         Recipient::Publication => "une publication ouverte",
     }
@@ -195,7 +195,7 @@ fn goal_detail(g: Goal) -> &'static str {
 
 fn approach_detail(a: Approach) -> &'static str {
     match a {
-        Approach::Simplified => "toute voie de réidentification compte, quel que soit l'attaquant",
+        Approach::Simplified => "toute voie de réidentification compte, quel que soit l’attaquant",
         Approach::Contextual => {
             "les réponses sur le destinataire, consignées ci-dessous, écartent certains risques"
         }
@@ -360,7 +360,7 @@ fn verdict_text(a: &Assessment, meta: &FicheMeta) -> String {
             }
         ),
         Verdict::Inconclusive => format!(
-            "Évaluation non concluante pour {to} : des images n'ont pas pu être vérifiées \
+            "Évaluation non concluante pour {to} : des images n’ont pas pu être vérifiées \
              (visages non vérifiés). Le dossier reste traité comme une donnée personnelle. \
              Évaluation du {date}, {approach}."
         ),
@@ -377,7 +377,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         md.push('\n');
     };
 
-    line("# Fiche d'évaluation");
+    line("# Fiche d’évaluation");
     line("");
     line(&format!(
         "Évaluation du {} · Anonymiseur {}",
@@ -415,7 +415,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         String::new()
     };
     line(&format!(
-        "| Taille minimale d'un groupe | {}{below} |",
+        "| Taille minimale d’un groupe | {}{below} |",
         plural(
             usize::try_from(k_min).unwrap_or(usize::MAX),
             "personne",
@@ -423,9 +423,9 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         )
     ));
     line(
-        "| Référentiel | Projet de lignes directrices 02/2026 du CEPD sur l'anonymisation \
+        "| Référentiel | Projet de lignes directrices 02/2026 du CEPD sur l’anonymisation \
          (version 1.0 du 7 juillet 2026, soumise à consultation) : isolement, recoupement, \
-         déduction ; approche simplifiée de la version 2.0 de l'outil |",
+         déduction ; approche simplifiée de la version 2.0 de l’outil |",
     );
     line("");
     if assessment.approach == Approach::Contextual {
@@ -440,7 +440,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
             yes_no(meta.answers.published)
         ));
         line(&format!(
-            "- D'autres documents du même dossier lui seront-ils envoyés ? {}",
+            "- D’autres documents du même dossier lui seront-ils envoyés ? {}",
             yes_no(meta.answers.other_documents)
         ));
         line(&format!(
@@ -484,7 +484,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         line("");
         line(
             "Empreinte SHA-256 de chaque fichier enregistré : elle permet de vérifier plus \
-             tard qu'un fichier est bien celui qui a été évalué.",
+             tard qu’un fichier est bien celui qui a été évalué.",
         );
         line("");
         line("| Fichier | SHA-256 |");
@@ -529,12 +529,12 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
     }
     if t.suppressed_rows > 0 {
         line(&format!(
-            "- Suppression de lignes : {} (indices masqués, lignes retirées de l'évaluation)",
+            "- Suppression de lignes : {} (indices masqués, lignes retirées de l’évaluation)",
             plural(t.suppressed_rows, "ligne", "lignes")
         ));
     }
     if t.masked_regions > 0 {
-        line(&format!("- Zones d'image masquées : {}", t.masked_regions));
+        line(&format!("- Zones d’image masquées : {}", t.masked_regions));
     }
     if masked == 0 && t.generalized.is_empty() && t.suppressed_rows == 0 && t.masked_regions == 0 {
         line("Aucune technique appliquée.");
@@ -609,7 +609,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         }
         line("");
         line(
-            "Les indices visibles sont ce qu'une IA pourrait croiser pour deviner qui est \
+            "Les indices visibles sont ce qu’une IA pourrait croiser pour deviner qui est \
              concerné (§ 82 et 83).",
         );
     }
@@ -626,7 +626,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
         filled(&meta.risks_justification, anonymous)
     ));
     line(
-        "- Hors de portée de l'outil : le recoupement avec des données externes qu'il ne \
+        "- Hors de portée de l’outil : le recoupement avec des données externes qu’il ne \
          connaît pas, et les indices de style (tournures, fautes récurrentes) qui trahissent \
          un auteur.",
     );
@@ -666,7 +666,7 @@ pub fn render_markdown(assessment: &Assessment, meta: &FicheMeta) -> String {
     line("## Responsabilité");
     line("");
     line(
-        "L'outil documente une évaluation prudente, à titre d'aide à la décision ; ses \
+        "L’outil documente une évaluation prudente, à titre d’aide à la décision ; ses \
          estimations donnent un ordre de grandeur. Le responsable de traitement décide et \
          répond de sa décision (RGPD, art. 5, § 2, et art. 24). Conservez cette fiche avec le \
          dossier (§ 41).",
@@ -689,8 +689,8 @@ pub fn reassessment_date(date: &str) -> Option<String> {
 /// Titre de l'événement du rappel.
 pub const REMINDER_TITLE: &str = "Réévaluer le traitement (Anonymiseur)";
 /// Description de l'événement du rappel : aucune donnée du dossier.
-const REMINDER_DESCRIPTION: &str = "Réévaluation conseillée de l'anonymisation (§ 35 du \
-projet de lignes directrices 02/2026 du CEPD). Reprenez la fiche d'évaluation, conservée \
+const REMINDER_DESCRIPTION: &str = "Réévaluation conseillée de l’anonymisation (§ 35 du \
+projet de lignes directrices 02/2026 du CEPD). Reprenez la fiche d’évaluation, conservée \
 avec le dossier.";
 /// Longueur maximale d'une ligne iCalendar, en octets, sans la fin de ligne.
 const ICS_LINE_MAX: usize = 75;
@@ -936,8 +936,8 @@ mod tests {
         // Une ligne pliée reprend par une espace ; dépliée, la description entière.
         let unfolded = ics.replace("\r\n ", "");
         assert!(unfolded.contains(
-            "DESCRIPTION:Réévaluation conseillée de l'anonymisation (§ 35 du projet de lignes \
-directrices 02/2026 du CEPD). Reprenez la fiche d'évaluation\\, conservée avec le dossier.\r\n"
+            "DESCRIPTION:Réévaluation conseillée de l’anonymisation (§ 35 du projet de lignes \
+directrices 02/2026 du CEPD). Reprenez la fiche d’évaluation\\, conservée avec le dossier.\r\n"
         ));
         // Entrées mal formées : rien.
         assert_eq!(
@@ -993,7 +993,7 @@ groupe minimale;Version de l'outil;Empreinte de la fiche (SHA-256)"
             )
         );
         let expected = format!(
-            "2026-12-02;Masquer pour l'IA;Assistant IA grand public;Donnée personnelle \
+            "2026-12-02;Masquer pour l’IA;Assistant IA grand public;Donnée personnelle \
 (3 sujets reconnaissables);2;10;2.2.0;{}",
             "ab".repeat(32)
         );

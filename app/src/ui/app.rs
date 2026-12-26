@@ -13,7 +13,7 @@ mod settings;
 
 pub use about::{
     ABOUT_TITLE, COPY_LINK, KNOWN_LIMITS, LINK_COPIED, LITE_PILL, LITE_PILL_GAP, LITE_PILL_W,
-    LITE_TIP, RELEASES_URL, SEE_RELEASES, edition, version_line,
+    LITE_TIP, RELEASES_URL, SEE_RELEASES, version_line,
 };
 pub use keys::DESTROY_TITLE as KEY_DESTROY_TITLE;
 pub use library::{
@@ -97,7 +97,7 @@ const COPY_PREVIEW_MAX_H: f32 = 420.0;
 const GOAL_CONFIRM_W: f32 = 440.0;
 /// Texte de la confirmation du changement d'objectif après l'enregistrement.
 pub const GOAL_CONFIRM_TEXT: &str =
-    "Changer d'objectif oubliera les fichiers enregistrés à cette étape.";
+    "Changer d’objectif oubliera les fichiers enregistrés à cette étape.";
 /// Lien de l'écran Envoyé, et titre de sa fenêtre.
 pub const COPY_PREVIEW_LINK: &str = "Voir le texte exact qui sera copié";
 pub const COPY_PREVIEW_TITLE: &str = "Texte exact qui sera copié";
@@ -107,7 +107,7 @@ Les fichiers déjà enregistrés et la clé restent sur le disque.";
 /// Fenêtre d'un texte collé qui contient des balises, sans clé ouverte : les
 /// deux choix.
 pub const TAGGED_PASTE_RESTORE: &str = "Ouvrir une clé pour le restaurer";
-pub const TAGGED_PASTE_DOCUMENT: &str = "L'ajouter comme document";
+pub const TAGGED_PASTE_DOCUMENT: &str = "L’ajouter comme document";
 /// Mémoire d'egui : le focus a été donné au bouton qui annule d'une
 /// confirmation, une fois, à son ouverture.
 const CANCEL_FOCUSED: &str = "focus-annuler-confirmation";
@@ -256,20 +256,20 @@ impl RestoredFormat {
 /// bouton, en combien de parties, et le nombre de mots.
 pub fn copy_preview_subtitle(ai: Option<&anon_engine::AiText>) -> String {
     let Some(ai) = ai else {
-        return "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le \
+        return "Lecture seule : c’est ce que « Copier le texte pour l’IA » met dans le \
 presse-papiers."
             .to_owned();
     };
     let words = anon_engine::approx_words(ai.words);
     if ai.is_split() {
         format!(
-            "Lecture seule : c'est ce que « Copier en plusieurs parties » met dans le \
+            "Lecture seule : c’est ce que « Copier en plusieurs parties » met dans le \
 presse-papiers, en {} parties ({words}).",
             ai.parts.len()
         )
     } else {
         format!(
-            "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le \
+            "Lecture seule : c’est ce que « Copier le texte pour l’IA » met dans le \
 presse-papiers ({words})."
         )
     }
@@ -802,12 +802,12 @@ impl AnonApp {
         }
         if report.refused > 0 {
             parts.push(format!(
-                "{} : la raison est indiquée à l'écran",
+                "{} : la raison est indiquée à l’écran",
                 count_label(report.refused, "fichier refusé", "fichiers refusés")
             ));
         }
         if report.map.is_some() && report.added > 0 {
-            parts.push("clé de restauration choisie pour l'étape Réponse".to_owned());
+            parts.push("clé de restauration choisie pour l’étape Réponse".to_owned());
         }
         if parts.is_empty() {
             return;
@@ -970,7 +970,7 @@ impl AnonApp {
                         self.workspace.home();
                         self.toast(
                             ToastKind::Warning,
-                            "Aucun document n'a pu être lu : la raison est indiquée à l'écran.",
+                            "Aucun document n’a pu être lu : la raison est indiquée à l’écran.",
                         );
                     }
                 }
@@ -1249,7 +1249,7 @@ impl AnonApp {
                 .deanonymize
                 .text_result
                 .is_none()
-                .then_some("Collez d'abord la réponse de l'IA."),
+                .then_some("Collez d’abord la réponse de l’IA."),
         }
     }
 
@@ -1303,7 +1303,7 @@ impl AnonApp {
                     }
                 },
                 (Some(_), None) if self.deanonymize.has_key() => format!(
-                    "Quand l'IA a répondu, copiez sa réponse puis revenez ici ({}).",
+                    "Quand l’IA a répondu, copiez sa réponse puis revenez ici ({}).",
                     shortcuts::PASTE.label()
                 ),
                 (Some(_), None) => {
@@ -1314,14 +1314,14 @@ impl AnonApp {
                 let key = self.deanonymize.key_name().unwrap_or_default().to_owned();
                 match (&self.deanonymize.map, &self.deanonymize.text_result) {
                     (MapStatus::Locked { .. }, _) => {
-                        "Saisissez le mot de passe de la clé pour l'ouvrir.".to_owned()
+                        "Saisissez le mot de passe de la clé pour l’ouvrir.".to_owned()
                     }
                     (_, Some((_, r))) => format!(
                         "{} · Clé ouverte : {key}",
                         count_label(r.restored, "valeur restaurée", "valeurs restaurées")
                     ),
                     _ => format!(
-                        "Clé ouverte : {key}. Collez la réponse de l'IA ({}).",
+                        "Clé ouverte : {key}. Collez la réponse de l’IA ({}).",
                         shortcuts::PASTE.label()
                     ),
                 }
@@ -1355,7 +1355,7 @@ impl AnonApp {
                     "valeurs restaurées",
                 )),
                 _ => Some(format!(
-                    "Collez la réponse de l'IA ({}).",
+                    "Collez la réponse de l’IA ({}).",
                     shortcuts::PASTE.label()
                 )),
             },
@@ -1878,7 +1878,7 @@ impl AnonApp {
                     let undo = shortcuts::UNDO.label();
                     self.toast(
                         ToastKind::Success,
-                        format!("Correction appliquée. {undo} l'annule."),
+                        format!("Correction appliquée. {undo} l’annule."),
                     );
                 } else {
                     self.toast(ToastKind::Info, "Cette correction est déjà appliquée.");
@@ -1957,7 +1957,7 @@ impl AnonApp {
     /// Enregistre la réponse restaurée en `.md`, `.docx` ou `.odt`.
     fn save_restored(&mut self, format: RestoredFormat) {
         let Some((text, _)) = self.deanonymize.text_result.clone() else {
-            self.toast(ToastKind::Warning, "Collez d'abord la réponse de l'IA.");
+            self.toast(ToastKind::Warning, "Collez d’abord la réponse de l’IA.");
             return;
         };
         let name = format!("{RESTORED_NAME}.{}", format.extension());
@@ -2007,7 +2007,7 @@ impl AnonApp {
             self.toast(
                 ToastKind::Error,
                 "Suppression impossible : la clé est peut-être ouverte dans une autre \
-                 application. Rien n'a été détruit.",
+                 application. Rien n’a été détruit.",
             );
             return;
         }
@@ -2020,7 +2020,7 @@ impl AnonApp {
         let text = if done.keychain {
             "Clé détruite."
         } else {
-            "Clé détruite. Le mot de passe n'a pas pu être retiré du trousseau."
+            "Clé détruite. Le mot de passe n’a pas pu être retiré du trousseau."
         };
         self.toast(kind, text);
     }
@@ -2125,7 +2125,7 @@ suivante.",
             )
         } else {
             format!(
-                "Texte pour l'IA copié : {}.",
+                "Texte pour l’IA copié : {}.",
                 count_label(ai.documents, "document", "documents")
             )
         };
@@ -2155,7 +2155,7 @@ suivante.",
             r.ai_parts_copied = Some(now);
         }
         let text = if now >= total {
-            format!("Partie {now} sur {total} copiée : c'est la dernière.")
+            format!("Partie {now} sur {total} copiée : c’est la dernière.")
         } else {
             format!("Partie {now} sur {total} copiée.")
         };
@@ -2235,7 +2235,7 @@ suivante.",
             }
             Err(_) => self.toast(
                 ToastKind::Error,
-                "Préparation des exemples impossible : le dossier Documents n'est pas accessible en écriture.",
+                "Préparation des exemples impossible : le dossier Documents n’est pas accessible en écriture.",
             ),
         }
     }
@@ -3025,7 +3025,7 @@ suivante.",
                         .add(
                             PillButton::primary("Changer")
                                 .small()
-                                .accessible_label("Confirmer le changement d'objectif"),
+                                .accessible_label("Confirmer le changement d’objectif"),
                         )
                         .clicked()
                     {
@@ -3034,7 +3034,7 @@ suivante.",
                     let cancel = ui.add(
                         PillButton::secondary("Annuler")
                             .small()
-                            .accessible_label("Garder l'objectif actuel"),
+                            .accessible_label("Garder l’objectif actuel"),
                     );
                     focus_once(ui, &cancel, GOAL_FOCUS);
                     if cancel.clicked() {
@@ -3122,7 +3122,7 @@ suivante.",
                     });
                 let copy = ui
                     .add(PillButton::primary("Copier").icon(Icon::Copy).small())
-                    .on_hover_text("Copier ce texte, comme « Copier le texte pour l'IA »")
+                    .on_hover_text("Copier ce texte, comme « Copier le texte pour l’IA »")
                     .clicked();
                 (close, copy)
             });
@@ -3543,7 +3543,7 @@ fn written_message(report: &service::BatchReport) -> (ToastKind, String) {
     if report.fatal.is_some() {
         return (
             ToastKind::Error,
-            "Aucun fichier écrit : la raison est indiquée à l'écran.".to_owned(),
+            "Aucun fichier écrit : la raison est indiquée à l’écran.".to_owned(),
         );
     }
     let delivered = report.delivered();
@@ -3560,7 +3560,7 @@ fn written_message(report: &service::BatchReport) -> (ToastKind, String) {
         (
             ToastKind::Warning,
             format!(
-                "{} sur {total} : voyez le détail à l'écran.",
+                "{} sur {total} : voyez le détail à l’écran.",
                 count_label(delivered, "fichier prêt", "fichiers prêts")
             ),
         )

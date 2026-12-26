@@ -156,13 +156,13 @@ pub struct HelpGroup {
 /// Titres des quatre groupes du panneau « Raccourcis ».
 pub const GROUP_EVERYWHERE: &str = "Partout";
 pub const GROUP_VERIFY: &str = "Pendant la vérification";
-pub const GROUP_ZOOM: &str = "Taille de l'affichage";
+pub const GROUP_ZOOM: &str = "Taille de l’affichage";
 pub const GROUP_OTHER_APP: &str = "Depuis une autre application";
 
 /// Préférence du panneau F1 : les touches M, V, S et P (WCAG 2.1.4).
-pub const SINGLE_KEY_LABEL: &str = "Raccourcis d'une seule touche";
+pub const SINGLE_KEY_LABEL: &str = "Raccourcis d’une seule touche";
 /// Ce que fait la préférence, en infobulle.
-pub const SINGLE_KEY_HINT: &str = "M, V, S et P n'agissent que dans le document ou dans la file « À décider ». Décochez pour les désactiver, par exemple avec un lecteur d'écran.";
+pub const SINGLE_KEY_HINT: &str = "M, V, S et P n’agissent que dans le document ou dans la file « À décider ». Décochez pour les désactiver, par exemple avec un lecteur d’écran.";
 
 /// Groupes affichés dans le panneau « Raccourcis ».
 pub fn help_groups() -> Vec<HelpGroup> {
@@ -174,7 +174,7 @@ pub fn help_groups() -> Vec<HelpGroup> {
                 (OPEN.label(), "Ajouter des fichiers au dossier de travail"),
                 (
                     PASTE.label(),
-                    "Coller un texte : il devient un document ; une fois les fichiers enregistrés, la réponse de l'IA est collée et restaurée",
+                    "Coller un texte : il devient un document ; une fois les fichiers enregistrés, la réponse de l’IA est collée et restaurée",
                 ),
                 (UNDO.label(), "Annuler la dernière décision"),
                 (
@@ -182,7 +182,7 @@ pub fn help_groups() -> Vec<HelpGroup> {
                     "Rétablir la décision annulée",
                 ),
                 (FIND.label(), "Rechercher dans le document ou le tableau"),
-                (NEXT.label(), "Action principale de l'écran"),
+                (NEXT.label(), "Action principale de l’écran"),
                 (
                     BACK.label(),
                     "Arrêter le traitement en cours, sinon revenir",
@@ -204,7 +204,7 @@ pub fn help_groups() -> Vec<HelpGroup> {
                 ),
                 (
                     "Maj+← →".to_owned(),
-                    "Étendre la sélection d'un mot, pour la masquer partout",
+                    "Étendre la sélection d’un mot, pour la masquer partout",
                 ),
             ],
         },
@@ -213,8 +213,8 @@ pub fn help_groups() -> Vec<HelpGroup> {
             rows: vec![
                 // Une touche par ligne : deux dans la même pastille la
                 // rendaient plus large que la colonne des touches.
-                (ZOOM_IN.label(), "Agrandir toute l'interface, jusqu'à 200 %"),
-                (ZOOM_OUT.label(), "Réduire toute l'interface, jusqu'à 80 %"),
+                (ZOOM_IN.label(), "Agrandir toute l’interface, jusqu’à 200 %"),
+                (ZOOM_OUT.label(), "Réduire toute l’interface, jusqu’à 80 %"),
                 (wheel_label(), "Agrandir ou réduire, par pas de 10 %"),
                 (ZOOM_RESET.label(), "Revenir à la taille normale"),
             ],
@@ -224,11 +224,11 @@ pub fn help_groups() -> Vec<HelpGroup> {
             rows: vec![
                 (
                     super::hotkeys::MASK.label(),
-                    "Masquer le texte copié, depuis n'importe quelle application",
+                    "Masquer le texte copié, depuis n’importe quelle application",
                 ),
                 (
                     super::hotkeys::RESTORE.label(),
-                    "Restaurer le texte copié, depuis n'importe quelle application",
+                    "Restaurer le texte copié, depuis n’importe quelle application",
                 ),
             ],
         },
@@ -380,7 +380,7 @@ mod tests {
             [
                 "Partout",
                 "Pendant la vérification",
-                "Taille de l'affichage",
+                "Taille de l’affichage",
                 "Depuis une autre application"
             ]
         );

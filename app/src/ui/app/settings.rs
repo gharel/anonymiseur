@@ -179,7 +179,7 @@ impl AnonApp {
             Some(dir) if path.exists() => self.platform.open_folder(dir),
             _ => self.toast(
                 ToastKind::Info,
-                "Le registre n'existe pas encore : il sera créé avec la prochaine fiche enregistrée.",
+                "Le registre n’existe pas encore : il sera créé avec la prochaine fiche enregistrée.",
             ),
         }
     }
@@ -213,7 +213,7 @@ impl AnonApp {
             Ok(()) => self.toast(
                 ToastKind::Success,
                 format!(
-                    "Rappel enregistré : {}. Ouvrez-le pour l'ajouter à votre agenda.",
+                    "Rappel enregistré : {}. Ouvrez-le pour l’ajouter à votre agenda.",
                     service::file_name(&path)
                 ),
             ),
@@ -234,7 +234,7 @@ impl AnonApp {
         else {
             self.toast(
                 ToastKind::Warning,
-                "Patientez : l'évaluation du dossier est en cours.",
+                "Patientez : l’évaluation du dossier est en cours.",
             );
             return;
         };
@@ -255,7 +255,7 @@ impl AnonApp {
             .or_else(|| st.out_dir.clone());
         let name = service::fiche_file_name(&service::local_now());
         let request = SaveRequest {
-            title: "Enregistrer la fiche d'évaluation",
+            title: "Enregistrer la fiche d’évaluation",
             start: start.as_deref(),
             name: &name,
             filters: &[("Markdown", &["md"]), ("PDF", &["pdf"])],

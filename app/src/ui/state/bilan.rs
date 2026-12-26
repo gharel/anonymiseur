@@ -253,7 +253,7 @@ pub fn verdict_line(a: &Assessment) -> String {
             "Évaluation non concluante : visages non vérifiés (édition Lite).".to_owned()
         }
         Verdict::Inconclusive => {
-            "Évaluation non concluante : des images n'ont pas pu être vérifiées.".to_owned()
+            "Évaluation non concluante : des images n’ont pas pu être vérifiées.".to_owned()
         }
     }
 }
@@ -314,16 +314,16 @@ retrouver les vraies valeurs dans la réponse{except}."
         (Goal::Mask, false) => {
             return format!(
                 "Vous pouvez envoyer : le masquage protège cet envoi, et la clé de restauration \
-remettra les vraies valeurs dans la réponse{except}. Corriger réduit ce que l'IA peut deviner."
+remettra les vraies valeurs dans la réponse{except}. Corriger réduit ce que l’IA peut deviner."
             );
         }
         (Goal::Anonymize, true) => {
-            "Les fichiers seront nommés « _anonyme ». Enregistrez la fiche d'évaluation avec le \
+            "Les fichiers seront nommés « _anonyme ». Enregistrez la fiche d’évaluation avec le \
 dossier."
         }
         (Goal::Anonymize, false) => {
             "Sans correction, les fichiers seront enregistrés masqués, sans clé, sous le suffixe \
-« _masque_sans_cle » : l'étape Envoyer vous demandera de confirmer."
+« _masque_sans_cle » : l’étape Envoyer vous demandera de confirmer."
         }
     }
     .to_owned()
@@ -333,8 +333,8 @@ dossier."
 /// dans [`criterion_hint`]).
 pub fn criterion_question(c: Criterion) -> &'static str {
     match c {
-        Criterion::Isolation => "Reconnaître quelqu'un",
-        Criterion::Linkage => "Relier à d'autres fichiers",
+        Criterion::Isolation => "Reconnaître quelqu’un",
+        Criterion::Linkage => "Relier à d’autres fichiers",
         Criterion::Inference => "Deviner une information",
     }
 }
@@ -342,7 +342,7 @@ pub fn criterion_question(c: Criterion) -> &'static str {
 /// Infobulle d'un critère : le terme et la source du CEPD.
 pub fn criterion_hint(c: Criterion) -> String {
     let term = match c {
-        Criterion::Isolation => "d'isolement",
+        Criterion::Isolation => "d’isolement",
         Criterion::Linkage => "de recoupement",
         Criterion::Inference => "de déduction",
     };
@@ -368,9 +368,9 @@ pub fn criterion_line(a: &Assessment, c: Criterion) -> String {
             if total == 0 {
                 "Aucune personne à évaluer".to_owned()
             } else if ko == 0 && total == 1 {
-                "La personne n'est pas reconnaissable".to_owned()
+                "La personne n’est pas reconnaissable".to_owned()
             } else if ko == 0 {
-                format!("Aucune des {total} personnes n'est reconnaissable")
+                format!("Aucune des {total} personnes n’est reconnaissable")
             } else if plural {
                 format!("{ko} personnes sur {total} restent reconnaissables")
             } else {
@@ -472,15 +472,15 @@ fn small_group_line(table: bool, estimates: &[u64], k_min: u32) -> String {
     if table {
         return match estimates {
             [_, _, ..] => format!(
-                "Ces {n} lignes ont une combinaison d'indices trop rare : il en faut au moins \
+                "Ces {n} lignes ont une combinaison d’indices trop rare : il en faut au moins \
 {k_min} pareilles."
             ),
             _ if n == 1 => format!(
-                "1 ligne seule avec cette combinaison d'indices ; il en faut au moins {k_min} \
+                "1 ligne seule avec cette combinaison d’indices ; il en faut au moins {k_min} \
 pareilles."
             ),
             _ => format!(
-                "Seulement {n} lignes partagent cette combinaison d'indices ; il en faut au moins \
+                "Seulement {n} lignes partagent cette combinaison d’indices ; il en faut au moins \
 {k_min} pareilles."
             ),
         };
@@ -491,12 +491,12 @@ pareilles."
     if n == 1 {
         format!(
             "Environ 1 personne correspond à ces indices ; il en faut au moins {k_min} pour \
-qu'elle ne soit pas reconnaissable."
+qu’elle ne soit pas reconnaissable."
         )
     } else {
         format!(
             "Environ {n} personnes correspondent à ces indices ; il en faut au moins {k_min} \
-pour qu'elles ne soient pas reconnaissables."
+pour qu’elles ne soient pas reconnaissables."
         )
     }
 }
@@ -668,8 +668,8 @@ pub fn fix_note(st: &AnonymizeState, fix: &Fix, goal: Goal) -> Option<String> {
     };
     let consequence = match (goal, count) {
         (Goal::Anonymize, _) => None,
-        (Goal::Mask, 1) => Some("Cette valeur ne reviendra pas dans la réponse de l'IA."),
-        (Goal::Mask, _) => Some("Ces valeurs ne reviendront pas dans la réponse de l'IA."),
+        (Goal::Mask, 1) => Some("Cette valeur ne reviendra pas dans la réponse de l’IA."),
+        (Goal::Mask, _) => Some("Ces valeurs ne reviendront pas dans la réponse de l’IA."),
     };
     let parts: Vec<&str> = example.as_deref().into_iter().chain(consequence).collect();
     (!parts.is_empty()).then(|| parts.join(" "))
@@ -1228,7 +1228,7 @@ pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
             (_, 0) => (String::new(), ""),
             (true, 1) => (format!("La colonne {}", and_list(&items)), "permet"),
             (true, _) => (format!("Les colonnes {}", and_list(&items)), "permettent"),
-            (false, 1) => (format!("L'indice {}", and_list(&items)), "permet"),
+            (false, 1) => (format!("L’indice {}", and_list(&items)), "permet"),
             (false, _) => (format!("Les indices {}", and_list(&items)), "permettent"),
         };
         let targets = guessed_targets(assessed, &s.subject);
@@ -1255,7 +1255,7 @@ pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
                     }
                     (false, true) => {
                         let whom = if n == 1 {
-                            "la personne d'une ligne".to_owned()
+                            "la personne d’une ligne".to_owned()
                         } else {
                             format!("les personnes de {rows}")
                         };
@@ -1295,10 +1295,10 @@ pub fn guesses(st: &AnonymizeState, assessed: &Assessed) -> Vec<String> {
 pub fn skip_consequence(a: &Assessment) -> Option<String> {
     match a.verdict {
         Verdict::Reidentifiable { subjects: 1 } => {
-            Some("La personne restera reconnaissable pour l'IA.".to_owned())
+            Some("La personne restera reconnaissable pour l’IA.".to_owned())
         }
         Verdict::Reidentifiable { subjects } => Some(format!(
-            "Les {subjects} personnes resteront reconnaissables pour l'IA."
+            "Les {subjects} personnes resteront reconnaissables pour l’IA."
         )),
         _ => None,
     }
@@ -1317,7 +1317,7 @@ pub fn answer_label(v: Option<bool>) -> &'static str {
 pub const QUESTIONS: [&str; 3] = [
     "Le destinataire connaît-il les personnes ?",
     "Le document sera-t-il publié ?",
-    "D'autres documents du même dossier lui seront-ils envoyés ?",
+    "D’autres documents du même dossier lui seront-ils envoyés ?",
 ];
 
 /// Réponse à la question `i` de [`QUESTIONS`].
@@ -1338,8 +1338,8 @@ pub fn approach_line(answers: &ContextAnswers) -> &'static str {
 destinataire."
         }
         anon_core::Approach::Contextual => {
-            "Vos réponses sont reportées dans la fiche d'évaluation avec leur justification. \
-L'évaluation reste prudente : toute voie de réidentification compte."
+            "Vos réponses sont reportées dans la fiche d’évaluation avec leur justification. \
+L’évaluation reste prudente : toute voie de réidentification compte."
         }
     }
 }
@@ -1534,7 +1534,7 @@ mod tests {
         a.subjects = vec![report([true; 3]); 7];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "Aucune des 7 personnes n'est reconnaissable"
+            "Aucune des 7 personnes n’est reconnaissable"
         );
         assert_eq!(
             criterion_line(&a, Criterion::Inference),
@@ -1544,7 +1544,7 @@ reconnaissable"
         a.subjects = vec![report([true; 3])];
         assert_eq!(
             criterion_line(&a, Criterion::Isolation),
-            "La personne n'est pas reconnaissable"
+            "La personne n’est pas reconnaissable"
         );
         // Échecs au pluriel, sur 12 personnes.
         let mut failing = vec![report([false, false, false]); 3];
@@ -1577,10 +1577,10 @@ reconnaissable"
     #[test]
     fn criteria_speak_the_users_words_and_keep_the_cepd_term_in_the_hint() {
         let words = [
-            (Criterion::Isolation, "Reconnaître quelqu'un", "isolement"),
+            (Criterion::Isolation, "Reconnaître quelqu’un", "isolement"),
             (
                 Criterion::Linkage,
-                "Relier à d'autres fichiers",
+                "Relier à d’autres fichiers",
                 "recoupement",
             ),
             (Criterion::Inference, "Deviner une information", "déduction"),
@@ -1657,7 +1657,7 @@ reconnaissable"
         assert_eq!(
             v.reasons,
             [
-                "Ces 6 lignes ont une combinaison d'indices trop rare : il en faut au moins 5 \
+                "Ces 6 lignes ont une combinaison d’indices trop rare : il en faut au moins 5 \
 pareilles."
             ]
         );
@@ -1679,7 +1679,7 @@ pareilles."
         assert_eq!(v.label, "patients.xlsx · Patients (1 ligne)");
         assert_eq!(
             v.reasons,
-            ["1 ligne seule avec cette combinaison d'indices ; il en faut au moins 5 pareilles."]
+            ["1 ligne seule avec cette combinaison d’indices ; il en faut au moins 5 pareilles."]
         );
         assessed.assessment.failures = vec![small(0, 3, vec![Fix::Mask { value_id: 9 }])];
         assessed.assessment.subjects = vec![table_report(0, 3)];
@@ -1688,7 +1688,7 @@ pareilles."
         assert_eq!(
             v.reasons,
             [
-                "Seulement 3 lignes partagent cette combinaison d'indices ; il en faut au moins \
+                "Seulement 3 lignes partagent cette combinaison d’indices ; il en faut au moins \
 5 pareilles."
             ]
         );
@@ -1740,12 +1740,12 @@ pareilles."
         assert_eq!(
             reason(2),
             "Environ 2 personnes correspondent à ces indices ; il en faut au moins 5 pour \
-qu'elles ne soient pas reconnaissables."
+qu’elles ne soient pas reconnaissables."
         );
         assert_eq!(
             reason(1),
             "Environ 1 personne correspond à ces indices ; il en faut au moins 5 pour \
-qu'elle ne soit pas reconnaissable."
+qu’elle ne soit pas reconnaissable."
         );
     }
 
@@ -1808,12 +1808,12 @@ qu'elle ne soit pas reconnaissable."
         let three = assessment(Verdict::Reidentifiable { subjects: 3 }, Vec::new());
         assert_eq!(
             skip_consequence(&three).as_deref(),
-            Some("Les 3 personnes resteront reconnaissables pour l'IA.")
+            Some("Les 3 personnes resteront reconnaissables pour l’IA.")
         );
         let one = assessment(Verdict::Reidentifiable { subjects: 1 }, Vec::new());
         assert_eq!(
             skip_consequence(&one).as_deref(),
-            Some("La personne restera reconnaissable pour l'IA.")
+            Some("La personne restera reconnaissable pour l’IA.")
         );
         assert_eq!(
             skip_consequence(&assessment(Verdict::Anonymous, Vec::new())),
@@ -1973,7 +1973,7 @@ qu'elle ne soit pas reconnaissable."
             Some(
                 format!(
                     "Exemple : « {} » devient « la province Sud ». Ces valeurs ne reviendront \
-                     pas dans la réponse de l'IA.",
+                     pas dans la réponse de l’IA.",
                     value(place)
                 )
                 .as_str()
@@ -1994,7 +1994,7 @@ qu'elle ne soit pas reconnaissable."
         };
         assert_eq!(
             fix_note(&s, &one, Goal::Mask).as_deref(),
-            Some("Cette valeur ne reviendra pas dans la réponse de l'IA.")
+            Some("Cette valeur ne reviendra pas dans la réponse de l’IA.")
         );
         assert_eq!(fix_note(&s, &one, Goal::Anonymize), None);
         assert_eq!(fix_note(&s, &Fix::Mask { value_id: age }, Goal::Mask), None);

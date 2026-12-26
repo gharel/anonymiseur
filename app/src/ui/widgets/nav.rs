@@ -131,7 +131,7 @@ impl<'a> StepBar<'a> {
                 }
                 let tip = match s.blocked {
                     Some(why) => why.to_owned(),
-                    None => format!("Aller à l'étape {}", s.label),
+                    None => format!("Aller à l’étape {}", s.label),
                 };
                 let response = if enabled {
                     response.on_hover_cursor(egui::CursorIcon::PointingHand)

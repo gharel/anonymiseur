@@ -190,7 +190,7 @@ impl EntityKind {
             EntityKind::Fonction => "Fonction",
             EntityKind::Montant => "Montant",
             EntityKind::Matricule => "Matricule",
-            EntityKind::Plaque => "Plaque d'immatriculation",
+            EntityKind::Plaque => "Plaque d’immatriculation",
             EntityKind::Identifiant => "Identifiant",
             EntityKind::Autre => "Autre",
             EntityKind::Sante => "Santé",

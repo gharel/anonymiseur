@@ -72,8 +72,8 @@ impl AddReport {
     pub fn outputs_message(&self) -> Option<String> {
         match self.outputs {
             0 => None,
-            1 => Some("1 fichier déjà masqué ignoré : un fichier produit par l'outil n'est pas traité une seconde fois.".to_owned()),
-            n => Some(format!("{n} fichiers déjà masqués ignorés : les fichiers produits par l'outil ne sont pas traités une seconde fois.")),
+            1 => Some("1 fichier déjà masqué ignoré : un fichier produit par l’outil n’est pas traité une seconde fois.".to_owned()),
+            n => Some(format!("{n} fichiers déjà masqués ignorés : les fichiers produits par l’outil ne sont pas traités une seconde fois.")),
         }
     }
 }
@@ -242,7 +242,7 @@ impl PasswordIssue {
 }
 
 /// Ce qui bloque l'envoi quand la phrase de passe doit être notée.
-pub const NOTE_PASSPHRASE: &str = "Cochez « J'ai noté la phrase de passe » pour continuer.";
+pub const NOTE_PASSPHRASE: &str = "Cochez « J’ai noté la phrase de passe » pour continuer.";
 
 /// Niveau minimal accepté pour chiffrer la clé.
 pub fn is_acceptable(s: PasswordStrength) -> bool {
@@ -444,7 +444,7 @@ impl ProtectState {
                 if self.existing_path.is_none() {
                     Some("Choisissez la clé à reprendre.")
                 } else if self.existing.is_none() {
-                    Some("Ouvrez d'abord la clé à reprendre.")
+                    Some("Ouvrez d’abord la clé à reprendre.")
                 } else {
                     None
                 }
@@ -513,10 +513,10 @@ impl StepError {
 /// Raison : aucun dossier pour la clé de restauration.
 pub const NO_KEY_DIR: &str = "Choisissez le dossier de la clé de restauration.";
 /// Raison : l'évaluation n'est pas encore à jour (« Anonymiser définitivement »).
-pub const ASSESSING: &str = "Patientez : l'évaluation du dossier est en cours.";
+pub const ASSESSING: &str = "Patientez : l’évaluation du dossier est en cours.";
 /// Raison : envoi sans conclusion d'anonymat, à confirmer.
 pub const CONFIRM_NEEDED: &str =
-    "Confirmez l'envoi : l'évaluation ne conclut pas à l'anonymat du dossier.";
+    "Confirmez l’envoi : l’évaluation ne conclut pas à l’anonymat du dossier.";
 
 /// Documents à lire et à analyser : fichiers sur le disque et textes collés.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -2311,7 +2311,7 @@ pub(super) mod tests {
         );
         assert_eq!(r.added, 1);
         assert_eq!(r.outputs, 3, "la clé est comptée à part");
-        assert_eq!(r.refused, 0, "une sortie n'est pas un refus");
+        assert_eq!(r.refused, 0, "une sortie n’est pas un refus");
         assert!(s.rejected.is_empty());
         assert_eq!(s.files.len(), 1);
         assert_eq!(s.files[0].name, "contrat.docx");
@@ -2480,7 +2480,7 @@ pub(super) mod tests {
                 toggled,
             ]
         );
-        assert_eq!(s.decisions(), original, "état d'origine retrouvé");
+        assert_eq!(s.decisions(), original, "état d’origine retrouvé");
         assert!(s.candidate(added).is_none());
         assert!(!s.never.contains(&value));
         assert!(s.masks.is_empty());
@@ -2523,7 +2523,7 @@ pub(super) mod tests {
         s.report = Some(BatchReport::default());
         let first = s.visible()[0];
         s.toggle(first, &session);
-        assert!(s.report.is_none(), "l'envoi est à refaire");
+        assert!(s.report.is_none(), "l’envoi est à refaire");
     }
 
     #[test]
@@ -2533,7 +2533,7 @@ pub(super) mod tests {
         s.toggle(first, &session);
         assert!(s.can_undo());
         let job = s.begin_analysis().unwrap();
-        assert!(!s.can_undo(), "pas d'annulation pendant l'analyse");
+        assert!(!s.can_undo(), "pas d’annulation pendant l’analyse");
         let input = InputFile::new("lettre.txt", LETTRE.as_bytes().to_vec());
         let a = Engine::standard().analyze(
             std::slice::from_ref(&input),
@@ -2661,7 +2661,7 @@ pub(super) mod tests {
         assert_eq!(s.add_always(), Err(ManualTermError::Empty));
         s.always_term = "  Nautilus ".into();
         s.always_kind = EntityKind::Societe;
-        assert_eq!(s.add_always(), Ok(None), "pas d'analyse à relancer");
+        assert_eq!(s.add_always(), Ok(None), "pas d’analyse à relancer");
         assert!(s.always_term.is_empty());
         s.always_term = "nautilus".into();
         assert_eq!(s.add_always(), Err(ManualTermError::AlreadyListed));
@@ -2798,7 +2798,7 @@ pub(super) mod tests {
             .collect();
         assert!(
             occ.windows(2).all(|w| w[0] >= w[1]),
-            "plus fréquentes d'abord"
+            "plus fréquentes d’abord"
         );
 
         // Le résumé de la barre d'action : à vérifier, puis masquées ; jamais
@@ -2848,7 +2848,7 @@ pub(super) mod tests {
     fn states_are_exclusive_and_add_up() {
         let (s, _, [pending, masked, kept]) = in_three_states();
         let of = |id: usize| s.candidate(id).map(|c| s.row_state(c));
-        assert_eq!(of(pending), Some(RowState::Pending), "à décider d'abord");
+        assert_eq!(of(pending), Some(RowState::Pending), "à décider d’abord");
         assert_eq!(of(masked), Some(RowState::Masked));
         assert_eq!(of(kept), Some(RowState::Kept));
         let n = s.state_counts();
@@ -2971,7 +2971,7 @@ pub(super) mod tests {
         let (mut s, _, _) = in_three_states();
         s.focus_value = Some(2);
         s.set_state_filter(StateFilter::All);
-        assert_eq!(s.focus_value, Some(2), "rien n'a changé");
+        assert_eq!(s.focus_value, Some(2), "rien n’a changé");
         s.set_state_filter(StateFilter::Masked);
         assert_eq!(s.focus_value, None);
     }
@@ -3123,7 +3123,7 @@ pub(super) mod tests {
         let (mut s, _, [a, _, c]) = three_pending();
         s.family_filter = vec![EntityKind::Personne.family()];
         s.show_row(a);
-        assert_eq!(s.family_filter.len(), 1, "affichée : rien n'est levé");
+        assert_eq!(s.family_filter.len(), 1, "affichée : rien n’est levé");
         assert_eq!((s.focus_value, s.jump), (Some(a), true));
         s.show_row(c);
         assert!(s.family_filter.is_empty(), "le filtre la cachait");
@@ -3153,7 +3153,7 @@ pub(super) mod tests {
         p.mode = ProtectMode::ExistingTable;
         assert_eq!(p.blocker(), Some("Choisissez la clé à reprendre."));
         p.existing_path = Some("t.anonmap".into());
-        assert_eq!(p.blocker(), Some("Ouvrez d'abord la clé à reprendre."));
+        assert_eq!(p.blocker(), Some("Ouvrez d’abord la clé à reprendre."));
         p.mode = ProtectMode::Irreversible;
         assert_eq!(p.blocker(), None);
         let (mut r, session) = reviewed();
@@ -3219,7 +3219,7 @@ pub(super) mod tests {
             .unwrap();
         let revision = s.revision;
         assert!(s.apply_fix(engine(), &fix, &session));
-        assert_ne!(s.revision, revision, "l'évaluation est à refaire");
+        assert_ne!(s.revision, revision, "l’évaluation est à refaire");
         assert!(s.assessment(&settings).is_none());
         assert!(s.candidate(person).is_some_and(|c| c.selected));
         assert!(s.decided.contains(&person), "la valeur quitte la file");
@@ -3257,7 +3257,7 @@ pub(super) mod tests {
         let before = s.analysis.as_ref().map(|a| a.candidates.clone());
         let job = s.begin_fix_all(settings).unwrap();
         assert_eq!(s.busy, Some(Busy::Fixing));
-        assert!(!s.can_undo(), "pas d'annulation pendant les corrections");
+        assert!(!s.can_undo(), "pas d’annulation pendant les corrections");
         assert_eq!(s.begin_fix_all(settings).err(), Some(StepError::Busy));
         let mut fixed = job.analysis;
         let (token, result) =
@@ -3266,7 +3266,7 @@ pub(super) mod tests {
         assert!(s.busy.is_none());
         assert!(
             s.assessment(&settings).is_some(),
-            "l'évaluation du résultat est gardée"
+            "l’évaluation du résultat est gardée"
         );
         let after = s.analysis.as_ref().map(|a| a.candidates.clone());
         assert_ne!(after, before);
@@ -3489,7 +3489,7 @@ pub(super) mod tests {
         assert_eq!(p.blocker(), Some(NOTE_PASSPHRASE));
         assert_eq!(
             NOTE_PASSPHRASE,
-            "Cochez « J'ai noté la phrase de passe » pour continuer."
+            "Cochez « J’ai noté la phrase de passe » pour continuer."
         );
         assert!(!p.can_proceed());
         p.noted = true;

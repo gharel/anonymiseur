@@ -4,6 +4,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [sé
 
 ## Non publié
 
+## [2.6.1] - 2026-12-27
+
+### Corrigé
+- **Étape Envoyer, une fois les documents enregistrés** : la consigne du haut dit « Joignez les fichiers ou collez le texte dans votre IA » au lieu de redemander d'enregistrer.
+- **« Édition complète »** : la mention disparaît de « À propos d'Anonymiseur » et du site, une seule édition étant publiée.
+- **Apostrophes** : l'interface, les messages, la fiche d'évaluation et le site utilisent partout l'apostrophe typographique (’). La phrase à joindre pour l'IA et l'en-tête du registre des traitements ne changent pas.
+- **Site** : lien « Les outils » vers la page commune, page « introuvable » en français, pastille « Recommandé pour votre ordinateur » mieux dessinée sur téléphone.
+
 ### Dépendances
 - **Interface** : `egui`, `eframe`, `egui_extras` et `egui_kittest` passent ensemble en 0.38.1. Seul effet visible : la flèche « → » descend d'environ un pixel (8 captures de référence refaites).
 - **Fichiers Word, Excel et PowerPoint** : `quick-xml` 0.43.0, sans changement visible. `zip` 9.10.0, `cc` 1.15.0 et l'action GitHub `install-action` 2.91.6.

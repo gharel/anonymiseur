@@ -547,7 +547,7 @@ impl Engine {
                                 warnings.push(Warning::new(
                                     WarningCode::LowOcrConfidence,
                                     m.name.clone(),
-                                    "Lecture de l'image incertaine : vérifiez-la à l'œil.",
+                                    "Lecture de l’image incertaine : vérifiez-la à l’œil.",
                                 ));
                             }
                             images.push(ImageData {
@@ -562,7 +562,7 @@ impl Engine {
                             warnings.push(Warning::new(
                                 WarningCode::ImageNotProcessed,
                                 m.name.clone(),
-                                "Image illisible par l'OCR, non analysée.",
+                                "Image illisible par l’OCR, non analysée.",
                             ));
                             unread_media.push(UnreadMedia {
                                 name: m.name.clone(),
@@ -1093,7 +1093,7 @@ impl Engine {
                     Err(_) => warnings.push(Warning::new(
                         WarningCode::ImageNotProcessed,
                         media.name.clone(),
-                        "Image non vérifiée après masquage : vérifiez-la à l'œil.",
+                        "Image non vérifiée après masquage : vérifiez-la à l’œil.",
                     )),
                 }
             }
@@ -1114,7 +1114,7 @@ impl Engine {
                     WarningCode::ImageNotRestorable,
                     file.extension(),
                     format!(
-                        "{} image(s) masquée(s) ne pourront pas être remises à la restauration dans ce format : conservez le fichier d'origine.",
+                        "{} image(s) masquée(s) ne pourront pas être remises à la restauration dans ce format : conservez le fichier d’origine.",
                         lost.len()
                     ),
                 ));
@@ -1329,7 +1329,7 @@ impl Engine {
 }
 
 /// Emplacement signalé pour une valeur restée dans le texte pour l'IA.
-const TEXT_FOR_AI_PART: &str = "texte pour l'IA";
+const TEXT_FOR_AI_PART: &str = "texte pour l’IA";
 
 /// Textes d'un tableur gardés après ses tableaux dans le texte pour l'IA :
 /// tout ce qui n'est ni une cellule, ni une formule, ni une métadonnée, ni un

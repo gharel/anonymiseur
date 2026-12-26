@@ -82,12 +82,12 @@ pub struct FolderFacts {
 
 /// Raison pour laquelle une étape n'est pas accessible.
 pub const BUSY: &str = "Patientez : un traitement est en cours.";
-pub const NO_DOCUMENT: &str = "Ajoutez d'abord des documents au dossier.";
+pub const NO_DOCUMENT: &str = "Ajoutez d’abord des documents au dossier.";
 pub const NOTHING_SELECTED: &str = "Cochez au moins une valeur à masquer.";
 pub const NO_KEY_ANONYMIZE: &str =
-    "Aucune clé avec l'objectif « Anonymiser définitivement » : aucune réponse à restaurer.";
+    "Aucune clé avec l’objectif « Anonymiser définitivement » : aucune réponse à restaurer.";
 pub const NO_KEY_YET: &str =
-    "Enregistrez d'abord les documents à l'étape Envoyer : la clé de restauration y est créée.";
+    "Enregistrez d’abord les documents à l’étape Envoyer : la clé de restauration y est créée.";
 
 /// Ce qui empêche d'aller à `step`, en une phrase ; `None` si l'étape est accessible.
 pub fn blocker(step: Step, goal: Goal, f: &FolderFacts) -> Option<&'static str> {
@@ -247,10 +247,10 @@ pub fn recipient_summary(r: Recipient) -> &'static str {
 pub fn goal_summary(goal: Goal) -> &'static str {
     match goal {
         Goal::Mask => {
-            "Vous récupérez la réponse de l'IA avec les vraies valeurs, grâce à une clé de restauration."
+            "Vous récupérez la réponse de l’IA avec les vraies valeurs, grâce à une clé de restauration."
         }
         Goal::Anonymize => {
-            "Pour publier ou partager un document. La réponse d'une IA conservera les balises : les vrais noms ne reviendront pas."
+            "Pour publier ou partager un document. La réponse d’une IA conservera les balises : les vrais noms ne reviendront pas."
         }
     }
 }

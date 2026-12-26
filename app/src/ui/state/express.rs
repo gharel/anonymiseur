@@ -42,13 +42,13 @@ pub const EMPTY: &str = "Presse-papiers vide ou sans texte";
 pub const CLIPBOARD_BUSY: &str = "Presse-papiers occupé par une autre application : réessayez";
 /// Texte au-delà de [`MAX_TEXT_BYTES`].
 pub const TOO_LONG: &str =
-    "Texte copié trop long pour le presse-papiers express : collez-le dans l'application";
+    "Texte copié trop long pour le presse-papiers express : collez-le dans l’application";
 /// Moteur pas encore chargé (première seconde).
 pub const ENGINE_LOADING: &str = "Moteur en cours de chargement : réessayez dans un instant";
 /// Traitement en cours dans le dossier (analyse, écriture…).
-pub const APP_BUSY: &str = "Traitement en cours dans l'application : réessayez ensuite";
+pub const APP_BUSY: &str = "Traitement en cours dans l’application : réessayez ensuite";
 /// Clé choisie mais pas encore ouverte.
-pub const KEY_LOCKED: &str = "Ouvrez d'abord la clé dans l'application : presse-papiers inchangé";
+pub const KEY_LOCKED: &str = "Ouvrez d’abord la clé dans l’application : presse-papiers inchangé";
 /// Vérification finale en échec.
 pub const LEAK: &str = "Vérification finale en échec : presse-papiers inchangé";
 /// Écriture du presse-papiers refusée par le système.
@@ -386,7 +386,7 @@ pub fn restored_notice(restored: usize, unknown: &[String]) -> String {
 /// « Aucune clé ouverte » : comment en avoir une.
 pub fn no_key_notice(mask_shortcut: &str) -> String {
     format!(
-        "Aucune clé ouverte : masquez d'abord un texte ({mask_shortcut}), presse-papiers inchangé"
+        "Aucune clé ouverte : masquez d’abord un texte ({mask_shortcut}), presse-papiers inchangé"
     )
 }
 
@@ -708,7 +708,7 @@ mod tests {
         let text = "Contact : claire.martin@example.com, 06 12 34 56 78.";
         let p = prepare(engine(), request(text, Session::new(), &[]));
         let m = finish(engine(), &p).unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!(m.session.goal, Goal::Mask, "objectif « Masquer pour l'IA »");
+        assert_eq!(m.session.goal, Goal::Mask, "objectif « Masquer pour l’IA »");
         assert_eq!(m.values, 2);
         assert!(!m.text.contains("example.com"));
         assert_eq!(restore(engine(), &m.text, &m.session).text, text);

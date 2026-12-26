@@ -112,7 +112,7 @@ impl AnonApp {
             self.toast(
                 ToastKind::Error,
                 "Suppression impossible : la clé est peut-être ouverte dans une autre \
-                 application. Rien n'a été détruit.",
+                 application. Rien n’a été détruit.",
             );
             return;
         }
@@ -130,7 +130,7 @@ impl AnonApp {
         } else {
             self.toast(
                 ToastKind::Warning,
-                "Clé détruite. Le mot de passe n'a pas pu être retiré du trousseau.",
+                "Clé détruite. Le mot de passe n’a pas pu être retiré du trousseau.",
             );
         }
     }
@@ -230,7 +230,7 @@ impl AnonApp {
                     None => {
                         muted(
                             ui,
-                            "Dossier des clés inconnu : choisissez-le à l'étape Envoyer.",
+                            "Dossier des clés inconnu : choisissez-le à l’étape Envoyer.",
                         );
                     }
                 }
@@ -289,7 +289,7 @@ impl AnonApp {
                                                         "Ouvrir la clé {name}"
                                                     )),
                                             )
-                                            .on_hover_text("Ouvre la clé à l'étape Réponse")
+                                            .on_hover_text("Ouvre la clé à l’étape Réponse")
                                             .clicked()
                                         {
                                             act = Some(Act::Open(row.file.path.clone()));
@@ -335,8 +335,8 @@ impl AnonApp {
                 } else {
                     caption(
                         ui,
-                        "L'échéance d'une clé retenue sur cet ordinateur est lue en l'ouvrant ; \
-les autres la gardent secrète jusqu'à ce que vous les ouvriez.",
+                        "L’échéance d’une clé retenue sur cet ordinateur est lue en l’ouvrant ; \
+les autres la gardent secrète jusqu’à ce que vous les ouvriez.",
                     );
                 }
             });

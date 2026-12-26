@@ -216,7 +216,7 @@ pub fn read_documents(job: &AnalyzeJob) -> (Vec<InputFile>, Vec<Rejected>) {
 pub fn vault_message(e: &anon_vault::VaultError) -> String {
     match e {
         anon_vault::VaultError::NotAVault => {
-            "Ce fichier n'est pas une clé de restauration Anonymiseur.".to_owned()
+            "Ce fichier n’est pas une clé de restauration Anonymiseur.".to_owned()
         }
         other => other.to_string(),
     }
@@ -824,7 +824,7 @@ pub fn anonymize_batch_tracked(
     let out_dir = plan.out_dir.as_path();
     if std::fs::create_dir_all(out_dir).is_err() {
         report.fatal = Some(
-            "Impossible de créer le dossier de sortie : aucun fichier n'a été écrit. Choisissez \
+            "Impossible de créer le dossier de sortie : aucun fichier n’a été écrit. Choisissez \
              un autre dossier de sortie."
                 .to_owned(),
         );
@@ -841,7 +841,7 @@ pub fn anonymize_batch_tracked(
             Ok(b) => b,
             Err(e) => {
                 report.fatal = Some(format!(
-                    "Clé de restauration non chiffrée ({e}) : aucun fichier n'a été écrit."
+                    "Clé de restauration non chiffrée ({e}) : aucun fichier n’a été écrit."
                 ));
                 mark_unwritten(&mut report, &ready);
                 return report;
@@ -853,8 +853,8 @@ pub fn anonymize_batch_tracked(
             Ok(p) => report.map_path = Some(p),
             Err(_) => {
                 report.fatal = Some(
-                    "Impossible d'écrire la clé de restauration dans son dossier : aucun \
-                     fichier n'a été écrit. Choisissez un autre dossier pour la clé."
+                    "Impossible d’écrire la clé de restauration dans son dossier : aucun \
+                     fichier n’a été écrit. Choisissez un autre dossier pour la clé."
                         .to_owned(),
                 );
                 mark_unwritten(&mut report, &ready);
@@ -895,7 +895,7 @@ pub fn anonymize_batch_tracked(
 fn mark_unwritten(report: &mut BatchReport, ready: &[(usize, Anonymized)]) {
     for (slot, _) in ready {
         if let Some(f) = report.files.get_mut(*slot) {
-            f.outcome = Outcome::Failed("Non écrit : la clé n'a pas pu être créée.".to_owned());
+            f.outcome = Outcome::Failed("Non écrit : la clé n’a pas pu être créée.".to_owned());
         }
     }
 }
@@ -1380,7 +1380,7 @@ mod tests {
 
     #[test]
     fn fiche_and_response_in_the_chosen_format() {
-        let md = "# Fiche d'évaluation\n\nAucun échec.\n";
+        let md = "# Fiche d’évaluation\n\nAucun échec.\n";
         assert_eq!(
             fiche_bytes(md, Path::new("fiche.md")),
             Ok(md.as_bytes().to_vec())

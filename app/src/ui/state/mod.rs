@@ -58,8 +58,8 @@ pub fn drop_hint(
             "Déposez pour restaurer {}",
             count_label(
                 others,
-                "fichier renvoyé par l'IA",
-                "fichiers renvoyés par l'IA"
+                "fichier renvoyé par l’IA",
+                "fichiers renvoyés par l’IA"
             )
         );
     }
@@ -118,7 +118,7 @@ mod tests {
         );
         assert_eq!(
             drop_hint(Screen::Folder, Step::Response, false, &docs, 3),
-            "Déposez pour restaurer 3 fichiers renvoyés par l'IA"
+            "Déposez pour restaurer 3 fichiers renvoyés par l’IA"
         );
         assert!(drop_hint(Screen::Home, Step::Verify, true, &docs, 3).starts_with("Patientez"));
     }

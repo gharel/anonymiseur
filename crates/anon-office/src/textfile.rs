@@ -111,7 +111,7 @@ pub(crate) fn encode(s: &str, enc: Encoding) -> Result<Vec<u8>, FormatError> {
                     v.push(0x80 + i as u8);
                 } else {
                     return Err(FormatError::Other(
-                        "caractère non représentable dans l'encodage du fichier".into(),
+                        "caractère non représentable dans l’encodage du fichier".into(),
                     ));
                 }
             }

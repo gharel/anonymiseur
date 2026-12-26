@@ -21,7 +21,7 @@ pub const ORG_FILE_NAME: &str = "anonymiseur-organisation.json";
 /// Mention qui accompagne une valeur imposée.
 pub const FIXED_BY_ORG: &str = "Fixé par votre organisation";
 /// Notification d'un fichier ignoré.
-pub const ORG_INVALID: &str = "Les réglages de votre organisation n'ont pas pu être lus : ils \
+pub const ORG_INVALID: &str = "Les réglages de votre organisation n’ont pas pu être lus : ils \
 sont ignorés. Prévenez la personne qui gère Anonymiseur dans votre organisation.";
 /// Tailles de groupe minimales proposées (« 5 » est la recommandation).
 pub const K_MIN_CHOICES: [u32; 4] = [5, 3, 10, 20];

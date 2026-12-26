@@ -42,7 +42,7 @@ pub const LOOP: [(&str, &str); 3] = [
     ("2.", "Copiez la version masquée dans votre IA."),
     (
         "3.",
-        "Revenez avec la réponse de l'IA : ouvrez votre clé, collez la réponse, les vrais noms reviennent.",
+        "Revenez avec la réponse de l’IA : ouvrez votre clé, collez la réponse, les vrais noms reviennent.",
     ),
 ];
 
@@ -458,7 +458,7 @@ fn links(ui: &mut Ui, info: HomeInfo, icons: bool, fx: &mut Vec<Effect>) {
         if ui
             .add(link(RESTORE_LINK, Icon::KeyRound, icons).enabled(!info.busy))
             .on_hover_text(
-                "Ouvrez une clé de restauration (.anonmap) pour restaurer la réponse d'une IA",
+                "Ouvrez une clé de restauration (.anonmap) pour restaurer la réponse d’une IA",
             )
             .clicked()
         {

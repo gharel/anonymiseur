@@ -37,17 +37,19 @@ const FICHE_FIELD_W: f32 = 560.0;
 const TWO_CHOICES_MIN_W: f32 = 640.0;
 /// Les deux façons de rouvrir la clé plus tard.
 const REMEMBER_TITLE: &str = "Retenir sur cet ordinateur";
-const REMEMBER_TEXT: &str = "Recommandé. Rien à noter : la clé s'ouvre sur cet ordinateur, \
+const REMEMBER_TEXT: &str = "Recommandé. Rien à noter : la clé s’ouvre sur cet ordinateur, \
 avec votre compte. Pour ouvrir la clé sur un autre ordinateur, choisissez « Noter la phrase de \
 passe ».";
 const NOTE_TITLE: &str = "Noter la phrase de passe";
-const NOTE_TEXT: &str = "Pour rouvrir la clé sur un autre ordinateur. Sans elle, la réponse de l'IA ne pourra pas être restaurée.";
+const NOTE_TEXT: &str = "Pour rouvrir la clé sur un autre ordinateur. Sans elle, la réponse de l’IA ne pourra pas être restaurée.";
 /// Case qui confirme que la phrase de passe est notée.
-pub const NOTED_LABEL: &str = "J'ai noté la phrase de passe";
+pub const NOTED_LABEL: &str = "J’ai noté la phrase de passe";
 /// Largeur réservée aux boutons d'une ligne « chemin + Changer ».
 const CHANGE_BUTTON_W: f32 = 120.0;
 /// Consigne de l'étape, sous l'en-tête.
 pub const INSTRUCTION: &str = "Enregistrez les documents masqués, puis collez-les dans votre IA.";
+/// Une fois les fichiers enregistrés.
+pub const INSTRUCTION_SENT: &str = "Joignez les fichiers ou collez le texte dans votre IA.";
 /// Fichiers produits montrés d'office ; au-delà, la liste est repliée.
 pub const OUTPUTS_SHOWN: usize = 5;
 /// Titres des deux façons d'envoyer, à l'écran Envoyé.
@@ -55,7 +57,7 @@ pub const FILES_WAY: &str = "Joindre les fichiers dans votre IA";
 pub const TEXT_WAY: &str = "Coller le texte dans votre IA";
 /// Boutons du texte pour l'IA : d'un coup, ou en plusieurs parties au-delà de
 /// `anon_engine::LONG_TEXT_WORDS` mots.
-pub const COPY_TEXT_FOR_AI: &str = "Copier le texte pour l'IA";
+pub const COPY_TEXT_FOR_AI: &str = "Copier le texte pour l’IA";
 pub const COPY_IN_PARTS: &str = "Copier en plusieurs parties";
 pub const COPY_NEXT_PART: &str = "Copier la partie suivante";
 /// Pastille d'un fichier dont les images masquées ne se restaureront pas.
@@ -105,7 +107,11 @@ pub fn show(
         }
         _ => {}
     }
-    super::instruction(ui, INSTRUCTION);
+    let saved = st
+        .report
+        .as_ref()
+        .is_some_and(|r| r.fatal.is_none() && r.delivered() > 0);
+    super::instruction(ui, if saved { INSTRUCTION_SENT } else { INSTRUCTION });
     match st.report.clone() {
         Some(report) => {
             written(ui, &report, &st.protect, ctx.goal, fx);
@@ -140,7 +146,7 @@ fn protect(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut Vec
         ui,
         &format!("Fichiers masqués : {dir}"),
         "Changer le dossier des fichiers",
-        "Choisir le dossier où enregistrer les fichiers masqués. Un fichier existant n'est \
+        "Choisir le dossier où enregistrer les fichiers masqués. Un fichier existant n’est \
 jamais remplacé.",
     ) {
         fx.push(Effect::PickOutputDir);
@@ -240,7 +246,7 @@ fn without_key(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext) {
     card_title(ui, Icon::Lock, "Aucune clé de restauration");
     body(
         ui,
-        "Objectif « Anonymiser définitivement » : aucune clé n'est créée. Les balises ne \
+        "Objectif « Anonymiser définitivement » : aucune clé n’est créée. Les balises ne \
 pourront jamais être remplacées par les vraies valeurs.",
     );
     let verdict = st.assessment(&ctx.settings).map(|a| {
@@ -253,13 +259,13 @@ pourront jamais être remplacées par les vraies valeurs.",
         None => muted(ui, "Évaluation du dossier en cours…"),
         Some((true, line)) => Banner::success(
             "Les fichiers seront nommés « _anonyme ». Une fois les fichiers enregistrés, vous \
-pourrez enregistrer la fiche d'évaluation avec le dossier.",
+pourrez enregistrer la fiche d’évaluation avec le dossier.",
         )
         .title(&line)
         .show(ui),
         Some((false, line)) => {
             Banner::warning(
-                "Corrigez les points restants à l'étape Bilan, ou confirmez l'envoi : les \
+                "Corrigez les points restants à l’étape Bilan, ou confirmez l’envoi : les \
 fichiers seront alors nommés « _masque_sans_cle ».",
             )
             .title(&line)
@@ -268,7 +274,7 @@ fichiers seront alors nommés « _masque_sans_cle ».",
             let r = crate::ui::widgets::checkbox::toggle(
                 ui,
                 &mut confirmed,
-                "Confirmer l'envoi sans correction : fichiers masqués, sans clé",
+                "Confirmer l’envoi sans correction : fichiers masqués, sans clé",
             );
             if r.changed() {
                 st.protect.confirmed = confirmed;
@@ -314,7 +320,7 @@ restauration est impossible.",
     }
     if ctx.reused || st.protect.mode == ProtectMode::ExistingTable {
         Banner::warning(
-            "Les mêmes balises désignent les mêmes personnes : l'IA peut relier ces \
+            "Les mêmes balises désignent les mêmes personnes : l’IA peut relier ces \
 conversations. Pour un envoi sans lien avec le précédent, fermez le dossier et ouvrez-en un nouveau.",
         )
         .title("Clé déjà utilisée pour un envoi")
@@ -420,7 +426,7 @@ fn key_settings(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mu
         caption(
             ui,
             &format!(
-                "Jusqu'au {}. Passé cette date, l'étape Réponse vous proposera de la détruire.",
+                "Jusqu’au {}. Passé cette date, l’étape Réponse vous proposera de la détruire.",
                 french_date(&until)
             ),
         );
@@ -729,7 +735,7 @@ pub fn french_date(date: &str) -> String {
 
 /// Titre, replié, de la fiche d'évaluation (à l'écran Envoyé).
 pub const FICHE_TITLE: &str =
-    "Pour votre délégué à la protection des données : fiche d'évaluation (facultatif)";
+    "Pour votre délégué à la protection des données : fiche d’évaluation (facultatif)";
 
 /// Fiche d'évaluation : repliée par défaut ; dépliée, champs facultatifs et
 /// enregistrement (Markdown ou PDF).
@@ -746,7 +752,7 @@ fn fiche_card(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut 
         };
         if ui
             .add(PillButton::ghost(FICHE_TITLE).icon(icon).small())
-            .on_hover_text("Garde la trace de l'évaluation, à conserver avec le dossier")
+            .on_hover_text("Garde la trace de l’évaluation, à conserver avec le dossier")
             .clicked()
         {
             st.bilan.fiche_open = !open;
@@ -756,7 +762,7 @@ fn fiche_card(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mut 
         }
         muted(
             ui,
-            "Elle garde la trace de l'évaluation : balises, catégories et nombres, jamais une \
+            "Elle garde la trace de l’évaluation : balises, catégories et nombres, jamais une \
 valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
         );
         let w = ui.available_width().min(FICHE_FIELD_W);
@@ -776,7 +782,7 @@ valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
         }
         TextField::new("Base légale", &mut f.legal_basis)
             .id_salt("fiche-base-legale")
-            .placeholder("Exemple : intérêt légitime, mission d'intérêt public")
+            .placeholder("Exemple : intérêt légitime, mission d’intérêt public")
             .width(w)
             .show(ui);
         TextField::new("Finalité", &mut f.purpose)
@@ -802,7 +808,7 @@ valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
         );
         caption(
             ui,
-            "L'empreinte SHA-256 de chaque fichier produit y figure toujours : elle prouve qu'un fichier est bien celui qui a été évalué.",
+            "L’empreinte SHA-256 de chaque fichier produit y figure toujours : elle prouve qu’un fichier est bien celui qui a été évalué.",
         );
         control_row(ui, CONTROL_SM, |ui| {
             ui.spacing_mut().item_spacing.x = p.space(3);
@@ -811,7 +817,7 @@ valeur. Conservez-la avec le dossier. Les champs sont facultatifs.",
                 PillButton::secondary("Enregistrer la fiche")
                     .icon(Icon::Download)
                     .small(),
-                (!ready).then_some("Patientez : l'évaluation du dossier est en cours."),
+                (!ready).then_some("Patientez : l’évaluation du dossier est en cours."),
             );
             if go.clicked() {
                 fx.push(Effect::SaveFiche);
@@ -844,7 +850,7 @@ fn register_row(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mu
     }
     caption(
         ui,
-        "Une ligne par fiche enregistrée : date, objectif, destinataire, verdict, nombre de documents, nombre minimal de personnes pareilles, version de l'outil et empreinte de la fiche. Aucun nom de fichier, aucune valeur.",
+        "Une ligne par fiche enregistrée : date, objectif, destinataire, verdict, nombre de documents, nombre minimal de personnes pareilles, version de l’outil et empreinte de la fiche. Aucun nom de fichier, aucune valeur.",
     );
     let place = ctx
         .register_place
@@ -865,7 +871,7 @@ fn register_row(ui: &mut Ui, st: &mut AnonymizeState, ctx: &SendContext, fx: &mu
             .add(
                 PillButton::ghost("Changer")
                     .small()
-                    .accessible_label("Changer l'emplacement du registre"),
+                    .accessible_label("Changer l’emplacement du registre"),
             )
             .on_hover_text("Choisir le dossier du registre des traitements")
             .clicked()
@@ -944,12 +950,12 @@ fn written(
             format!("Vérification finale réussie : aucune valeur masquée ne subsiste dans {files}.")
         } else {
             format!(
-                "{} sur {total} : les autres n'ont pas passé la vérification finale ou n'ont pas été traités.",
+                "{} sur {total} : les autres n’ont pas passé la vérification finale ou n’ont pas été traités.",
                 count_label(delivered, "fichier prêt", "fichiers prêts")
             )
         };
         if report.cancelled {
-            text.push_str(" Traitement annulé : les fichiers restants n'ont pas été traités.");
+            text.push_str(" Traitement annulé : les fichiers restants n’ont pas été traités.");
         }
         let banner = if delivered == total {
             Banner::success(&text)
@@ -966,7 +972,7 @@ fn written(
                     Icon::FolderOpen,
                     FILES_WAY,
                     "Les fichiers masqués sont enregistrés dans un dossier. Joignez-les à votre \
-conversation avec l'IA, avec la phrase qui lui demande de recopier les balises.",
+conversation avec l’IA, avec la phrase qui lui demande de recopier les balises.",
                     |ui| {
                         if ui
                             .add(PillButton::primary("Ouvrir le dossier des fichiers").small())
@@ -984,7 +990,7 @@ conversation avec l'IA, avec la phrase qui lui demande de recopier les balises."
                         )
                         .on_hover_text(
                             "Les mots entre crochets, comme [PERSONNE_1], remplacent des données \
-personnelles : la phrase demande à l'IA de les recopier tels quels.",
+personnelles : la phrase demande à l’IA de les recopier tels quels.",
                         )
                         .clicked()
                         {
@@ -1042,11 +1048,11 @@ personnelles : la phrase demande à l'IA de les recopier tels quels.",
                     }
                     let explained = match ai.filter(|_| split) {
                         Some(a) => format!(
-                            "Texte long : chaque partie commence par la phrase pour l'IA \
-et par sa place (Partie 1 sur {}). Collez-les dans l'ordre.",
+                            "Texte long : chaque partie commence par la phrase pour l’IA \
+et par sa place (Partie 1 sur {}). Collez-les dans l’ordre.",
                             a.parts.len()
                         ),
-                        None => "Une phrase est ajoutée au début pour que l'IA recopie les \
+                        None => "Une phrase est ajoutée au début pour que l’IA recopie les \
 mots entre crochets."
                             .to_owned(),
                     };
@@ -1057,7 +1063,7 @@ mots entre crochets."
                                 .icon(Icon::Eye)
                                 .small(),
                         )
-                        .on_hover_text("Lecture seule : rien n'est copié ni enregistré")
+                        .on_hover_text("Lecture seule : rien n’est copié ni enregistré")
                         .clicked()
                     {
                         fx.push(Effect::ShowCopyText);
@@ -1069,7 +1075,7 @@ mots entre crochets."
             muted(
                 ui,
                 &format!(
-                    "Quand l'IA a répondu : copiez sa réponse, puis revenez ici ({}).",
+                    "Quand l’IA a répondu : copiez sa réponse, puis revenez ici ({}).",
                     shortcuts::PASTE.label()
                 ),
             );
@@ -1091,7 +1097,7 @@ mots entre crochets."
                     caption(ui, &format!("Dans {}", dir.display()));
                 }
                 if let Some(until) = &report.keep_until {
-                    muted(ui, &format!("À conserver jusqu'au {}.", french_date(until)));
+                    muted(ui, &format!("À conserver jusqu’au {}.", french_date(until)));
                 }
                 match &report.remembered {
                     Some(Ok(())) => {
@@ -1118,7 +1124,7 @@ mots entre crochets."
                         muted(
                             ui,
                             &format!(
-                                "Ouverte jusqu'à la fermeture de l'application : la réponse se \
+                                "Ouverte jusqu’à la fermeture de l’application : la réponse se \
 restaure sans redemander {} {}.",
                                 if generated { "la" } else { "le" },
                                 secret_name(generated)
@@ -1131,7 +1137,7 @@ restaure sans redemander {} {}.",
                 muted(ui, "Aucune clé créée : aucun retour possible.");
             }
             (None, Goal::Mask) => {
-                muted(ui, "Aucune clé écrite : aucun fichier n'a été livré.");
+                muted(ui, "Aucune clé écrite : aucun fichier n’a été livré.");
             }
         }
     });
@@ -1146,7 +1152,7 @@ pub fn not_restorable_line(name: &str, format: FileFormat) -> String {
     } else {
         format!("Les images masquées de {name} ne pourront pas être restaurées")
     };
-    format!("{what} : gardez l'original. Le fichier masqué, lui, est protégé.")
+    format!("{what} : gardez l’original. Le fichier masqué, lui, est protégé.")
 }
 
 /// Une façon d'envoyer : titre, explication, bouton.
@@ -1225,7 +1231,7 @@ fn file_line(ui: &mut Ui, name: &str, outcome: &Outcome, fx: &mut Vec<Effect>) {
         }
         Outcome::Leak { tags, parts } => {
             let text = format!(
-                "Après réécriture, {} restent lisibles ({}). Le fichier n'a pas été enregistré. \
+                "Après réécriture, {} restent lisibles ({}). Le fichier n’a pas été enregistré. \
 Vous pouvez enregistrer son texte masqué, sans mise en forme.",
                 tags.join(", "),
                 parts.join(", ")

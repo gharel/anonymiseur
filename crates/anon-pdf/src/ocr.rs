@@ -31,7 +31,7 @@ pub const LOW_OCR_CONFIDENCE: f32 = 0.70;
 static OCR_LOCK: Mutex<()> = Mutex::new(());
 
 fn ocr_error() -> FormatError {
-    FormatError::Other("échec de l'OCR".into())
+    FormatError::Other("échec de l’OCR".into())
 }
 
 /// Mot reconnu, rectangle en pixels de l'image d'origine (flottants).

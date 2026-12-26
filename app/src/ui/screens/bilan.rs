@@ -29,7 +29,7 @@ const ROWS_COL_MIN_W: f32 = 96.0;
 /// Largeur du nom d'une vérification (« Relier à d'autres fichiers »).
 const CRITERION_W: f32 = 200.0;
 /// Sous-titre de l'écran, avant le destinataire.
-const SUBTITLE: &str = "Pour ce destinataire, l'outil vérifie si l'on peut reconnaître quelqu'un, le relier à d'autres fichiers ou deviner une information sur une personne.";
+const SUBTITLE: &str = "Pour ce destinataire, l’outil vérifie si l’on peut reconnaître quelqu’un, le relier à d’autres fichiers ou deviner une information sur une personne.";
 /// Largeur de la colonne des questions de contexte.
 const QUESTION_W: f32 = 400.0;
 /// Réglage de la taille de groupe minimale (`AssessSettings.k_min`), et son
@@ -40,7 +40,7 @@ pub const GROUP_SIZE_LABEL: &str = "Nombre minimal de personnes pareilles";
 /// Infobulle du réglage : le terme technique y a sa place.
 const GROUP_SIZE_TIP: &str =
     "Taille de groupe minimale (k-anonymat) : 5 est la valeur recommandée.";
-const GROUP_SIZE_HINT: &str = "Une combinaison d'indices doit concerner au moins ce nombre de \
+const GROUP_SIZE_HINT: &str = "Une combinaison d’indices doit concerner au moins ce nombre de \
 personnes pour que personne ne soit reconnaissable.";
 
 pub fn show(
@@ -63,7 +63,7 @@ pub fn show(
         Card::new().show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = p.space(3);
             ui.add(ProgressBar::new(0.0, "Évaluation du dossier en cours"));
-            muted(ui, "Le bilan s'affiche dès que l'évaluation est terminée.");
+            muted(ui, "Le bilan s’affiche dès que l’évaluation est terminée.");
         });
         context_card(ui, st);
         return;
@@ -86,7 +86,7 @@ pub fn show(
     if !current {
         caption(
             ui,
-            "Mise à jour de l'évaluation après vos dernières décisions…",
+            "Mise à jour de l’évaluation après vos dernières décisions…",
         );
     }
     criteria_card(ui, &assessed);
@@ -182,7 +182,7 @@ fn fixes_card(
     fx: &mut Vec<Effect>,
 ) {
     let p = palette();
-    let stale = (!current).then_some("Patientez : l'évaluation est en cours de mise à jour.");
+    let stale = (!current).then_some("Patientez : l’évaluation est en cours de mise à jour.");
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
         card_title(ui, Icon::TriangleAlert, "À corriger");
@@ -241,7 +241,7 @@ fn subject(
         let Some(((first, first_label), others)) = s.fixes.split_first() else {
             muted(
                 ui,
-                "Aucune correction automatique : revenez à l'étape Vérifier.",
+                "Aucune correction automatique : revenez à l’étape Vérifier.",
             );
             return;
         };
@@ -330,7 +330,7 @@ fn detail_toggle(
 }
 
 /// Sous les lignes concernées : d'où viennent les numéros et les valeurs.
-pub const ROWS_NOTE: &str = "Numéros de ligne et valeurs de votre fichier d'origine, affichés \
+pub const ROWS_NOTE: &str = "Numéros de ligne et valeurs de votre fichier d’origine, affichés \
 sur cet écran seulement.";
 
 /// Petit tableau des lignes concernées : le numéro de chaque ligne dans le
@@ -478,7 +478,7 @@ fn guesses_card(ui: &mut Ui, st: &mut AnonymizeState, assessed: &Assessed) {
         } else {
             Icon::ChevronRight
         };
-        let label = format!("Ce que l'IA pourrait deviner ({})", guesses.len());
+        let label = format!("Ce que l’IA pourrait deviner ({})", guesses.len());
         if ui
             .add(PillButton::ghost(&label).icon(icon).small())
             .on_hover_text("Indices restés lisibles, personne par personne")
@@ -492,7 +492,7 @@ fn guesses_card(ui: &mut Ui, st: &mut AnonymizeState, assessed: &Assessed) {
         muted(
             ui,
             "Une IA croise ces indices pour deviner qui est concerné. Masquez-les ou rendez-les \
-moins précis à l'étape Vérifier.",
+moins précis à l’étape Vérifier.",
         );
         for g in &guesses {
             body(ui, g);
@@ -518,7 +518,7 @@ fn context_card(ui: &mut Ui, st: &mut AnonymizeState) {
                     .icon(icon)
                     .small(),
             )
-            .on_hover_text("Questions facultatives, reportées dans la fiche d'évaluation")
+            .on_hover_text("Questions facultatives, reportées dans la fiche d’évaluation")
             .clicked()
         {
             st.bilan.context_open = !open;
@@ -528,7 +528,7 @@ fn context_card(ui: &mut Ui, st: &mut AnonymizeState) {
         }
         muted(
             ui,
-            "Questions facultatives, reportées dans la fiche d'évaluation.",
+            "Questions facultatives, reportées dans la fiche d’évaluation.",
         );
         let answers = [None, Some(true), Some(false)].map(|v| (v, answer_label(v)));
         for (i, q) in QUESTIONS.iter().enumerate() {

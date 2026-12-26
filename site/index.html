@@ -12,9 +12,10 @@
 <meta name="anthropic-ai" content="noindex, nofollow">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Anonymiseur : protégez vos données avant d'utiliser une IA</title>
-<meta name="description" content="Anonymiseur remplace les données sensibles d'un document par des balises, vérifie que personne n'y reste reconnaissable, puis remet les vraies valeurs dans la réponse de l'IA. Application libre de Skazy Formation, 100 % locale, pour Windows et macOS.">
+<title>Anonymiseur : protégez vos données avant d’utiliser une IA</title>
+<meta name="description" content="Anonymiseur remplace les données sensibles d’un document par des balises, vérifie que personne n’y reste reconnaissable, puis remet les vraies valeurs dans la réponse de l’IA. Application libre de Skazy Formation, 100 % locale, pour Windows et macOS.">
 <meta name="color-scheme" content="light dark">
+<meta name="darkreader-lock">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" href="img/icon-256.png">
 <link rel="stylesheet" href="styles.css">
@@ -73,7 +74,10 @@
       <img class="l" src="img/logo-color.png" width="122" height="40" alt="Skazy Formation">
       <img class="d" src="img/logo-white-color.png" width="122" height="40" alt="Skazy Formation">
     </a>
-    <a class="btn small" href="#telechargement"><svg class="i sm" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a>
+    <div class="top-fin">
+      <a class="outils" href="https://gharel.github.io/pro/" title="Tous les outils Skazy Formation"><img src="img/les-outils.svg" width="26" height="26" alt=""><span class="outils-texte">Les outils</span></a>
+      <a class="btn small" href="#telechargement"><svg class="i sm" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a>
+    </div>
   </div>
 </header>
 
@@ -83,14 +87,14 @@
     <div>
       <span class="badge">Libre et gratuit</span>
       <h1 class="titre-app"><img src="img/icon-256.png" width="64" height="64" alt="">Anonymiseur</h1>
-      <p class="lead">Masquez les noms, adresses, numéros et indices d'un document avant de l'envoyer à une IA, vérifiez que personne n'y reste reconnaissable, puis remettez les vraies valeurs dans sa réponse. Tout se passe sur votre ordinateur.</p>
+      <p class="lead">Masquez les noms, adresses, numéros et indices d’un document avant de l’envoyer à une IA, vérifiez que personne n’y reste reconnaissable, puis remettez les vraies valeurs dans sa réponse. Tout se passe sur votre ordinateur.</p>
       <p><a class="btn" href="#telechargement"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Télécharger</a></p>
       <p class="sub" id="hero-os">Pour Windows 10 et 11 (64 bits) et pour Mac Apple Silicon (macOS 13.4 ou plus récent). Aucune installation, aucune connexion à Internet.</p>
     </div>
     <figure class="shot">
       <picture>
         <source srcset="captures/dossier_1_verifier_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
-        <img src="captures/dossier_1_verifier_1280x800.png" width="1280" height="800" alt="Étape Vérifier : le texte d'un contrat fictif, chaque valeur surlignée en gris (masquée) ou en jaune (à décider), avec à droite la file « À décider » et ses boutons Masquer et Laisser visible.">
+        <img src="captures/dossier_1_verifier_1280x800.png" width="1280" height="800" alt="Étape Vérifier : le texte d’un contrat fictif, chaque valeur surlignée en gris (masquée) ou en jaune (à décider), avec à droite la file « À décider » et ses boutons Masquer et Laisser visible.">
       </picture>
       <figcaption>Vous vérifiez dans le document lui-même, valeur par valeur.</figcaption>
     </figure>
@@ -100,34 +104,34 @@
 <section id="principe" aria-labelledby="t-principe">
   <div class="wrap">
     <h2 id="t-principe">Le principe en quatre étapes</h2>
-    <p class="intro">Anonymiseur s'adresse aux apprenants et aux formateurs qui veulent se faire aider par une IA sur des documents contenant des données personnelles. En trois gestes : déposez ou collez votre document, copiez la version masquée dans votre IA, collez sa réponse dans l'application et les vrais noms reviennent. Vous choisissez un objectif : <strong>masquer pour l'IA</strong>, proposé par défaut (vous récupérez la réponse avec les vraies valeurs), ou <strong>anonymiser définitivement</strong>, pour publier ou partager un document (les vrais noms ne reviennent pas).</p>
+    <p class="intro">Anonymiseur s’adresse aux apprenants et aux formateurs qui veulent se faire aider par une IA sur des documents contenant des données personnelles. En trois gestes : déposez ou collez votre document, copiez la version masquée dans votre IA, collez sa réponse dans l’application et les vrais noms reviennent. Vous choisissez un objectif : <strong>masquer pour l’IA</strong>, proposé par défaut (vous récupérez la réponse avec les vraies valeurs), ou <strong>anonymiser définitivement</strong>, pour publier ou partager un document (les vrais noms ne reviennent pas).</p>
     <div class="grid c2">
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">1</span>Vérifier</h3>
-        <p>Déposez vos documents : l'outil repère les données personnelles, vous choisissez quoi masquer.</p>
-        <details class="plus"><summary aria-label="En savoir plus sur l'étape Vérifier">En savoir plus</summary>
-          <p>Toutes les valeurs trouvées s'affichent d'abord en tableau, triées et filtrées par famille et par état (à décider, masquées, visibles) : on confirme un choix d'un clic, ou tous ceux affichés d'un coup, et « Suivante à décider » mène à la prochaine. La vue document montre le texte avec chaque valeur surlignée, en gris ce qui sera masqué, en jaune ce qui reste à décider ; sa recherche compte les résultats et passe de l'un à l'autre. « Ce que l'IA verra » montre le texte exactement tel qu'il partira, balises comprises.</p>
+        <p>Déposez vos documents : l’outil repère les données personnelles, vous choisissez quoi masquer.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l’étape Vérifier">En savoir plus</summary>
+          <p>Toutes les valeurs trouvées s’affichent d’abord en tableau, triées et filtrées par famille et par état (à décider, masquées, visibles) : on confirme un choix d’un clic, ou tous ceux affichés d’un coup, et « Suivante à décider » mène à la prochaine. La vue document montre le texte avec chaque valeur surlignée, en gris ce qui sera masqué, en jaune ce qui reste à décider ; sa recherche compte les résultats et passe de l’un à l’autre. « Ce que l’IA verra » montre le texte exactement tel qu’il partira, balises comprises.</p>
         </details>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">2</span>Bilan</h3>
-        <p>L'outil dit si quelqu'un reste reconnaissable, et propose des corrections.</p>
-        <details class="plus"><summary aria-label="En savoir plus sur l'étape Bilan">En savoir plus</summary>
-          <p>Pour le destinataire choisi, l'outil fait trois vérifications, celles des lignes directrices européennes : peut-on reconnaître quelqu'un, le relier à d'autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction et un exemple ; on peut déplier les lignes en cause et la liste complète des changements (« Nouméa » devient « province Sud ») avant d'appliquer, et « Tout corriger » les applique d'un coup. Les valeurs que vous n'avez pas vérifiées sont rappelées avant l'envoi.</p>
+        <p>L’outil dit si quelqu’un reste reconnaissable, et propose des corrections.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l’étape Bilan">En savoir plus</summary>
+          <p>Pour le destinataire choisi, l’outil fait trois vérifications, celles des lignes directrices européennes : peut-on reconnaître quelqu’un, le relier à d’autres fichiers, deviner une information sur une personne ? Chaque point à corriger vient avec sa correction et un exemple ; on peut déplier les lignes en cause et la liste complète des changements (« Nouméa » devient « province Sud ») avant d’appliquer, et « Tout corriger » les applique d’un coup. Les valeurs que vous n’avez pas vérifiées sont rappelées avant l’envoi.</p>
         </details>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">3</span>Envoyer</h3>
         <p>Vous obtenez des fichiers masqués, un texte pour votre IA et la clé des vraies valeurs.</p>
-        <details class="plus"><summary aria-label="En savoir plus sur l'étape Envoyer">En savoir plus</summary>
-          <p>Les fichiers produits sont relus : s'il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l'IA » ajoute une phrase qui lui demande de recopier les balises telles quelles ; un tableur y garde ses tableaux, et un long texte se copie en plusieurs parties. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l’étape Envoyer">En savoir plus</summary>
+          <p>Les fichiers produits sont relus : s’il reste une valeur masquée, ils ne sont pas créés. « Copier le texte pour l’IA » ajoute une phrase qui lui demande de recopier les balises telles quelles ; un tableur y garde ses tableaux, et un long texte se copie en plusieurs parties. La clé de restauration est chiffrée et rangée à part ; sa phrase de passe est retenue par votre ordinateur, ou notée par vous.</p>
         </details>
       </div>
       <div class="card">
         <h3><span class="step-n" aria-hidden="true">4</span>Réponse</h3>
-        <p>Collez la réponse de l'IA : les vrais noms reviennent, prêts à enregistrer.</p>
-        <details class="plus"><summary aria-label="En savoir plus sur l'étape Réponse">En savoir plus</summary>
-          <p>Collez la réponse de l'IA (Ctrl+V) : elle s'affiche à côté de sa version restaurée. Une balise légèrement abîmée par l'IA est reconnue ; une balise réécrite (sans crochets, traduite en anglais, plusieurs dans un crochet) est restaurée avec réserve et surlignée à part ; une balise inconnue est signalée et laissée intacte. La réponse s'enregistre en Word ou OpenDocument mis en forme, ou en Markdown.</p>
+        <p>Collez la réponse de l’IA : les vrais noms reviennent, prêts à enregistrer.</p>
+        <details class="plus"><summary aria-label="En savoir plus sur l’étape Réponse">En savoir plus</summary>
+          <p>Collez la réponse de l’IA (Ctrl+V) : elle s’affiche à côté de sa version restaurée. Une balise légèrement abîmée par l’IA est reconnue ; une balise réécrite (sans crochets, traduite en anglais, plusieurs dans un crochet) est restaurée avec réserve et surlignée à part ; une balise inconnue est signalée et laissée intacte. La réponse s’enregistre en Word ou OpenDocument mis en forme, ou en Markdown.</p>
         </details>
       </div>
     </div>
@@ -140,18 +144,18 @@
       </div>
       <div class="arrow" aria-hidden="true"><svg class="i lg"><use href="#i-lock"/></svg></div>
       <div class="card">
-        <span class="lab">Envoyé à l'IA</span>
+        <span class="lab">Envoyé à l’IA</span>
         <p><span class="tag">[PERSONNE_1]</span> (<span class="tag">[EMAIL_1]</span>) a signé le contrat avec <span class="tag">[SOCIETE_1]</span>.</p>
       </div>
     </div>
-    <p class="note mt-12">L'IA répond en réutilisant les balises ; Anonymiseur les remplace par les vraies valeurs. Les noms de cet exemple sont fictifs.</p>
-    <p class="mt-16"><strong>Presse-papiers express.</strong> Copiez un texte, pressez Ctrl+Alt+M (Cmd+Option+M sur Mac) : il est masqué avec les balises du dossier ouvert, prêt à coller dans l'IA. Copiez sa réponse, pressez Ctrl+Alt+R : les vraies valeurs reviennent. Les deux raccourcis marchent même quand l'application est en arrière-plan.</p>
-    <p class="mt-12"><strong>Confort de lecture.</strong> Ctrl+plus et Ctrl+moins (ou Ctrl+molette) agrandissent l'interface de 80 % à 200 % ; l'application retient votre choix.</p>
+    <p class="note mt-12">L’IA répond en réutilisant les balises ; Anonymiseur les remplace par les vraies valeurs. Les noms de cet exemple sont fictifs.</p>
+    <p class="mt-16"><strong>Presse-papiers express.</strong> Copiez un texte, pressez Ctrl+Alt+M (Cmd+Option+M sur Mac) : il est masqué avec les balises du dossier ouvert, prêt à coller dans l’IA. Copiez sa réponse, pressez Ctrl+Alt+R : les vraies valeurs reviennent. Les deux raccourcis marchent même quand l’application est en arrière-plan.</p>
+    <p class="mt-12"><strong>Confort de lecture.</strong> Ctrl+plus et Ctrl+moins (ou Ctrl+molette) agrandissent l’interface de 80 % à 200 % ; l’application retient votre choix.</p>
 
     <figure class="shot mt-32">
       <picture>
         <source srcset="captures/dossier_4b_reponse_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
-        <img src="captures/dossier_4b_reponse_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Réponse : à gauche la réponse de l'IA avec ses balises, à droite la même réponse avec les vraies valeurs surlignées, et une balise inconnue signalée.">
+        <img src="captures/dossier_4b_reponse_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Réponse : à gauche la réponse de l’IA avec ses balises, à droite la même réponse avec les vraies valeurs surlignées, et une balise inconnue signalée.">
       </picture>
       <figcaption>Réponse : les balises redeviennent les vraies valeurs.</figcaption>
     </figure>
@@ -165,13 +169,13 @@
       <div class="card">
         <h3>Données reconnues</h3>
         <ul class="tags">
-          <li>Noms et prénoms, dont les prénoms polynésiens</li><li>Sociétés</li><li>Lieux</li><li>Adresses et coordonnées GPS</li><li>Emails</li><li>Téléphones</li><li>IBAN</li><li>Numéros de sécurité sociale</li><li>SIRET et SIREN</li><li>RIDET</li><li>Cartes bancaires</li><li>Adresses IP</li><li>Liens</li><li>Dates de naissance</li><li>Plaques d'immatriculation</li><li>Matricules et identifiants (n° CAFAT, de client, de contrat, de passeport, RPPS…)</li><li>Pseudonymes en ligne</li><li>Données de santé</li><li>Opinions, religion, syndicat</li><li>Condamnations</li><li>Visages (édition complète)</li>
+          <li>Noms et prénoms, dont les prénoms polynésiens</li><li>Sociétés</li><li>Lieux</li><li>Adresses et coordonnées GPS</li><li>Emails</li><li>Téléphones</li><li>IBAN</li><li>Numéros de sécurité sociale</li><li>SIRET et SIREN</li><li>RIDET</li><li>Cartes bancaires</li><li>Adresses IP</li><li>Liens</li><li>Dates de naissance</li><li>Plaques d’immatriculation</li><li>Matricules et identifiants (n° CAFAT, de client, de contrat, de passeport, RPPS…)</li><li>Pseudonymes en ligne</li><li>Données de santé</li><li>Opinions, religion, syndicat</li><li>Condamnations</li><li>Visages</li>
         </ul>
       </div>
       <div class="card">
         <h3>Indices et bilan</h3>
-        <p>Une date, un âge, une fonction, une petite commune : pris ensemble, ces indices peuvent suffire à reconnaître quelqu'un. L'outil les repère et estime, d'après les chiffres de population de l'Insee et de l'ISEE (France et Nouvelle-Calédonie), combien de personnes les partagent.</p>
-        <p class="mt-12">Avec « Masquer pour l'IA », un poste (gérant, comptable) reste visible par défaut : seul, il identifie rarement quelqu'un, et le masquer priverait l'IA d'un contexte utile. Le bilan signale les combinaisons qui désignent une seule personne, comme un poste et sa société, ou « maire de Païta ».</p>
+        <p>Une date, un âge, une fonction, une petite commune : pris ensemble, ces indices peuvent suffire à reconnaître quelqu’un. L’outil les repère et estime, d’après les chiffres de population de l’Insee et de l’ISEE (France et Nouvelle-Calédonie), combien de personnes les partagent.</p>
+        <p class="mt-12">Avec « Masquer pour l’IA », un poste (gérant, comptable) reste visible par défaut : seul, il identifie rarement quelqu’un, et le masquer priverait l’IA d’un contexte utile. Le bilan signale les combinaisons qui désignent une seule personne, comme un poste et sa société, ou « maire de Païta ».</p>
         <p class="mt-12">Si ce groupe est trop petit (moins de 5 personnes, seuil réglable), le bilan propose de rendre un indice moins précis : une commune devient un département, un âge une tranche de dix ans.</p>
       </div>
       <div class="card">
@@ -188,7 +192,7 @@
       </div>
       <div class="card">
         <h3>Google Docs, Sheets, Slides</h3>
-        <p>Dans Google, choisissez Fichier, Télécharger, puis le format Microsoft Office ou OpenDocument, et déposez ce fichier dans l'application. Un raccourci <code>.gdoc</code> ou <code>.gsheet</code> ne contient pas le document.</p>
+        <p>Dans Google, choisissez Fichier, Télécharger, puis le format Microsoft Office ou OpenDocument, et déposez ce fichier dans l’application. Un raccourci <code>.gdoc</code> ou <code>.gsheet</code> ne contient pas le document.</p>
         <p>Les anciens formats <code>.doc</code>, <code>.xls</code>, <code>.ppt</code> sont à réenregistrer au format moderne.</p>
       </div>
     </div>
@@ -202,34 +206,34 @@
       <div class="card">
         <h3><svg class="i lg" aria-hidden="true"><use href="#i-shield-check"/></svg>Tout reste chez vous</h3>
         <ul class="clean">
-          <li>Vos documents ne quittent jamais votre ordinateur : l'application ne se connecte pas à Internet. L'IA de noms et le détecteur de visages de l'édition complète sont des modèles embarqués qui tournent localement.</li>
-          <li>La clé de restauration est chiffrée (Argon2id, AES-256-GCM) par la phrase de passe que propose l'outil, ou par le mot de passe que vous choisissez, et rangée à part, dans <code>Documents\Anonymiseur\Clés</code>. Cette phrase n'est pas récupérable : personne, Skazy Formation comprise, ne peut ouvrir la clé sans elle. Vous pouvez la confier au trousseau de votre système.</li>
-          <li>Vous choisissez combien de temps garder la clé ; « Mes clés de restauration » les liste avec leur échéance, et l'accueil vous prévient quand une clé a dépassé sa durée de conservation.</li>
-          <li>Vos listes « Toujours masquer » et « Ne jamais masquer » peuvent être conservées d'une session à l'autre dans une bibliothèque chiffrée de la même façon, sur votre ordinateur seulement.</li>
-          <li>Vérification finale : si une valeur masquée subsiste dans un fichier produit, il n'est pas créé.</li>
-          <li>Une fiche d'évaluation (Markdown ou PDF) garde la trace de ce qui a été fait, sans aucune valeur : seuil retenu, empreinte SHA-256 de chaque fichier produit. Un rappel de réévaluation s'ajoute à votre agenda, et un registre des traitements peut être tenu sur votre ordinateur.</li>
-          <li>Une organisation peut fixer certains réglages (dossier des clés, seuil, bibliothèque de termes commune) par un fichier posé à côté de l'application ; ils s'affichent comme tels.</li>
+          <li>Vos documents ne quittent jamais votre ordinateur : l’application ne se connecte pas à Internet. L’IA de noms et le détecteur de visages sont des modèles embarqués qui tournent localement.</li>
+          <li>La clé de restauration est chiffrée (Argon2id, AES-256-GCM) par la phrase de passe que propose l’outil, ou par le mot de passe que vous choisissez, et rangée à part, dans <code>Documents\Anonymiseur\Clés</code>. Cette phrase n’est pas récupérable : personne, Skazy Formation comprise, ne peut ouvrir la clé sans elle. Vous pouvez la confier au trousseau de votre système.</li>
+          <li>Vous choisissez combien de temps garder la clé ; « Mes clés de restauration » les liste avec leur échéance, et l’accueil vous prévient quand une clé a dépassé sa durée de conservation.</li>
+          <li>Vos listes « Toujours masquer » et « Ne jamais masquer » peuvent être conservées d’une session à l’autre dans une bibliothèque chiffrée de la même façon, sur votre ordinateur seulement.</li>
+          <li>Vérification finale : si une valeur masquée subsiste dans un fichier produit, il n’est pas créé.</li>
+          <li>Une fiche d’évaluation (Markdown ou PDF) garde la trace de ce qui a été fait, sans aucune valeur : seuil retenu, empreinte SHA-256 de chaque fichier produit. Un rappel de réévaluation s’ajoute à votre agenda, et un registre des traitements peut être tenu sur votre ordinateur.</li>
+          <li>Une organisation peut fixer certains réglages (dossier des clés, seuil, bibliothèque de termes commune) par un fichier posé à côté de l’application ; ils s’affichent comme tels.</li>
         </ul>
         <p class="mt-12"><a href="https://github.com/gharel/anonymiseur/blob/main/CONFIDENTIALITE.md">Lire le détail de la confidentialité</a></p>
       </div>
       <div class="card">
-        <h3><svg class="i lg" aria-hidden="true"><use href="#i-triangle-alert"/></svg>Ce que l'outil ne garantit pas</h3>
+        <h3><svg class="i lg" aria-hidden="true"><use href="#i-triangle-alert"/></svg>Ce que l’outil ne garantit pas</h3>
         <ul class="clean">
-          <li>« Masquer pour l'IA » est une pseudonymisation : avec la clé et sa phrase de passe, tout se retrouve. Les fichiers produits restent des données personnelles.</li>
-          <li>Le bilan est une estimation selon l'approche simplifiée des lignes directrices 02/2026 du CEPD. La décision d'anonymat et sa justification restent celles du responsable de traitement.</li>
-          <li>Aucune détection n'est complète. Relisez toujours l'étape Vérifier : un nom rare ou une faute de frappe peuvent passer.</li>
-          <li>La lecture des scans peut manquer du texte, surtout manuscrit : vérifiez à l'œil.</li>
-          <li>Les balises protègent les données remplacées, pas le reste du contenu que vous envoyez à l'IA.</li>
-          <li>L'application n'a pas encore été testée sur macOS, ni avec Microsoft Office lui-même.</li>
+          <li>« Masquer pour l’IA » est une pseudonymisation : avec la clé et sa phrase de passe, tout se retrouve. Les fichiers produits restent des données personnelles.</li>
+          <li>Le bilan est une estimation selon l’approche simplifiée des lignes directrices 02/2026 du CEPD. La décision d’anonymat et sa justification restent celles du responsable de traitement.</li>
+          <li>Aucune détection n’est complète. Relisez toujours l’étape Vérifier : un nom rare ou une faute de frappe peuvent passer.</li>
+          <li>La lecture des scans peut manquer du texte, surtout manuscrit : vérifiez à l’œil.</li>
+          <li>Les balises protègent les données remplacées, pas le reste du contenu que vous envoyez à l’IA.</li>
+          <li>L’application n’a pas encore été testée sur macOS, ni avec Microsoft Office lui-même.</li>
         </ul>
       </div>
     </div>
     <figure class="shot mt-32">
       <picture>
         <source srcset="captures/dossier_2_bilan_sombre_1280x800.png" media="(prefers-color-scheme: dark)">
-        <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois vérifications (reconnaître quelqu'un, relier à d'autres fichiers, deviner une information), puis les points à corriger et le bouton Tout corriger.">
+        <img src="captures/dossier_2_bilan_1280x800.png" width="1280" height="800" loading="lazy" alt="Étape Bilan : le verdict, les trois vérifications (reconnaître quelqu’un, relier à d’autres fichiers, deviner une information), puis les points à corriger et le bouton Tout corriger.">
       </picture>
-      <figcaption>Bilan avant envoi : les trois vérifications, et ce qu'il reste à corriger.</figcaption>
+      <figcaption>Bilan avant envoi : les trois vérifications, et ce qu’il reste à corriger.</figcaption>
     </figure>
   </div>
 </section>
@@ -246,7 +250,7 @@
         <li><strong>macOS</strong> : macOS 13.4 (Ventura) ou plus récent, sur un Mac Apple Silicon (M1 et suivants).</li>
         <li><strong>Mémoire</strong> : 4 Go ; 8 Go conseillés pour les classeurs de plus de 10 000 lignes.</li>
         <li><strong>Disque</strong> : 300 Mo libres, en plus de la place des fichiers produits.</li>
-        <li>Ni installation, ni droits d'administrateur, ni connexion à Internet.</li>
+        <li>Ni installation, ni droits d’administrateur, ni connexion à Internet.</li>
       </ul>
     </div>
 
@@ -262,9 +266,9 @@
             <p class="empty">Empreintes disponibles à la publication de la première version. <a href="https://github.com/gharel/anonymiseur/releases">Page des versions</a></p>
             <div class="hash" hidden><code class="hash-val" id="h-exe"></code><button type="button" class="btn sec small copy" data-target="h-exe"><svg class="i sm" aria-hidden="true"><use href="#i-clipboard-paste"/></svg><span class="t">Copier</span></button></div>
             <p><a class="vt" hidden rel="noopener" href="#">Analyser avec VirusTotal</a></p>
-            <p>Pour recalculer l'empreinte (PowerShell) :</p>
+            <p>Pour recalculer l’empreinte (PowerShell) :</p>
             <code class="cmd">Get-FileHash .\Anonymiseur.exe -Algorithm SHA256</code>
-            <p>ou, dans l'invite de commandes :</p>
+            <p>ou, dans l’invite de commandes :</p>
             <code class="cmd">certutil -hashfile Anonymiseur.exe SHA256</code>
           </details>
         </div>
@@ -283,7 +287,7 @@
             <p class="empty">Empreintes disponibles à la publication de la première version. <a href="https://github.com/gharel/anonymiseur/releases">Page des versions</a></p>
             <div class="hash" hidden><code class="hash-val" id="h-arm"></code><button type="button" class="btn sec small copy" data-target="h-arm"><svg class="i sm" aria-hidden="true"><use href="#i-clipboard-paste"/></svg><span class="t">Copier</span></button></div>
             <p><a class="vt" hidden rel="noopener" href="#">Analyser avec VirusTotal</a></p>
-            <p>Pour recalculer l'empreinte (Terminal) :</p>
+            <p>Pour recalculer l’empreinte (Terminal) :</p>
             <code class="cmd">shasum -a 256 Anonymiseur-macos-arm64.zip</code>
           </details>
         </div>
@@ -295,19 +299,19 @@
       <a href="https://github.com/gharel/anonymiseur/releases">Toutes les versions</a>
       <a href="https://github.com/gharel/anonymiseur/releases/latest/download/SHA256SUMS">Empreintes SHA-256 (SHA256SUMS)</a>
     </div>
-    <p class="note mt-12">Comparez l'empreinte de votre fichier à celle affichée ici : si elles diffèrent, ne l'ouvrez pas. Le lien VirusTotal ouvre le rapport d'analyse de ce fichier sur le site de VirusTotal.</p>
+    <p class="note mt-12">Comparez l’empreinte de votre fichier à celle affichée ici : si elles diffèrent, ne l’ouvrez pas. Le lien VirusTotal ouvre le rapport d’analyse de ce fichier sur le site de VirusTotal.</p>
   </div>
 </section>
 
 <section id="lancement" aria-labelledby="t-lancement">
   <div class="wrap">
     <h2 id="t-lancement">Premier lancement</h2>
-    <p class="intro">L'application n'est pas signée : votre système affichera un avertissement. C'est attendu, voici comment continuer.</p>
+    <p class="intro">L’application n’est pas signée : votre système affichera un avertissement. C’est attendu, voici comment continuer.</p>
     <div class="grid c2">
       <div class="card">
         <h3><svg class="i lg" aria-hidden="true"><use href="#i-monitor"/></svg>Windows</h3>
         <ol class="pas">
-          <li>À l'avertissement SmartScreen, cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ».</li>
+          <li>À l’avertissement SmartScreen, cliquez sur « Informations complémentaires », puis sur « Exécuter quand même ».</li>
           <li>Si Smart App Control bloque le fichier : clic droit sur le fichier, Propriétés, cochez « Débloquer », puis validez.</li>
         </ol>
       </div>
@@ -315,7 +319,7 @@
         <h3><svg class="i lg" aria-hidden="true"><use href="#i-monitor"/></svg>macOS 15 et suivants</h3>
         <ol class="pas">
           <li>Ouvrez Réglages Système, puis Confidentialité et sécurité.</li>
-          <li>Cliquez sur « Ouvrir quand même » à côté du message concernant l'application.</li>
+          <li>Cliquez sur « Ouvrir quand même » à côté du message concernant l’application.</li>
         </ol>
       </div>
     </div>
@@ -326,7 +330,7 @@
 <footer>
   <div class="wrap">
     <p>Anonymiseur est un logiciel libre de <a href="https://formation.skazy.nc/">Skazy Formation</a>, distribué sous licence <a href="https://github.com/gharel/anonymiseur/blob/main/LICENSE">AGPL-3.0</a>. <a href="https://github.com/gharel/anonymiseur">Code source sur GitHub</a>.</p>
-    <p class="muted">Les logos et la marque Skazy Formation ne sont pas couverts par cette licence. Cette page ne charge aucune ressource extérieure et n'utilise aucun traceur.</p>
+    <p class="muted">Les logos et la marque Skazy Formation ne sont pas couverts par cette licence. Cette page ne charge aucune ressource extérieure et n’utilise aucun traceur.</p>
   </div>
 </footer>
 </body>

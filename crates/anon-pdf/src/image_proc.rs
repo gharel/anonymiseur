@@ -58,10 +58,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Decoded, FormatError> {
         .map_err(|_| corrupt("lecture impossible"))?;
     let format = reader
         .format()
-        .ok_or_else(|| FormatError::Unsupported("format d'image inconnu".into()))?;
+        .ok_or_else(|| FormatError::Unsupported("format d’image inconnu".into()))?;
     if !supported_format(format) {
         return Err(FormatError::Unsupported(
-            "format d'image non pris en charge".into(),
+            "format d’image non pris en charge".into(),
         ));
     }
     let mut limits = Limits::default();
@@ -131,7 +131,7 @@ pub(crate) fn encode(image: &DynamicImage, format: ImageFormat) -> Result<Vec<u8
         }
         _ => normalized
             .write_to(&mut out, format)
-            .map_err(|_| FormatError::Other("encodage de l'image impossible".into()))?,
+            .map_err(|_| FormatError::Other("encodage de l’image impossible".into()))?,
     }
     Ok(out.into_inner())
 }

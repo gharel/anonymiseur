@@ -123,9 +123,9 @@ pub enum VaultError {
         "Mot de passe incorrect. Vérifiez les majuscules et les tirets. Si le mot de passe est juste, le fichier de clé est abîmé."
     )]
     WrongPassword,
-    #[error("Ce fichier n'est pas une table de correspondance Anonymiseur.")]
+    #[error("Ce fichier n’est pas une table de correspondance Anonymiseur.")]
     NotAVault,
-    #[error("Ce fichier n'est pas une bibliothèque de termes Anonymiseur.")]
+    #[error("Ce fichier n’est pas une bibliothèque de termes Anonymiseur.")]
     NotALibrary,
     #[error("Version de fichier non prise en charge ({0}).")]
     UnsupportedVersion(u32),
@@ -135,9 +135,9 @@ pub enum VaultError {
     Irreversible,
     #[error("Erreur cryptographique interne.")]
     Crypto,
-    #[error("Le trousseau du système n'est pas disponible sur cette plateforme.")]
+    #[error("Le trousseau du système n’est pas disponible sur cette plateforme.")]
     KeychainUnavailable,
-    #[error("Le trousseau du système a refusé l'accès (verrouillé ou non autorisé).")]
+    #[error("Le trousseau du système a refusé l’accès (verrouillé ou non autorisé).")]
     KeychainDenied,
     #[error("Le trousseau du système a signalé une erreur.")]
     KeychainFailure,

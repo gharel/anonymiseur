@@ -67,9 +67,9 @@ pub fn unverified_line(masked: usize, visible: &[String]) -> Option<String> {
         return None;
     }
     let head = if n == 1 {
-        "1 valeur n'a pas été vérifiée".to_owned()
+        "1 valeur n’a pas été vérifiée".to_owned()
     } else {
-        format!("{n} valeurs n'ont pas été vérifiées")
+        format!("{n} valeurs n’ont pas été vérifiées")
     };
     let mut cited: Vec<String> = visible
         .iter()
@@ -1556,35 +1556,35 @@ mod tests {
         assert_eq!(
             unverified_line(3, &v(&["Standard Nautilus"])).as_deref(),
             Some(
-                "4 valeurs n'ont pas été vérifiées : 3 resteront masquées, 1 restera visible \
+                "4 valeurs n’ont pas été vérifiées : 3 resteront masquées, 1 restera visible \
                  (« Standard Nautilus »)."
             )
         );
         // Singulier.
         assert_eq!(
             unverified_line(1, &[]).as_deref(),
-            Some("1 valeur n'a pas été vérifiée : elle restera masquée.")
+            Some("1 valeur n’a pas été vérifiée : elle restera masquée.")
         );
         assert_eq!(
             unverified_line(0, &v(&["Rose"])).as_deref(),
-            Some("1 valeur n'a pas été vérifiée : elle restera visible (« Rose »).")
+            Some("1 valeur n’a pas été vérifiée : elle restera visible (« Rose »).")
         );
         assert_eq!(
             unverified_line(1, &v(&["Rose", "Corail"])).as_deref(),
             Some(
-                "3 valeurs n'ont pas été vérifiées : 1 restera masquée, 2 resteront visibles \
+                "3 valeurs n’ont pas été vérifiées : 1 restera masquée, 2 resteront visibles \
                  (« Rose », « Corail »)."
             )
         );
         assert_eq!(
             unverified_line(2, &[]).as_deref(),
-            Some("2 valeurs n'ont pas été vérifiées : elles resteront masquées.")
+            Some("2 valeurs n’ont pas été vérifiées : elles resteront masquées.")
         );
         // Trois valeurs visibles citées au plus, puis « … ».
         assert_eq!(
             unverified_line(0, &v(&["A", "B", "C", "D"])).as_deref(),
             Some(
-                "4 valeurs n'ont pas été vérifiées : elles resteront visibles (« A », « B », \
+                "4 valeurs n’ont pas été vérifiées : elles resteront visibles (« A », « B », \
                  « C », …)."
             )
         );
@@ -1612,7 +1612,7 @@ mod tests {
         assert_eq!(
             s.unverified_line().as_deref(),
             Some(
-                "2 valeurs n'ont pas été vérifiées : 1 restera masquée, 1 restera visible \
+                "2 valeurs n’ont pas été vérifiées : 1 restera masquée, 1 restera visible \
                  (« gérant »)."
             )
         );
@@ -2234,7 +2234,7 @@ mod tests {
         s.review.search = "gerant".to_owned();
         s.set_preview(true);
         let found = s.review.found.expect("« gérant » est resté visible");
-        assert!(!s.refresh_found(), "rien n'a changé : rien à recalculer");
+        assert!(!s.refresh_found(), "rien n’a changé : rien à recalculer");
         assert_eq!(s.review.found, Some(found));
         // « gérant » masqué : il n'est plus dans le texte qui partira.
         assert!(s.decide(id(&s, "gérant"), true, &session));

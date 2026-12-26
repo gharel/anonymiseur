@@ -2,7 +2,7 @@
 source: crates/anon-engine/tests/evaluation.rs
 expression: before
 ---
-# Fiche d'évaluation
+# Fiche d’évaluation
 
 Évaluation du 15/11/2026 · Anonymiseur x.y.z
 
@@ -14,11 +14,11 @@ expression: before
 
 | Élément | Valeur |
 |---|---|
-| Objectif | Masquer pour l'IA (pseudonymisation, réversible avec la clé de restauration) |
+| Objectif | Masquer pour l’IA (pseudonymisation, réversible avec la clé de restauration) |
 | Destinataire | Assistant IA grand public |
-| Approche | Approche simplifiée : toute voie de réidentification compte, quel que soit l'attaquant |
-| Taille minimale d'un groupe | 5 personnes |
-| Référentiel | Projet de lignes directrices 02/2026 du CEPD sur l'anonymisation (version 1.0 du 7 juillet 2026, soumise à consultation) : isolement, recoupement, déduction ; approche simplifiée de la version 2.0 de l'outil |
+| Approche | Approche simplifiée : toute voie de réidentification compte, quel que soit l’attaquant |
+| Taille minimale d’un groupe | 5 personnes |
+| Référentiel | Projet de lignes directrices 02/2026 du CEPD sur l’anonymisation (version 1.0 du 7 juillet 2026, soumise à consultation) : isolement, recoupement, déduction ; approche simplifiée de la version 2.0 de l’outil |
 
 ## Documents traités
 
@@ -62,13 +62,13 @@ Aucun échec.
 | tableau 1, groupe 6 | échec | réussi | réussi | 1 | Autre, Lieu, Âge |
 | tableau 1, groupe 7 | réussi | réussi | réussi | 5 | Autre, Lieu, Âge |
 
-Les indices visibles sont ce qu'une IA pourrait croiser pour deviner qui est concerné (§ 82 et 83).
+Les indices visibles sont ce qu’une IA pourrait croiser pour deviner qui est concerné (§ 82 et 83).
 
 ## Risques résiduels acceptés
 
 - Risques acceptés : à compléter
 - Justification : à compléter
-- Hors de portée de l'outil : le recoupement avec des données externes qu'il ne connaît pas, et les indices de style (tournures, fautes récurrentes) qui trahissent un auteur.
+- Hors de portée de l’outil : le recoupement avec des données externes qu’il ne connaît pas, et les indices de style (tournures, fautes récurrentes) qui trahissent un auteur.
 
 ## Base légale et finalité
 
@@ -87,6 +87,6 @@ Réévaluez plus tôt en cas de :
 
 ## Responsabilité
 
-L'outil documente une évaluation prudente, à titre d'aide à la décision ; ses estimations donnent un ordre de grandeur. Le responsable de traitement décide et répond de sa décision (RGPD, art. 5, § 2, et art. 24). Conservez cette fiche avec le dossier (§ 41).
+L’outil documente une évaluation prudente, à titre d’aide à la décision ; ses estimations donnent un ordre de grandeur. Le responsable de traitement décide et répond de sa décision (RGPD, art. 5, § 2, et art. 24). Conservez cette fiche avec le dossier (§ 41).
 
 Cette fiche ne contient que des balises, des catégories et des nombres.

@@ -141,7 +141,7 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
             );
             chip(
                 ui,
-                "Masquer pour l'IA · Assistant IA grand public",
+                "Masquer pour l’IA · Assistant IA grand public",
                 "Objectif et destinataire",
             );
             let recipients: Vec<(Recipient, &str)> =
@@ -177,7 +177,7 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
         StepBar::new(&steps).show(ui);
     });
 
-    section(ui, "Choix de l'objectif", |ui| {
+    section(ui, "Choix de l’objectif", |ui| {
         ui.columns(2, |cols| {
             if let [a, b] = cols {
                 a.add(
@@ -191,7 +191,7 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
                 b.add(
                     ChoiceCard::new(
                         "Autre choix",
-                        "Conséquence de l'autre choix, sur une ou deux lignes.",
+                        "Conséquence de l’autre choix, sur une ou deux lignes.",
                         false,
                     )
                     .note(Icon::Lock, "Note en vert"),
@@ -225,7 +225,7 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
                     .id_salt("galerie-vide")
                     .show(a);
                 TextField::new("Valeur saisie", &mut st.filled)
-                    .hint("Texte d'aide sous le champ.")
+                    .hint("Texte d’aide sous le champ.")
                     .id_salt("galerie-rempli")
                     .show(a);
                 TextField::new("Champ actif", &mut st.focused)
@@ -280,7 +280,7 @@ pub fn show(ui: &mut Ui, st: &mut GalleryState) {
         Banner::warning("Vérifiez ce point avant de continuer.")
             .title("Avertissement")
             .show(ui);
-        Banner::error("Le fichier n'a pas été livré.").show(ui);
+        Banner::error("Le fichier n’a pas été livré.").show(ui);
     });
 
     section(ui, "Progression", |ui| {

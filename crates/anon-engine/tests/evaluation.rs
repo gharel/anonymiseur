@@ -623,7 +623,7 @@ fn fiche_sans_valeur_ni_forme_generalisee() {
     assert!(!folded(&before).contains("anonyme"), "{before}");
     assert!(folded(&after).contains("anonyme pour un assistant ia grand public"));
     for title in [
-        "# Fiche d'évaluation",
+        "# Fiche d’évaluation",
         "## Conclusion",
         "## Techniques appliquées",
         "## Résultat par critère",
@@ -749,11 +749,11 @@ fn seuil_de_groupe_passe_a_3_et_echoue_a_10() {
     let md10 = fiche(&a10);
     assert!(
         md3.contains(
-            "| Taille minimale d'un groupe | 3 personnes, moins prudent que la recommandation (5) |"
+            "| Taille minimale d’un groupe | 3 personnes, moins prudent que la recommandation (5) |"
         ),
         "{md3}"
     );
-    assert!(md10.contains("| Taille minimale d'un groupe | 10 personnes |"));
+    assert!(md10.contains("| Taille minimale d’un groupe | 10 personnes |"));
     assert!(md10.contains("groupe de 4 lignes, moins de 10"), "{md10}");
     let folded = |s: &str| anon_replace::key(s);
     assert!(folded(&md3).contains("anonyme pour un assistant ia grand public"));

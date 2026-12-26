@@ -126,8 +126,8 @@ pub fn kind_in_sentence(kind: EntityKind) -> String {
 /// « Jean Dupont, personne, masqué, 10 fois ».
 pub fn announce(span: &Span, info: &ValueInfo) -> String {
     let state = match (look(span, Some(info)), span.masked) {
-        (Look::Pending, true) => "à décider, masqué pour l'instant",
-        (Look::Pending, false) => "à décider, visible pour l'instant",
+        (Look::Pending, true) => "à décider, masqué pour l’instant",
+        (Look::Pending, false) => "à décider, visible pour l’instant",
         (_, true) => "masqué",
         (_, false) => "laissé visible",
     };
@@ -1321,7 +1321,7 @@ Personne · 10 fois"
         };
         assert_eq!(
             announce(&span, &pending),
-            "Jean Dupont, personne, à décider, masqué pour l'instant, 1 fois"
+            "Jean Dupont, personne, à décider, masqué pour l’instant, 1 fois"
         );
         assert_eq!(look(&span, Some(&pending)), Look::Pending);
         assert_eq!(kind_in_sentence(EntityKind::Iban), "IBAN");

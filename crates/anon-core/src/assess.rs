@@ -40,7 +40,7 @@ impl Goal {
 
     pub fn label(self) -> &'static str {
         match self {
-            Goal::Mask => "Masquer pour l'IA",
+            Goal::Mask => "Masquer pour l’IA",
             Goal::Anonymize => "Anonymiser définitivement",
         }
     }

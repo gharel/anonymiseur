@@ -18,7 +18,7 @@ use super::card_title;
 pub const TITLE: &str = "Décider par colonne";
 /// Pourquoi chaque valeur doit être confirmée, même d'un coup.
 pub const WHY: &str = "Une valeur est remplacée partout dans le dossier, pas seulement dans sa \
-colonne : un « 12 » masqué l'est aussi dans « 12 rue des Essais ».";
+colonne : un « 12 » masqué l’est aussi dans « 12 rue des Essais ».";
 /// Actions d'un groupe.
 pub const MASK_COLUMN: &str = "Masquer toute la colonne";
 pub const KEEP_COLUMN: &str = "Laisser visible";
@@ -59,7 +59,7 @@ pub fn detail_label(g: &ColumnGroup) -> String {
 /// Bouton qui déplie ou replie la liste : « Afficher les 2 autres colonnes ».
 pub fn more_label(hidden: usize) -> String {
     if hidden == 1 {
-        "Afficher l'autre colonne".to_owned()
+        "Afficher l’autre colonne".to_owned()
     } else {
         format!("Afficher les {hidden} autres colonnes")
     }

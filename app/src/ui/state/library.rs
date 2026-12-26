@@ -145,7 +145,7 @@ pub fn message(e: &VaultError) -> String {
             "Phrase de passe incorrecte. Vérifiez les majuscules et les tirets.".to_owned()
         }
         VaultError::NotALibrary | VaultError::NotAVault => {
-            "Ce fichier n'est pas une bibliothèque de termes Anonymiseur.".to_owned()
+            "Ce fichier n’est pas une bibliothèque de termes Anonymiseur.".to_owned()
         }
         VaultError::Corrupt => "Le fichier est abîmé ou incomplet.".to_owned(),
         other => other.to_string(),
@@ -158,7 +158,7 @@ pub const WRITE_FAILED: &str = "Écriture impossible à cet endroit.";
 pub const READ_FAILED: &str = "Lecture impossible : le fichier a peut-être été déplacé.";
 /// Texte quand le trousseau manque.
 pub const NO_KEYCHAIN: &str =
-    "Le trousseau du système n'est pas disponible : la phrase de passe ne peut pas être retenue.";
+    "Le trousseau du système n’est pas disponible : la phrase de passe ne peut pas être retenue.";
 
 impl LibraryState {
     /// Cherche la bibliothèque à `path` et l'ouvre avec la phrase du trousseau.
@@ -694,7 +694,7 @@ mod tests {
         );
         assert_eq!(
             s.unlock_error.as_deref(),
-            Some("Ce fichier n'est pas une bibliothèque de termes Anonymiseur.")
+            Some("Ce fichier n’est pas une bibliothèque de termes Anonymiseur.")
         );
         s.sync(&lists().0, &lists().1, TODAY);
         s.persist().unwrap();
@@ -776,7 +776,7 @@ mod tests {
         let key = anon_vault::seal(&anon_core::Session::new(), "x").unwrap();
         assert_eq!(
             theirs.import(&key, "x"),
-            Err("Ce fichier n'est pas une bibliothèque de termes Anonymiseur.".to_owned())
+            Err("Ce fichier n’est pas une bibliothèque de termes Anonymiseur.".to_owned())
         );
         let _ = std::fs::remove_dir_all(&d);
     }

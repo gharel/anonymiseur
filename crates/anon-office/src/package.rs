@@ -166,7 +166,7 @@ impl<'a> Package<'a> {
         }
         let mut archive = ZipArchive::new(Cursor::new(input)).map_err(zip_err)?;
         if archive.len() > MAX_ENTRIES {
-            return Err(FormatError::corrupt("archive", "trop d'entrées"));
+            return Err(FormatError::corrupt("archive", "trop d’entrées"));
         }
         let mut entries = Vec::with_capacity(archive.len());
         let mut seen = HashSet::new();
@@ -176,7 +176,7 @@ impl<'a> Package<'a> {
             if !safe_name(&name) {
                 return Err(FormatError::corrupt(
                     label(&name, i),
-                    "nom d'entrée dangereux",
+                    "nom d’entrée dangereux",
                 ));
             }
             if !seen.insert(name.clone()) {
@@ -233,7 +233,7 @@ impl<'a> Package<'a> {
             mut archive,
             entries,
         } = self;
-        let werr = |_| FormatError::Other("écriture de l'archive impossible".into());
+        let werr = |_| FormatError::Other("écriture de l’archive impossible".into());
         let mut w = ZipWriter::new(Cursor::new(Vec::new()));
         for (i, entry) in entries.iter().enumerate() {
             match actions.get(i).unwrap_or(&Action::Keep) {

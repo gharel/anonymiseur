@@ -139,7 +139,7 @@ impl MediaTransform for Masker<'_> {
                     self.state().warnings.push(Warning::new(
                         WarningCode::ImageNotProcessed,
                         name,
-                        "Image illisible par l'OCR, laissée telle quelle : vérifiez-la à l'œil.",
+                        "Image illisible par l’OCR, laissée telle quelle : vérifiez-la à l’œil.",
                     ));
                     // Les zones manuelles s'appliquent quand même.
                     Cow::Owned(OcrPage::default())

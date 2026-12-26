@@ -40,7 +40,7 @@ impl IaStatus {
     pub fn detail(self) -> &'static str {
         match self {
             IaStatus::Active => {
-                "Un modèle d'IA embarqué repère les noms, sans connexion, en plus des règles et \
+                "Un modèle d’IA embarqué repère les noms, sans connexion, en plus des règles et \
 des dictionnaires."
             }
             IaStatus::Absente => "Édition Lite : détection par règles et dictionnaires",

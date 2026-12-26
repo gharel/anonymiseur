@@ -323,8 +323,8 @@ pub fn rejected_banner(ui: &mut Ui, rejected: &[Rejected]) -> bool {
 pub fn ner_skipped_text(cells: usize) -> String {
     let what = count_label(
         cells,
-        "cellule a été lue sans l'IA de noms",
-        "cellules ont été lues sans l'IA de noms",
+        "cellule a été lue sans l’IA de noms",
+        "cellules ont été lues sans l’IA de noms",
     );
     format!(
         "{what} : les prénoms et les noms y ont été cherchés par les dictionnaires et les règles seulement. Parcourez les colonnes de texte libre pour repérer un nom rare."
@@ -345,9 +345,9 @@ fn ner_skipped_banner(ui: &mut Ui, st: &AnonymizeState) {
 /// jusqu'à la fermeture de l'application seulement si l'utilisateur a choisi
 /// « Ne pas conserver ».
 pub fn always_card_text(session_only: bool) -> String {
-    let mut text = "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit). L'analyse est relancée à chaque modification.".to_owned();
+    let mut text = "Termes cherchés dans tous les documents, même si la détection les manque (nom de projet, client, lieu-dit). L’analyse est relancée à chaque modification.".to_owned();
     if session_only {
-        text.push_str(" Ils durent jusqu'à la fermeture de l'application.");
+        text.push_str(" Ils durent jusqu’à la fermeture de l’application.");
     }
     text
 }
@@ -361,7 +361,7 @@ fn always_card(ui: &mut Ui, st: &mut AnonymizeState, fx: &mut Vec<Effect>) {
         muted(ui, &always_card_text(st.terms_session_only));
         if ui
             .add(PillButton::ghost(OPEN_LIBRARY).icon(Icon::Lock).small())
-            .on_hover_text("Voir, partager ou importer les termes conservés d'un dossier à l'autre")
+            .on_hover_text("Voir, partager ou importer les termes conservés d’un dossier à l’autre")
             .clicked()
         {
             fx.push(Effect::OpenLibrary);
@@ -884,11 +884,11 @@ fn table_card(
                                         ui.add_space(w);
                                     }
                                 }
-                                let label = format!("Plus d'actions : {}", c.value);
+                                let label = format!("Plus d’actions : {}", c.value);
                                 let more = more_button_tip(
                                     ui,
                                     &label,
-                                    "Plus d'actions",
+                                    "Plus d’actions",
                                     p.text_secondary,
                                 );
                                 egui::Popup::menu(&more).show(|ui| {

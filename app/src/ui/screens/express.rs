@@ -234,7 +234,7 @@ fn header(ui: &mut Ui, r: &ExpressReview) {
     if pending > 0 {
         line.push_str(&format!(" · {pending} à décider"));
     }
-    line.push_str(" · le texte copié n'est remplacé qu'après votre accord");
+    line.push_str(" · le texte copié n’est remplacé qu’après votre accord");
     caption(ui, &line);
 }
 
@@ -358,7 +358,7 @@ fn reason(r: &ExpressReview, id: usize) -> &'static str {
     match (c.ambiguous, c.confidence < SELECT_MIN_CONFIDENCE) {
         (true, true) => "Mot courant ou valeur courte, détecté avec peu de certitude.",
         (true, false) => {
-            "Mot courant ou valeur courte : il peut désigner autre chose qu'une donnée à masquer."
+            "Mot courant ou valeur courte : il peut désigner autre chose qu’une donnée à masquer."
         }
         _ => "Détection incertaine : vérifiez-la dans le texte.",
     }
@@ -434,8 +434,8 @@ fn queue_panel(ui: &mut Ui, r: &mut ExpressReview) {
             let state = match (decided, c.selected) {
                 (true, true) => "décidé : masquée",
                 (true, false) => "décidé : laissée visible",
-                (false, true) => "masquée pour l'instant",
-                (false, false) => "visible pour l'instant",
+                (false, true) => "masquée pour l’instant",
+                (false, false) => "visible pour l’instant",
             };
             caption(
                 ui,

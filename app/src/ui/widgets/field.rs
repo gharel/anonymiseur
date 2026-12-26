@@ -422,7 +422,7 @@ pub enum Mark {
 pub const MARK_PAD_Y: f32 = 2.0;
 
 /// Infobulle d'une valeur restaurée avec réserve.
-pub const RESERVED_HINT: &str = "Balise retrouvée sous une forme modifiée par l'IA : vérifiez.";
+pub const RESERVED_HINT: &str = "Balise retrouvée sous une forme modifiée par l’IA : vérifiez.";
 
 /// Infobulle d'une plage surlignée, au survol.
 pub fn mark_hint(mark: Mark) -> Option<&'static str> {

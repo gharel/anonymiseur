@@ -6,7 +6,7 @@
 use super::*;
 
 /// Titre de la fenêtre et lien qui l'ouvre (panneau des raccourcis, palette).
-pub const ABOUT_TITLE: &str = "À propos d'Anonymiseur";
+pub const ABOUT_TITLE: &str = "À propos d’Anonymiseur";
 /// Page des publications du projet.
 pub const RELEASES_URL: &str = "https://github.com/gharel/anonymiseur/releases";
 pub const SEE_RELEASES: &str = "Voir les publications";
@@ -28,27 +28,20 @@ pub const LITE_PILL_GAP: f32 = 4.0;
 pub const LITE_PILL_W: f32 = 48.0;
 /// Les limites connues, reprises du fichier LISEZMOI du dépôt (README).
 pub const KNOWN_LIMITS: [&str; 3] = [
-    "« Masquer pour l'IA » est une pseudonymisation : tant que la clé existe, les données peuvent être retrouvées.",
-    "Aucune détection n'est exhaustive : un nom rare, une faute de frappe ou un format inhabituel peuvent passer. Relisez toujours l'étape Vérifier.",
-    "Le bilan est une estimation : la décision d'anonymat et sa justification restent celles du responsable de traitement.",
+    "« Masquer pour l’IA » est une pseudonymisation : tant que la clé existe, les données peuvent être retrouvées.",
+    "Aucune détection n’est exhaustive : un nom rare, une faute de frappe ou un format inhabituel peuvent passer. Relisez toujours l’étape Vérifier.",
+    "Le bilan est une estimation : la décision d’anonymat et sa justification restent celles du responsable de traitement.",
 ];
 
-/// Édition de l'exécutable : « complète » ou « Lite ».
-pub fn edition() -> &'static str {
-    if crate::moteur::EDITION_LITE {
-        "Lite"
-    } else {
-        "complète"
-    }
-}
-
-/// Ligne de version : « Version 2.1.0 · édition complète ».
+/// Ligne de version : « Version 2.1.0 ». Une seule édition est publiée ; une
+/// compilation sans IA dit « Version 2.1.0 · édition Lite ».
 pub fn version_line() -> String {
-    format!(
-        "Version {} · édition {}",
-        env!("CARGO_PKG_VERSION"),
-        edition()
-    )
+    let version = concat!("Version ", env!("CARGO_PKG_VERSION"));
+    if crate::moteur::EDITION_LITE {
+        format!("{version} · édition Lite")
+    } else {
+        version.to_owned()
+    }
 }
 
 impl AnonApp {

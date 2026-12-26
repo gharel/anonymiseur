@@ -34,7 +34,7 @@ const MIN_ROWS: usize = 12;
 /// titres, message.
 const CHROME_H: f32 = 232.0;
 /// Consigne de l'étape, sous l'en-tête.
-pub const INSTRUCTION: &str = "Collez la réponse de l'IA : les vrais noms reviennent.";
+pub const INSTRUCTION: &str = "Collez la réponse de l’IA : les vrais noms reviennent.";
 /// Bouton d'enregistrement de la réponse restaurée, et les choix de son menu.
 pub const SAVE_LABEL: &str = "Enregistrer";
 pub const SAVE_WORD: &str = "Document Word (.docx)";
@@ -48,8 +48,8 @@ const HEAD_ICON: f32 = 20.0;
 const RESTORED_TITLE: &str = "Réponse restaurée";
 
 /// Message après la destruction d'une clé.
-pub const DESTROYED: &str = "Les réponses de l'IA ne peuvent plus être restaurées avec cette \
-clé. Vos documents d'origine restent des données personnelles : conservez-les ou supprimez-les \
+pub const DESTROYED: &str = "Les réponses de l’IA ne peuvent plus être restaurées avec cette \
+clé. Vos documents d’origine restent des données personnelles : conservez-les ou supprimez-les \
 selon vos règles.";
 
 /// Hauteur des deux zones de texte pour une zone de contenu haute de `view_h`.
@@ -155,7 +155,7 @@ fn unlock_card(
         if !ctx.keychain {
             caption(
                 ui,
-                "Option indisponible : le trousseau du système n'est pas accessible.",
+                "Option indisponible : le trousseau du système n’est pas accessible.",
             );
         }
         let blocker = st.unlock_blocker();
@@ -187,7 +187,7 @@ fn key_bar(ui: &mut Ui, st: &mut DeanonymizeState, ctx: &ResponseContext, fx: &m
     if let (Some(until), false) = (&expired, confirming) {
         Banner::warning(
             "Une clé conservée plus longtemps que prévu prolonge le traitement des données. \
-Détruisez-la si vous n'en avez plus besoin.",
+Détruisez-la si vous n’en avez plus besoin.",
         )
         .title(&format!(
             "La durée de conservation de cette clé est dépassée depuis le {until}."
@@ -226,7 +226,7 @@ Détruisez-la si vous n'en avez plus besoin.",
                 }
             }
             if let (Some(until), None) = (&until, &expired) {
-                caption(ui, &format!("À conserver jusqu'au {until}"));
+                caption(ui, &format!("À conserver jusqu’au {until}"));
             }
         });
     });
@@ -239,7 +239,7 @@ Détruisez-la si vous n'en avez plus besoin.",
 
 /// Texte de la confirmation de la destruction de la clé.
 pub const DESTROY_TEXT: &str = "Le fichier de la clé est supprimé et son mot de passe oublié \
-par cet ordinateur : aucune réponse ne pourra plus être restaurée. Vos documents d'origine \
+par cet ordinateur : aucune réponse ne pourra plus être restaurée. Vos documents d’origine \
 restent des données personnelles.";
 
 /// Confirmation de la destruction de la clé ; `expired` : date de fin de
@@ -362,11 +362,11 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
             .icon(Icon::ClipboardPaste)
             .small();
         let coller_w = coller.natural_width(ui);
-        column_head(ui, Icon::Sparkles, "Réponse de l'IA", coller_w, |ui| {
+        column_head(ui, Icon::Sparkles, "Réponse de l’IA", coller_w, |ui| {
             if ui
                 .add(coller)
                 .on_hover_text(shortcuts::with_shortcut(
-                    "Coller la réponse de l'IA et la restaurer aussitôt",
+                    "Coller la réponse de l’IA et la restaurer aussitôt",
                     shortcuts::PASTE,
                 ))
                 .clicked()
@@ -374,8 +374,8 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
                 fx.push(Effect::PasteAndRestore);
             }
         });
-        let r = TextField::new("Réponse de l'IA à restaurer", &mut st.pasted)
-            .placeholder("Collez ici la réponse de l'IA, avec ses balises [PERSONNE_1]…")
+        let r = TextField::new("Réponse de l’IA à restaurer", &mut st.pasted)
+            .placeholder("Collez ici la réponse de l’IA, avec ses balises [PERSONNE_1]…")
             .id_salt(RESPONSE_FIELD)
             .hide_label()
             .area_height(h)
@@ -388,7 +388,7 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
     let restored = |ui: &mut Ui, st: &mut DeanonymizeState, fx: &mut Vec<Effect>| {
         ui.spacing_mut().item_spacing.y = p.space(2);
         let ready = st.text_result.is_some();
-        let none = (!ready).then_some("Collez d'abord la réponse de l'IA.");
+        let none = (!ready).then_some("Collez d’abord la réponse de l’IA.");
         let actions_w = save_button().natural_width(ui);
         column_head(ui, Icon::CircleCheck, RESTORED_TITLE, actions_w, |ui| {
             let save = super::guarded_button(ui, save_button(), none);
@@ -416,7 +416,7 @@ fn side_by_side(ui: &mut Ui, st: &mut DeanonymizeState, view_h: f32, fx: &mut Ve
                         None => {
                             muted(
                                 ui,
-                                "La réponse restaurée s'affiche ici, avec les vraies valeurs.",
+                                "La réponse restaurée s’affiche ici, avec les vraies valeurs.",
                             );
                         }
                     });
@@ -479,12 +479,12 @@ pub fn reserved_line(reserved: usize) -> Option<String> {
     match reserved {
         0 => None,
         1 => Some(
-            "1 balise restaurée avec réserve : l'IA a modifié sa forme. Vérifiez la valeur \
+            "1 balise restaurée avec réserve : l’IA a modifié sa forme. Vérifiez la valeur \
 surlignée en bleu."
                 .to_owned(),
         ),
         n => Some(format!(
-            "{n} balises restaurées avec réserve : l'IA a modifié leur forme. Vérifiez les \
+            "{n} balises restaurées avec réserve : l’IA a modifié leur forme. Vérifiez les \
 valeurs surlignées en bleu."
         )),
     }
@@ -505,10 +505,10 @@ pub fn unknown_line(unknown: &[String]) -> Option<String> {
     match unknown {
         [] => None,
         [one] => Some(format!(
-            "1 balise ne figure pas dans la clé : {one}. L'IA l'a peut-être inventée."
+            "1 balise ne figure pas dans la clé : {one}. L’IA l’a peut-être inventée."
         )),
         tags => Some(format!(
-            "{} balises ne figurent pas dans la clé : {}. L'IA les a peut-être inventées.",
+            "{} balises ne figurent pas dans la clé : {}. L’IA les a peut-être inventées.",
             tags.len(),
             tags.join(", ")
         )),
@@ -536,7 +536,7 @@ fn message(ui: &mut Ui, st: &DeanonymizeState) {
     let unused = unused_tags(r);
     if !unused.is_empty() {
         let text = format!(
-            "{} : absentes de la réponse. L'IA les a peut-être supprimées ou réécrites.",
+            "{} : absentes de la réponse. L’IA les a peut-être supprimées ou réécrites.",
             unused.join(", ")
         );
         Banner::info(&text).title("Balises non retrouvées").show(ui);
@@ -549,7 +549,7 @@ fn files_card(ui: &mut Ui, st: &mut DeanonymizeState, fx: &mut Vec<Effect>) {
     Card::new().show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = p.space(3);
         control_row(ui, CONTROL_SM, |ui| {
-            card_title(ui, Icon::File, "Fichiers renvoyés par l'IA");
+            card_title(ui, Icon::File, "Fichiers renvoyés par l’IA");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(
@@ -567,7 +567,7 @@ fn files_card(ui: &mut Ui, st: &mut DeanonymizeState, fx: &mut Vec<Effect>) {
         if st.input_files.is_empty() && st.file_results.is_empty() {
             muted(
                 ui,
-                "Si l'IA a renvoyé un fichier (Word, Excel, PDF…), déposez-le ici : ses balises \
+                "Si l’IA a renvoyé un fichier (Word, Excel, PDF…), déposez-le ici : ses balises \
 sont remplacées par les vraies valeurs dans une copie.",
             );
             return;
@@ -672,13 +672,13 @@ mod tests {
         assert_eq!(
             unknown_line(&["[PERSONNE_99]".to_owned()]).as_deref(),
             Some(
-                "1 balise ne figure pas dans la clé : [PERSONNE_99]. L'IA l'a peut-être inventée."
+                "1 balise ne figure pas dans la clé : [PERSONNE_99]. L’IA l’a peut-être inventée."
             )
         );
         assert_eq!(
             unknown_line(&["[PERSONNE_99]".to_owned(), "[LIEU_42]".to_owned()]).as_deref(),
             Some(
-                "2 balises ne figurent pas dans la clé : [PERSONNE_99], [LIEU_42]. L'IA les a \
+                "2 balises ne figurent pas dans la clé : [PERSONNE_99], [LIEU_42]. L’IA les a \
 peut-être inventées."
             )
         );
@@ -690,7 +690,7 @@ peut-être inventées."
         assert_eq!(
             reserved_line(1).as_deref(),
             Some(
-                "1 balise restaurée avec réserve : l'IA a modifié sa forme. Vérifiez la valeur surlignée en bleu."
+                "1 balise restaurée avec réserve : l’IA a modifié sa forme. Vérifiez la valeur surlignée en bleu."
             )
         );
         assert!(
@@ -723,7 +723,7 @@ peut-être inventées."
         );
         assert_eq!(
             crate::ui::widgets::field::mark_hint(Mark::Reserved),
-            Some("Balise retrouvée sous une forme modifiée par l'IA : vérifiez.")
+            Some("Balise retrouvée sous une forme modifiée par l’IA : vérifiez.")
         );
         assert_eq!(crate::ui::widgets::field::mark_hint(Mark::Restored), None);
     }

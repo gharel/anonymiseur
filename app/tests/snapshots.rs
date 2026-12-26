@@ -741,7 +741,7 @@ fn with_unrestorable_warning(app: &mut AnonApp, tag: &str) {
     warnings.push(anon_core::Warning::new(
         anon_core::WarningCode::ImageNotRestorable,
         "pdf",
-        "1 image(s) masquée(s) ne pourront pas être remises à la restauration dans ce format : conservez le fichier d'origine.",
+        "1 image(s) masquée(s) ne pourront pas être remises à la restauration dans ce format : conservez le fichier d’origine.",
     ));
 }
 
@@ -797,7 +797,7 @@ fn reponse_valeur_restauree_avec_reserve() {
     assert_eq!((report.restored, report.reserved), (1, 1));
     assert_ne!(text, "PERSONNE_1");
     assert!(h.state().deanonymize.restored_marks[0].reserved);
-    h.get_by_label_contains("1 balise restaurée avec réserve : l'IA a modifié sa forme.");
+    h.get_by_label_contains("1 balise restaurée avec réserve : l’IA a modifié sa forme.");
     h.get_by_label(&text).hover();
     h.run_steps(10);
     h.get_by_label(RESERVED_HINT);
@@ -1114,7 +1114,7 @@ fn palette_de_commandes() {
     h.run();
     h.event(egui::Event::Text("aller reponse".into()));
     h.run();
-    h.get_by_label_contains("Enregistrez d'abord les documents");
+    h.get_by_label_contains("Enregistrez d’abord les documents");
     h.key_press(Key::Enter);
     h.run();
     assert!(h.state().palette.open);
@@ -1124,7 +1124,7 @@ fn palette_de_commandes() {
             .toasts
             .texts()
             .iter()
-            .any(|t| t.starts_with("Enregistrez d'abord"))
+            .any(|t| t.starts_with("Enregistrez d’abord"))
     );
     // Échap ferme.
     h.key_press(Key::Escape);
@@ -1170,7 +1170,7 @@ fn texte_colle_devient_un_document() {
 }
 
 /// Nom de la puce du dossier dans l'en-tête, avec les valeurs par défaut.
-const CHIP: &str = "Objectif et destinataire : Masquer pour l'IA · Assistant IA grand public";
+const CHIP: &str = "Objectif et destinataire : Masquer pour l’IA · Assistant IA grand public";
 
 /// Ouvre le panneau de la puce du dossier.
 fn open_chip(h: &mut Harness<'_, AnonApp>) {
@@ -1300,7 +1300,7 @@ fn objectif_anonymiser_definitivement_sans_cle() {
     if !anonymous {
         let go = h.get_by_label("Masquer et enregistrer");
         assert!(go.accesskit_node().is_disabled(), "confirmation exigée");
-        h.get_by_label("Confirmer l'envoi sans correction : fichiers masqués, sans clé")
+        h.get_by_label("Confirmer l’envoi sans correction : fichiers masqués, sans clé")
             .click();
         h.run();
     }
@@ -1543,7 +1543,7 @@ fn rapport_signale_les_images_non_restaurables() {
     // Plan 7.7 : le fichier est nommé, sa ligne porte la pastille.
     h.get_by_label_contains(
         "Les images masquées de courrier-scanne.pdf ne pourront pas être restaurées : gardez \
-l'original. Le fichier masqué, lui, est protégé.",
+l’original. Le fichier masqué, lui, est protégé.",
     );
     h.get_by_label("NON RESTAURABLE");
 }
@@ -1763,7 +1763,7 @@ fn controles_alignes_sur_chaque_ecran() {
     h.run();
     let sel = rects(
         &h,
-        &["Masquer partout", "Plus d'actions", "Annuler la sélection"],
+        &["Masquer partout", "Plus d’actions", "Annuler la sélection"],
     );
     assert_eq!(sel[0].1.height(), CONTROL_SM);
     assert_aligned("Vérifier, sélection", &sel);
@@ -1865,7 +1865,7 @@ fn zones_de_texte_lisibles() {
         app.workspace.enter(Step::Response);
     });
     h.run();
-    let area = h.get_by_label("Réponse de l'IA à restaurer").rect();
+    let area = h.get_by_label("Réponse de l’IA à restaurer").rect();
     let line = anonymiseur::ui::widgets::field::area_line_height();
     assert!(area.height() / line >= 12.0, "{} px", area.height());
     assert!(anonymiseur::ui::widgets::field::mono_font().size >= 15.0);
@@ -1904,8 +1904,8 @@ fn destinataire_et_objectif_depuis_la_puce_du_dossier() {
         "retenu pour la prochaine fois"
     );
     // La puce dit les valeurs choisies.
-    h.get_by_label("Objectif et destinataire : Masquer pour l'IA · Publication");
-    h.get_by_label("Objectif et destinataire : Masquer pour l'IA · Publication")
+    h.get_by_label("Objectif et destinataire : Masquer pour l’IA · Publication");
+    h.get_by_label("Objectif et destinataire : Masquer pour l’IA · Publication")
         .click();
     h.run();
     h.get_by_label("Anonymiser définitivement").click();
@@ -1944,15 +1944,15 @@ fn copie_avec_notification_et_libelle_copie() {
     assert!(h.state().toasts.is_empty());
     // Le texte masqué, précédé d'une phrase pour l'IA, en un clic.
     h.get_by_label(
-        "Une phrase est ajoutée au début pour que l'IA recopie les mots entre crochets.",
+        "Une phrase est ajoutée au début pour que l’IA recopie les mots entre crochets.",
     );
     // Le nombre de mots est sur le bouton (plan 9.2).
-    h.get_by_label_contains("Copier le texte pour l'IA (environ ")
+    h.get_by_label_contains("Copier le texte pour l’IA (environ ")
         .click();
     h.run();
     let t = h.state().toasts.texts();
     assert!(
-        t.iter().any(|x| x.starts_with("Texte pour l'IA copié : ")),
+        t.iter().any(|x| x.starts_with("Texte pour l’IA copié : ")),
         "{t:?}"
     );
 }
@@ -2096,7 +2096,7 @@ fn voile_de_depot_selon_l_etape() {
     h.run();
     hover_files(&mut h, &[exemple("notes.txt")]);
     h.run_steps(3);
-    h.get_by_label("Déposez pour restaurer 1 fichier renvoyé par l'IA");
+    h.get_by_label("Déposez pour restaurer 1 fichier renvoyé par l’IA");
     h.input_mut().hovered_files.clear();
     h.input_mut()
         .dropped_files
@@ -2728,7 +2728,7 @@ fn selection_masquee_partout_puis_annulee() {
             .is_none(),
         "dans le menu « … », fermé"
     );
-    h.get_by_label("Plus d'actions").click();
+    h.get_by_label("Plus d’actions").click();
     h.run();
     h.get_by_label("Masquer aussi dans les prochains dossiers")
         .click();
@@ -3214,8 +3214,8 @@ fn bilan_appliquer_annuler_tout_corriger() {
     // Trois vérifications, une ligne chacune, dites en questions.
     h.get_by_label("Trois vérifications");
     for c in [
-        "Reconnaître quelqu'un",
-        "Relier à d'autres fichiers",
+        "Reconnaître quelqu’un",
+        "Relier à d’autres fichiers",
         "Deviner une information",
     ] {
         h.get_by_label(c);
@@ -3393,7 +3393,7 @@ fn trousseau_retenir_rouvrir_sans_mot_de_passe_detruire() {
     assert!(!map.exists());
     assert!(h.state().keychain().unwrap().recall(&id).unwrap().is_none());
     assert!(h.state().deanonymize.destroyed);
-    h.get_by_label_contains("Vos documents d'origine restent des données personnelles");
+    h.get_by_label_contains("Vos documents d’origine restent des données personnelles");
 }
 
 #[test]
@@ -3727,7 +3727,7 @@ fn titres_de_la_reponse_sans_chevauchement() {
         h.run();
         let screen = format!("Réponse, {w} × {hh}");
         for (title, buttons) in [
-            ("Réponse de l'IA", &["Coller"][..]),
+            ("Réponse de l’IA", &["Coller"][..]),
             (
                 "Réponse restaurée",
                 &["Enregistrer la réponse restaurée"][..],
@@ -4284,7 +4284,7 @@ fn liste_masquees_depliee_laisse_la_carte_de_decision_entiere() {
     // Les deux boutons de la carte sont entiers, au-dessus de la liste
     // « Masquées », qui défile dans sa propre zone.
     let toggle = h
-        .get_all_by_label_contains("les valeurs masquées d'office")
+        .get_all_by_label_contains("les valeurs masquées d’office")
         .next()
         .unwrap()
         .rect();
@@ -4490,7 +4490,7 @@ fn envoyer_retenir_par_defaut_ou_noter_la_phrase_de_passe() {
     h.get_by_label_contains(
         "Noter la phrase de passe. Pour rouvrir la clé sur un autre ordinateur",
     );
-    assert!(h.query_by_label("J'ai noté la phrase de passe").is_none());
+    assert!(h.query_by_label("J’ai noté la phrase de passe").is_none());
     assert!(
         !h.get_by_label("Masquer et enregistrer")
             .accesskit_node()
@@ -4519,8 +4519,8 @@ fn envoyer_retenir_par_defaut_ou_noter_la_phrase_de_passe() {
             .is_disabled(),
         "case non cochée : action principale désactivée"
     );
-    h.get_by_label_contains("Cochez « J'ai noté la phrase de passe » pour continuer.");
-    h.get_by_label("J'ai noté la phrase de passe").click();
+    h.get_by_label_contains("Cochez « J’ai noté la phrase de passe » pour continuer.");
+    h.get_by_label("J’ai noté la phrase de passe").click();
     h.run();
     assert!(h.state().anonymize.protect.noted);
     assert!(
@@ -4997,7 +4997,7 @@ fn le_vocabulaire_du_parcours_n_emploie_aucun_mot_reserve() {
         mots_reserves("L'isolement et les Groupes gardés"),
         ["isolement", "groupes", "gardés"]
     );
-    assert!(mots_reserves("Reconnaître quelqu'un ; Laisser visible ; Masquée").is_empty());
+    assert!(mots_reserves("Reconnaître quelqu’un ; Laisser visible ; Masquée").is_empty());
     let mut faults: Vec<String> = Vec::new();
     for (screen, setup, act) in vocabulary_screens() {
         let mut h = app(1280.0, 2400.0, setup);
@@ -5099,7 +5099,7 @@ fn en_tete_du_dossier_puce_annuler_recherche_et_theme() {
             h.query_by_label("Pour : Assistant IA grand public")
                 .is_none()
         );
-        assert!(h.query_by_label("Objectif : Masquer pour l'IA").is_none());
+        assert!(h.query_by_label("Objectif : Masquer pour l’IA").is_none());
     }
     // Sous 1100 points, la puce ne dit que l'objectif : elle est plus étroite.
     assert!(
@@ -5136,7 +5136,7 @@ fn en_tete_du_dossier_puce_annuler_recherche_et_theme() {
     // Le panneau de la puce : objectif, destinataire, séparateur, « Fermer le dossier ».
     open_chip(&mut h);
     for label in [
-        "Masquer pour l'IA",
+        "Masquer pour l’IA",
         "Anonymiser définitivement",
         "Assistant IA grand public",
         "Publication",
@@ -5297,7 +5297,7 @@ fn chaque_bouton_a_son_raccourci_dans_l_infobulle() {
     h.run();
     hover_label(&mut h, "Coller");
     h.get_by_label(&platform_label(
-        "Coller la réponse de l'IA et la restaurer aussitôt (Ctrl+V)",
+        "Coller la réponse de l’IA et la restaurer aussitôt (Ctrl+V)",
     ));
 }
 
@@ -5411,7 +5411,7 @@ fn la_fiche_est_repliee_a_l_ecran_suivant_l_enregistrement() {
     use anonymiseur::ui::screens::send::FICHE_TITLE;
     assert_eq!(
         FICHE_TITLE,
-        "Pour votre délégué à la protection des données : fiche d'évaluation (facultatif)"
+        "Pour votre délégué à la protection des données : fiche d’évaluation (facultatif)"
     );
     let mut h = app(1280.0, 1600.0, |app| {
         anonymize_all(app, out_dir("fiche-repliee"));
@@ -5462,7 +5462,7 @@ fn bilan_rappelle_le_destinataire_et_replie_le_contexte() {
         h.query_by_role_and_label(Role::ComboBox, "Destinataire")
             .is_none()
     );
-    assert!(h.query_by_label("Contexte de l'envoi").is_none());
+    assert!(h.query_by_label("Contexte de l’envoi").is_none());
     // Les trois questions sont repliées.
     h.get_by_label("Préciser le contexte (facultatif)");
     assert!(h.query_by_label("Justification de vos réponses").is_none());
@@ -5846,7 +5846,7 @@ fn occurrence_nodes(h: &Harness<'_, AnonApp>) -> usize {
 
 /// Sélecteur de l'aperçu (plan 7.1) : deux segments, « Mon document » et
 /// « Ce que l'IA verra ».
-const APERCU: &str = "Ce que l'IA verra";
+const APERCU: &str = "Ce que l’IA verra";
 const MON_DOCUMENT: &str = "Mon document";
 
 #[test]
@@ -5998,7 +5998,7 @@ fn accueil_boucle_en_trois_temps_sans_defilement() {
     // Étape 3 (lot 6) : on revient avec la réponse, la clé d'abord.
     assert_eq!(
         LOOP[2].1,
-        "Revenez avec la réponse de l'IA : ouvrez votre clé, collez la réponse, les vrais noms reviennent."
+        "Revenez avec la réponse de l’IA : ouvrez votre clé, collez la réponse, les vrais noms reviennent."
     );
     for (w, hh) in [(1280.0, 800.0), (900.0, 650.0), (800.0, 650.0)] {
         let mut h = app(w, hh, |_| {});
@@ -6038,13 +6038,13 @@ fn accueil_boucle_en_trois_temps_sans_defilement() {
 #[test]
 fn objectif_anonymiser_dit_sa_consequence() {
     let _rendu = rendu();
-    const MASK: &str = "Vous récupérez la réponse de l'IA avec les vraies valeurs, grâce à une clé de restauration.";
-    const ANONYMIZE: &str = "Pour publier ou partager un document. La réponse d'une IA conservera les balises : les vrais noms ne reviendront pas.";
+    const MASK: &str = "Vous récupérez la réponse de l’IA avec les vraies valeurs, grâce à une clé de restauration.";
+    const ANONYMIZE: &str = "Pour publier ou partager un document. La réponse d’une IA conservera les balises : les vrais noms ne reviendront pas.";
     let mut h = app(1280.0, 800.0, |_| {});
     h.run();
     // « Masquer pour l'IA » reste le choix par défaut, son texte ne change pas.
     assert_eq!(h.state().workspace.goal, Goal::Mask);
-    h.get_by_label_contains(&format!("Masquer pour l'IA. {MASK}"));
+    h.get_by_label_contains(&format!("Masquer pour l’IA. {MASK}"));
     h.get_by_label_contains(&format!("Anonymiser définitivement. {ANONYMIZE}"));
     // Panneau de la puce du dossier : les mêmes conséquences sous chaque objectif.
     let mut h = app(1280.0, 800.0, analyze);
@@ -6256,7 +6256,7 @@ fn verifier_les_valeurs_restantes_avant_le_bilan() {
     assert_eq!(h.state().workspace.step, Step::Bilan);
     let line = h.state().anonymize.unverified_line().unwrap();
     assert!(
-        line.starts_with(&format!("{n} valeurs n'ont pas été vérifiées : ")),
+        line.starts_with(&format!("{n} valeurs n’ont pas été vérifiées : ")),
         "{line}"
     );
     h.get_by_label(&line);
@@ -6357,7 +6357,7 @@ fn bilan_rendre_moins_precis_montre_un_exemple_et_la_consequence() {
         .find(|t| t.starts_with("Exemple : « "))
         .expect("exemple sous la correction");
     assert!(
-        note.ends_with("». Ces valeurs ne reviendront pas dans la réponse de l'IA."),
+        note.ends_with("». Ces valeurs ne reviendront pas dans la réponse de l’IA."),
         "{note}"
     );
     // Après « Tout corriger », objectif « Masquer pour l'IA » : le bandeau vert
@@ -6471,7 +6471,7 @@ fn liste_toujours_masquer_reprise_dans_le_dossier_suivant() {
     );
     assert_eq!(
         NEXT_FOLDERS_SESSION_HINT,
-        "Le masque partout, maintenant et dans les prochains dossiers, jusqu'à la fermeture de l'application"
+        "Le masque partout, maintenant et dans les prochains dossiers, jusqu’à la fermeture de l’application"
     );
     let mut h = app(1280.0, 800.0, |app| analyze_these(app, &["notes.txt"]));
     h.run();
@@ -6644,7 +6644,7 @@ fn compteurs_remplacements_et_masquees_du_document() {
         .get_by_label(&format!("Masquées dans ce document · {n}"))
         .rect();
     let toggle = h
-        .get_all_by_label_contains("les valeurs masquées d'office")
+        .get_all_by_label_contains("les valeurs masquées d’office")
         .next()
         .unwrap()
         .rect();
@@ -6703,7 +6703,9 @@ fn dossier_depose_parcouru_recursivement() {
 use anonymiseur::ui::app::{COPY_PREVIEW_LINK, COPY_PREVIEW_TITLE, GOAL_CONFIRM_TEXT};
 use anonymiseur::ui::screens::document::KEPT_HINT;
 use anonymiseur::ui::screens::review::{INSTRUCTION_ABOVE, INSTRUCTION_RIGHT, LEGEND_HINT};
-use anonymiseur::ui::screens::send::{COPY_IN_PARTS, COPY_NEXT_PART};
+use anonymiseur::ui::screens::send::{
+    COPY_IN_PARTS, COPY_NEXT_PART, INSTRUCTION, INSTRUCTION_SENT,
+};
 use anonymiseur::ui::screens::verify::{
     ALL_KINDS, KEEP_ALL, MASK_ALL, MATCH_CASE, NEVER_MASK, TABLE_INSTRUCTION, keep_all_question,
 };
@@ -6814,7 +6816,7 @@ fn vue_tableau_menu_ne_jamais_masquer_et_tout_laisser_visible_confirme() {
         h.query_by_label(&format!("Ne jamais masquer {value}"))
             .is_none()
     );
-    let more = format!("Plus d'actions : {value}");
+    let more = format!("Plus d’actions : {value}");
     for on in [true, false] {
         h.get_by_label(&more).click();
         h.run();
@@ -6894,7 +6896,7 @@ fn vue_tableau_resserree_dans_une_fenetre_basse() {
     );
     let action = h.get_by_label("Accueil").rect().min.y;
     let rows = h
-        .get_all_by_label_contains("Plus d'actions : ")
+        .get_all_by_label_contains("Plus d’actions : ")
         .filter(|n| n.rect().max.y < action)
         .count();
     assert!(rows >= 3, "{rows} lignes visibles");
@@ -7061,6 +7063,9 @@ fn envoye_montre_le_texte_exact_qui_sera_copie() {
     h.run();
     h.get_by_label("Joindre les fichiers dans votre IA");
     h.get_by_label("Coller le texte dans votre IA");
+    // Les documents sont enregistrés : la consigne ne demande plus de le faire.
+    assert!(has_text(&h, INSTRUCTION_SENT));
+    assert!(!has_text(&h, INSTRUCTION));
     // Rien n'est copié avant un clic : l'écran demande de le faire.
     h.get_by_label("Copiez le texte masqué, puis collez-le dans la conversation.");
     assert!(all_texts(&h).iter().all(|t| !t.contains("est copié")));
@@ -7070,7 +7075,7 @@ fn envoye_montre_le_texte_exact_qui_sera_copie() {
             .iter()
             .any(|c| matches!(c, egui::OutputCommand::CopyText(_)))
     );
-    assert!(h.query_by_label("Explication pour l'IA").is_none());
+    assert!(h.query_by_label("Explication pour l’IA").is_none());
     let files = std::fs::read_dir(&out).unwrap().count();
     h.get_by_label(COPY_PREVIEW_LINK).click();
     h.run();
@@ -7078,7 +7083,7 @@ fn envoye_montre_le_texte_exact_qui_sera_copie() {
     h.get_by_label(COPY_PREVIEW_TITLE);
     // Le nombre de mots, comme sur le bouton (plan 9.2).
     h.get_by_label_contains(
-        "Lecture seule : c'est ce que « Copier le texte pour l'IA » met dans le presse-papiers \
+        "Lecture seule : c’est ce que « Copier le texte pour l’IA » met dans le presse-papiers \
 (environ ",
     );
     // Le texte de « Copier le texte pour l'IA », phrase d'explication comprise.
@@ -7105,7 +7110,7 @@ fn envoye_montre_le_texte_exact_qui_sera_copie() {
             .toasts
             .texts()
             .iter()
-            .any(|t| t.starts_with("Texte pour l'IA copié : "))
+            .any(|t| t.starts_with("Texte pour l’IA copié : "))
     );
     // Rien n'est écrit sur le disque.
     assert_eq!(std::fs::read_dir(&out).unwrap().count(), files);
@@ -7129,7 +7134,7 @@ fn changer_d_objectif_apres_l_enregistrement_demande_confirmation() {
     assert_eq!(h.state().goal_confirm, Some(Goal::Anonymize));
     h.get_by_label(GOAL_CONFIRM_TEXT);
     assert!(
-        h.get_by_label("Garder l'objectif actuel")
+        h.get_by_label("Garder l’objectif actuel")
             .accesskit_node()
             .is_focused()
     );
@@ -7143,7 +7148,7 @@ fn changer_d_objectif_apres_l_enregistrement_demande_confirmation() {
     open_chip(&mut h);
     h.get_by_label(Goal::Anonymize.label()).click();
     h.run();
-    h.get_by_label("Confirmer le changement d'objectif").click();
+    h.get_by_label("Confirmer le changement d’objectif").click();
     h.run();
     assert_eq!(h.state().workspace.goal, Goal::Anonymize);
     assert!(h.state().anonymize.report.is_none());
@@ -7201,12 +7206,12 @@ fn balise_inconnue_au_dessus_des_colonnes_meme_a_900x650() {
         let all = all_texts(&h);
         assert!(
             all.iter()
-                .any(|t| t == "Collez la réponse de l'IA : les vrais noms reviennent."),
+                .any(|t| t == "Collez la réponse de l’IA : les vrais noms reviennent."),
             "{screen}"
         );
         let banner = h
             .get_by_label_contains(
-                "1 balise ne figure pas dans la clé : [PERSONNE_99]. L'IA l'a peut-être inventée.",
+                "1 balise ne figure pas dans la clé : [PERSONNE_99]. L’IA l’a peut-être inventée.",
             )
             .rect();
         let action = h.get_by_label("Retour").rect();
@@ -7355,11 +7360,11 @@ fn bilan_continuer_sans_corriger_dit_ce_qui_reste() {
     let guesses = anonymiseur::ui::state::bilan::guesses(&h.state().anonymize, &latest);
     if guesses.is_empty() {
         assert!(
-            h.query_by_label_contains("Ce que l'IA pourrait deviner")
+            h.query_by_label_contains("Ce que l’IA pourrait deviner")
                 .is_none()
         );
     } else {
-        h.get_by_label_contains("Ce que l'IA pourrait deviner");
+        h.get_by_label_contains("Ce que l’IA pourrait deviner");
     }
     // Tout corrigé : plus rien à deviner, pas de repli « (0) ».
     let mut h = app(1280.0, 800.0, |app| {
@@ -7372,7 +7377,7 @@ fn bilan_continuer_sans_corriger_dit_ce_qui_reste() {
     let latest = h.state().anonymize.bilan.latest.clone().unwrap();
     if anonymiseur::ui::state::bilan::guesses(&h.state().anonymize, &latest).is_empty() {
         assert!(
-            h.query_by_label_contains("Ce que l'IA pourrait deviner")
+            h.query_by_label_contains("Ce que l’IA pourrait deviner")
                 .is_none(),
             "corrigé : pas de repli vide"
         );
@@ -7473,7 +7478,7 @@ fn long_dossier_copie_en_plusieurs_parties() {
     assert!(has_text(&h, "Partie 2 sur 3 copiée."));
     h.get_by_label(COPY_NEXT_PART).click();
     h.run();
-    assert!(toast_texts(&h).contains("Partie 3 sur 3 copiée : c'est la dernière."));
+    assert!(toast_texts(&h).contains("Partie 3 sur 3 copiée : c’est la dernière."));
     assert!(has_text(&h, "Partie 3 sur 3 copiée."));
     assert!(
         h.query_by_label(COPY_NEXT_PART).is_none(),
@@ -7485,7 +7490,7 @@ fn long_dossier_copie_en_plusieurs_parties() {
     assert!(has_text(
         &h,
         &format!(
-            "Lecture seule : c'est ce que « Copier en plusieurs parties » met dans le \
+            "Lecture seule : c’est ce que « Copier en plusieurs parties » met dans le \
 presse-papiers, en 3 parties ({words})."
         )
     ));
@@ -7541,7 +7546,7 @@ use anon_vault::library::{LIBRARY_FILE_NAME, LIBRARY_KEY_ID, Library, open_libra
 use anonymiseur::ui::app::{
     ABOUT_TITLE, ASK_DONT_KEEP, ASK_TEXT, ASK_TITLE, COPY_LINK, COPY_PHRASE, EXPORT, IMPORT,
     LIBRARY_TITLE, LINK_COPIED, LITE_PILL, LITE_TIP, MERGE, NOTES_TITLE, PHRASE_COPIED,
-    RELEASES_URL, SEE_RELEASES, UNLOCK, edition, version_line,
+    RELEASES_URL, SEE_RELEASES, UNLOCK, version_line,
 };
 use anonymiseur::ui::screens::verify::always_card_text;
 use anonymiseur::ui::state::library::{Exported, ImportDraft, Persistence};
@@ -7726,7 +7731,7 @@ fn ne_pas_conserver_ne_garde_rien_sur_le_disque() {
     );
     // Choisi : la carte dit « jusqu'à la fermeture de l'application ».
     assert!(has_text(&h, &always_card_text(true)));
-    assert!(always_card_text(true).contains("jusqu'à la fermeture de l'application"));
+    assert!(always_card_text(true).contains("jusqu’à la fermeture de l’application"));
     // La question ne revient pas.
     h.state_mut().anonymize.always_term = "Corail".into();
     h.get_by_label("Ajouter à la liste").click();
@@ -7808,7 +7813,7 @@ fn bibliotheque_fermee_sans_phrase_reste_intacte_puis_s_ouvre() {
     h.run();
     assert!(has_text(
         &h,
-        "La bibliothèque enregistrée est fermée : sa phrase de passe n'est pas dans le trousseau de cet ordinateur."
+        "La bibliothèque enregistrée est fermée : sa phrase de passe n’est pas dans le trousseau de cet ordinateur."
     ));
     shot(&mut h, "bibliotheque_5_fermee");
     // Mauvaise phrase : refusée, rien ne change.
@@ -7993,7 +7998,7 @@ fn exporter_pour_un_collegue_puis_importer_et_fusionner() {
     third.run();
     assert!(has_text(
         &third,
-        "Ce fichier n'est pas une bibliothèque de termes Anonymiseur."
+        "Ce fichier n’est pas une bibliothèque de termes Anonymiseur."
     ));
     // Trois applications dans le même test : leurs instantanés se règlent ensemble.
     let mut results = SnapshotResults::new();
@@ -8016,7 +8021,7 @@ fn changer_l_emplacement_de_la_bibliotheque() {
     let phrase = stored_phrase(&h);
     h.state_mut().library.open = true;
     h.run();
-    h.get_by_label("Changer l'emplacement").click();
+    h.get_by_label("Changer l’emplacement").click();
     h.run();
     let moved = target.join(LIBRARY_FILE_NAME);
     assert!(moved.exists() && !path.exists());
@@ -8194,7 +8199,11 @@ fn a_propos_version_edition_licence_limites_et_publications() {
     assert!(h.state().about_open && !h.state().show_shortcuts);
     assert!(has_text(&h, &version_line()));
     assert!(version_line().starts_with(&format!("Version {}", env!("CARGO_PKG_VERSION"))));
-    assert!(version_line().ends_with(&format!("édition {}", edition())));
+    // Une seule édition est publiée : elle ne se nomme pas ; seule l'édition Lite se dit.
+    assert_eq!(
+        version_line().contains("édition"),
+        cfg!(not(feature = "ia"))
+    );
     assert!(has_text(&h, "Licence AGPL-3.0. Fait par Skazy Formation."));
     for limit in anonymiseur::ui::app::KNOWN_LIMITS {
         assert!(has_text(&h, limit), "{limit}");
@@ -8241,7 +8250,7 @@ fn a_propos_version_edition_licence_limites_et_publications() {
 fn pastille_lite_dans_l_en_tete_sans_decaler_les_etapes() {
     let _rendu = rendu();
     let lite = cfg!(not(feature = "ia"));
-    assert_eq!(edition(), if lite { "Lite" } else { "complète" });
+    assert_eq!(version_line().ends_with("édition Lite"), lite);
     for (w, hh) in [(1280.0, 800.0), (900.0, 650.0)] {
         let mut h = app(w, hh, |app| analyze_these(app, &["notes.txt"]));
         h.run();
@@ -8471,7 +8480,7 @@ fn fiche_modele_empreintes_registre_et_rappel() {
     assert_eq!(lines.len(), 2, "{csv}");
     assert_eq!(lines[0], anon_engine::register_header().trim_end());
     assert!(
-        lines[1].starts_with(&format!("{TODAY};Masquer pour l'IA;")),
+        lines[1].starts_with(&format!("{TODAY};Masquer pour l’IA;")),
         "{}",
         lines[1]
     );

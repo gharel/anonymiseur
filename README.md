@@ -130,6 +130,13 @@ Le bouton en haut à droite choisit le thème : Système (par défaut, suit le r
 
 Voir [AGENTS.md](AGENTS.md) pour les commandes et l'architecture, et [crates/anon-pdf/BUILD.md](crates/anon-pdf/BUILD.md) pour les prérequis du PDF et de l'OCR (Windows et macOS). Sans les modèles, `--no-default-features` sur le paquet `anonymiseur` compile l'application sans IA, pour le développement seulement.
 
+## Technologies
+
+- Langages : Rust, Python (préparation des modèles et dictionnaires)
+- Interface : egui
+- Autres : ONNX Runtime (reconnaissance des noms), MuPDF et Tesseract (PDF et lecture des images)
+- Outils : Cargo
+
 ## Licence
 
 GNU AGPL version 3 : voir [LICENSE](LICENSE). Les logos et la marque Skazy Formation ne sont pas couverts. Les composants tiers sont listés dans [THIRD-PARTY.md](THIRD-PARTY.md).

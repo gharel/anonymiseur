@@ -33,17 +33,11 @@ gh release download modeles-v1 --pattern '*.onnx' --dir assets/ner --clobber  # 
 cd assets/ner && sha256sum -c SHA256SUMS                                      # vérifier les empreintes
 ```
 
-Exécutables livrés (Windows, CRT statique, aucune DLL hors système) :
+Exécutables livrés et publication : avant de toucher aux exécutables livrés, à `tools/build-ort.ps1`, `tools/build-release.ps1`, `tools/ort/` ou `.github/workflows/release.yml`, lire `docs/PUBLICATION.md`.
 
-```powershell
-.\tools\build-ort.ps1                      # ONNX Runtime 1.31 statique /MT, CPU seul, dans target-ort\ (30 à 60 min, une fois)
-gh release download ort-1.31.0 --dir target-ort; tar -xzf target-ort\onnxruntime-1.31.0-windows-x64-mt.tar.gz -C target-ort  # ou la récupérer déjà compilée (empreinte : tools\ort\SHA256SUMS)
-.\tools\build-release.ps1                  # dist\Anonymiseur.exe ; taille, SHA-256, DLL
-```
-
-`build-release.ps1` compile dans `target-dist\` (options d'édition de liens distinctes de `target\`). macOS : `packaging/macos/bundle.sh` (paquet `.app`), utilisé par `.github/workflows/release.yml` sur une étiquette `v*`.
-
-Le dépôt `microsoft/onnxruntime`, dont `build-ort.ps1` clone les sources, a été introuvable sur GitHub en novembre 2026 (de nouveau accessible le 25 décembre) : l'archive précompilée reste la voie normale. La release du dépôt `ort-1.31.0` contient la bibliothèque déjà compilée par ce script (`target-ort\lib`, archivée en `.tar.gz`) ; `release.yml` la télécharge et vérifie son empreinte (`tools/ort/SHA256SUMS`), et ne compile qu'en repli. Changer `ORT_VERSION` ou les options de `build-ort.ps1` impose de publier une nouvelle archive et sa nouvelle empreinte. `release.yml` lancé à la main (`workflow_dispatch`) construit et teste les exécutables Windows et macOS sans rien publier. La fonctionnalité Rust `ia` (par défaut) reste désactivable (`--no-default-features`) pour compiler sans les modèles en développement ; aucune édition sans IA n'est publiée.
+- Une version se publie sur une étiquette `v*`.
+- `release.yml` lancé à la main (`workflow_dispatch`) construit et teste les exécutables Windows et macOS sans rien publier.
+- La fonctionnalité Rust `ia` (par défaut) reste désactivable (`--no-default-features`) pour compiler sans les modèles en développement ; aucune édition sans IA n'est publiée.
 
 ## Architecture
 
@@ -52,29 +46,29 @@ Espace de travail Cargo. Les dépendances ne vont que vers le bas de cette liste
 | Crate | Rôle |
 |---|---|
 | `app` (`anonymiseur`) | Interface egui à la charte Skazy. Aucune logique métier. |
-| `crates/anon-engine` | Orchestration : analyse, vue document, évaluation et corrections, anonymisation, restauration, contrôle de fuite, texte pour l'IA (tableaux Markdown, parties), fiche d'évaluation (empreintes, rappel `.ics`, registre des traitements). Tests d'intégration pilotés par `exemples/attendu.json` et `exemples/evaluation.json`. |
-| `crates/anon-office` | Gestionnaires Word/Excel/PowerPoint (OOXML), ODF, texte brut, sous-titres, HTML, RTF ; documents neufs mis en forme (`.docx`, `.odt`). Pur Rust. |
+| `crates/anon-engine` | Orchestration, dont la fiche d'évaluation. Tests d'intégration pilotés par `exemples/attendu.json` et `exemples/evaluation.json`. |
+| `crates/anon-office` | Formats bureautiques et texte. Pur Rust. |
 | `crates/anon-pdf` | PDF, images, OCR (MuPDF + Tesseract). Seul crate autorisé à utiliser `unsafe` (FFI). |
 | `crates/anon-ner` | Détection de noms et de visages (YuNet) par modèles ONNX. Optionnel (fonctionnalité `ia`). |
-| `crates/anon-assess` | Évaluation des trois critères du CEPD : tableaux, textes, images. |
-| `crates/anon-detect` | Règles à clé, colonnes de tableur, indices, données sensibles, listes, fusion des détections. |
-| `crates/anon-dict` | Dictionnaires embarqués (prénoms, noms, communes), population (Insee, ISEE), métiers, hiérarchies de généralisation. |
-| `crates/anon-replace` | Normalisation, `Replacer`, `Restorer`, enregistrement des valeurs dans la session. |
-| `crates/anon-vault` | Clé de restauration `.anonmap` (session chiffrée par mot de passe), bibliothèque de termes `.anonlib` (même conteneur, autre marque), phrase de passe, trousseau du système, dates de conservation, liste des clés et leur échéance (« Mes clés »). |
+| `crates/anon-assess` | Évaluation des trois critères du CEPD. |
+| `crates/anon-detect` | Règles de détection et fusion des détections. |
+| `crates/anon-dict` | Dictionnaires embarqués, population (Insee, ISEE), métiers, hiérarchies de généralisation. |
+| `crates/anon-replace` | Normalisation, `Replacer`, `Restorer`. |
+| `crates/anon-vault` | Clé de restauration `.anonmap` (session chiffrée par mot de passe), bibliothèque de termes `.anonlib` (même conteneur, autre marque), trousseau du système, conservation et échéances (« Mes clés »). |
 | `crates/anon-core` | **Contrats** partagés, rien d'autre. |
 
 `spikes/` contient des prototypes jetables, hors espace de travail.
 
 ### Contrats (`anon-core`)
 
-- `entities` : `EntityKind` (le préfixe de balise est figé), `Family`, `Tag`, `Detection`, `Source`.
-- `text` : `TextBlock`, `BlockContext`, `Replacement`, trait `TextTransform` (`apply`, `apply_uri` pour une cible de lien, `apply_bare` pour un nom de feuille).
-- `format` : trait `Handler` (`extract`, `deep_scan`, `transform`, `tables`), `TableData` (dont `row_numbers`, le numéro de chaque ligne dans le fichier), `MediaTransform`, `ImageProcessor`, `Warning`.
-- `detect` : trait `Detector` (`detect`, et `detect_many` pour traiter des blocs par lots, redéfini par l'IA de noms), `DetectOptions`, `Profile`.
-- `session` : `Session` (dont objectif, destinataire, dates de la clé), `Entity` — sérialisés dans `.anonmap`.
-- `assess` : `Goal`, `Recipient`, `AssessSettings`, `AssessInput` (textes, tableaux avec le numéro de leurs lignes, images), `Criterion`, `Assessment`, `SubjectReport` (dont `rows`, les lignes d'un groupe), `Verdict`, `Failure`, `Fix`, seuils `K_MIN_*`.
+Modules : `entities`, `text`, `format`, `detect`, `session` (sérialisé dans `.anonmap`), `assess`.
 
-Changer un contrat = mettre à jour tous les crates consommateurs et ce fichier ; pour `session`, incrémenter `FORMAT_VERSION` avec un test de relecture de l'ancien format (`crates/anon-vault/tests/fixtures`) ; pour `entities`, ajouter un type nouveau en fin d'`EntityKind`, sans jamais renommer ni réordonner l'existant. La bibliothèque `.anonlib` (`anon-vault::library`) suit la même règle : incrémenter `LIBRARY_FORMAT_VERSION` et ajouter une référence dans `crates/anon-vault/tests/fixtures`.
+Changer un contrat = mettre à jour tous les crates consommateurs et ce fichier, et :
+
+- pour `session`, incrémenter `FORMAT_VERSION` avec un test de relecture de l'ancien format (`crates/anon-vault/tests/fixtures`) ;
+- pour `entities`, ajouter un type nouveau en fin d'`EntityKind`, sans jamais renommer ni réordonner l'existant (le préfixe de balise est figé).
+
+La bibliothèque `.anonlib` (`anon-vault::library`) suit la même règle : incrémenter `LIBRARY_FORMAT_VERSION` et ajouter une référence dans `crates/anon-vault/tests/fixtures`.
 
 ### Modèle de fonctionnement
 

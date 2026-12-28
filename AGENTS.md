@@ -2,8 +2,6 @@
 
 Application de bureau **locale** (Windows, macOS) qui remplace les données sensibles d'un document par des balises (`[PERSONNE_1]`), puis remet les vraies valeurs dans la réponse d'une IA. Exécutable unique, aucun réseau. Projet de Skazy Formation, licence AGPL-3.0.
 
-Lire ce fichier en entier avant de modifier le code.
-
 ## Commandes
 
 ```bash
@@ -120,7 +118,7 @@ Un changement est terminé quand :
 - **Instantanés** (`insta`) : `cargo insta review` pour accepter un écart, jamais d'acceptation en bloc sans lecture. Écrans de l'application (`app/tests/snapshots.rs`, `egui_kittest`) : `UPDATE_SNAPSHOTS=force` sur un filtre, puis regarder chaque image modifiée.
 - **Robustesse** : fichiers tronqués ou corrompus → `Err`, pas de panique.
 
-Vérifier un comportement en lançant le test, pas en le supposant. Un rapport « ça marche » sans sortie de test ne vaut rien.
+Vérifier un comportement en lançant son test, et joindre la sortie au rapport.
 
 ## Conventions
 
